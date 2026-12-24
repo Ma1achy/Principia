@@ -1,8 +1,5 @@
-// A structural view (debug_tooling_plan §F; colour_composition §6, "§F structural views → `ctx.quad` presets";
-// REQ-TOOL-026; TASK-M1-13), the priority view: `ctx.quad.priority`, the scheduler's `w_v·P_v + w_z·P_z + w_c·P_c +
-// w_f·P_f` (debug_tooling_plan §F), on Viridis over the measured range: neither end is bounded. It reads quad metadata,
-// not payload. A lane the raster did not place (`shade_sample`) holds the absence NaN, or its bits in a u32 member, and
-// draws `debug_invalid`'s hatch (R-136).
+// The scheduler's priority for the quad, `w_v·P_v + w_z·P_z + w_c·P_c + w_f·P_f`, on Viridis over the measured range:
+// neither end is bounded. A quad with no value holds NaN here, which draws the hatch.
 // @name s_priority
 // @group Debug · structure
 // @about The scheduler's priority for the quad.

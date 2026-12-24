@@ -1,8 +1,5 @@
-// A structural view (debug_tooling_plan §F; colour_composition §6, "§F structural views → `ctx.quad` presets";
-// REQ-TOOL-026; TASK-M1-13), the coherence view: `ctx.quad.coherence`, dd_generation_root §3.7's `coherence`
-// (`complexity = 1 − coherence`), on Viridis over the fixed [0, 1] (`RANGE_AUTO` 0), or the measured range. It reads
-// quad metadata, not payload. A lane the raster did not place (`shade_sample`) holds the absence NaN, or its bits in a
-// u32 member, and draws `debug_invalid`'s hatch (R-136).
+// The quad's coherence on Viridis; complexity is 1 − coherence. The ramp spans [0, 1], or the measured range with
+// `RANGE_AUTO` 1. A quad with no value holds NaN here, which draws the hatch.
 // @name s_coherence
 // @group Debug · structure
 // @about The quad's coherence; complexity is 1 − coherence.

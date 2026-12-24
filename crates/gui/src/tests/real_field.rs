@@ -282,11 +282,11 @@ fn the_capture_shoots_the_origin_slice() {
 
 // ── a refused horizon is shown where the picture would be ────────────────────────────────────────────────────────
 
-/// Panics unless the app on the real engine, its horizon set to `t` then back to the one it started at, shows what the criterion
+/// Panics unless the app on the real engine, on page `mode`, its horizon set to `t` then back to the one it started at, shows what the criterion
 /// says. At `t = 300`, past the cap of 200: the message "horizon 300 · cap 200" is drawn, `failure` holds it, no frame
 /// panics, and the horizon edit was taken (the sim key reads 300, so the setting stays editable). Back at the start: no
 /// message, no failure. At a `t` the engine runs, the first half of this fails, which is the control.
-fn check_refused_horizon_shown(t: f64) {
+fn check_refused_horizon_shown(t: f64, mode: Mode) {
     use super::support::{frame_texts, headless};
     use engine::contract::set_field::{Edit, SetField, SimField};
     use engine::contract::sim_config::Horizon;
@@ -297,6 +297,7 @@ fn check_refused_horizon_shown(t: f64) {
         .following(crate::real::paced::Paced::new())
         .tracing_hover_inline();
     let mut app = App::new(side, FORMAT);
+    app.view.mode = mode;
     let mut h = headless();
     let set = |app: &mut App<RealSide>, t: f64| {
         app.set_field(SetField {
@@ -338,10 +339,12 @@ fn check_refused_horizon_shown(t: f64) {
 
 #[test]
 fn a_refused_horizon_is_shown_where_the_picture_would_be_and_the_app_runs_on() {
-    check_refused_horizon_shown(300.0);
-    rejects("a horizon the engine runs", || {
-        check_refused_horizon_shown(150.0)
-    });
+    for mode in [Mode::Explore, Mode::Stain] {
+        check_refused_horizon_shown(300.0, mode);
+        rejects("a horizon the engine runs", || {
+            check_refused_horizon_shown(150.0, mode)
+        });
+    }
 }
 
 // ── the quad on the screen ────────────────────────────────────────────────────────────────────────────────────────
@@ -1148,6 +1151,7 @@ mod contours {
 
 use engine::contract::display;
 use engine::contract::set_field::{Edit, RenderField, SetField};
+use engine::contract::view_ui::Mode;
 use engine::first_slice::Quad as SliceQuad;
 use engine::hover::{trace, HoverKey};
 
@@ -1970,11 +1974,21 @@ fn the_trace_starts_at_the_proof_of_concepts_settings() {
 //   count of the region the side resolved, at the same levels; the window writes `D = … ± …`. Control: a fit whose
 //   dimension is 0.1 off.
 // - Closing the window drops the region. Control: a window left open keeps it.
+// - The grid the app marches over the dragged region gives each outcome class the count a march of the region in one
+//   piece on the CPU gives it, on the device the figure's quads are computed on; the window writes the shares, which sum
+//   to 100% within their rounding. Control: the counts of the region's left half.
 
 mod measure_tool {
+    use std::sync::Arc;
+
     use eframe::egui::{Event, Modifiers, PointerButton, Pos2};
+    use engine::contract::sim_config::Window as Rect;
     use engine::contract::view_ui::Window;
+    use engine::dispatch::measure::Cut;
+    use engine::field::{Cpu, FieldBackend};
     use engine::measure::{BoxCounter, Region, Settings};
+    use engine::quadtree::device::{Device, Gpu, ModuleHash};
+    use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request};
 
     use crate::app::App;
     use crate::headless::Headless;
@@ -1984,6 +1998,35 @@ mod measure_tool {
 
     const LEVELS: u32 = 2;
     const HORIZON: f64 = 6.0;
+    const CUT: Cut = Cut { across: 2, n: 4 };
+
+    /// A source that delivers no quad, so the figure's own do not hold the pool, and says its backend, the CPU's, is a
+    /// GPU's, so the grid does not wait for the count.
+    struct Backed;
+
+    impl QuadSource for Backed {
+        fn submit(&mut self, _: &Request) -> JobId {
+            JobId(0)
+        }
+
+        fn poll(&mut self, _: usize) -> Vec<Delivery> {
+            Vec::new()
+        }
+
+        fn cancel(&mut self, _: JobId) {}
+
+        fn busy(&self) -> bool {
+            true
+        }
+
+        fn device(&self) -> Device {
+            Gpu::web("test", "backed", ModuleHash::of(""))
+        }
+
+        fn backend(&self) -> Option<Arc<dyn FieldBackend>> {
+            Some(Arc::new(Cpu))
+        }
+    }
 
     fn drag(h: &mut Headless, app: &mut App<RealSide>, from: Pos2, to: Pos2) {
         let button = |pos, pressed| Event::PointerButton {
@@ -2040,6 +2083,7 @@ mod measure_tool {
         let ctx = h.ctx.clone();
         app.open_window(&ctx, Window::Measure, None);
         app.dimension.levels = LEVELS;
+        app.dimension.cut = CUT;
         let _ = h.frame(&mut app, Vec::new());
         let sim = app.snapshot().sim.clone();
         drag(&mut h, &mut app, from, to);
@@ -2059,6 +2103,9 @@ mod measure_tool {
             "points {:?} samples {} failure {:?}",
             reading.points, reading.samples, reading.failure
         );
+        // This side's source has no backend, as the page's has none: the grid is marched on this thread after the count.
+        let shares = reading.shares.as_ref().expect("the grid");
+        assert!(shares.counts.is_some() && shares.device == Device::Cpu);
         let fit = reading.fit.expect("a fit over the dragged region");
         let plane = reading.plane.expect("the region");
         let key = app
@@ -2098,6 +2145,77 @@ mod measure_tool {
         rejects("a region kept after the window closed", || {
             check_placed(&app, true)
         });
+    }
+
+    #[test]
+    fn the_measure_windows_shares_are_the_regions() {
+        // The zero view: the start's plane nearly all flies apart.
+        let (mut sim, render) = crate::real::capture_view();
+        sim.horizon.t = HORIZON;
+        let mut app = App::new(
+            RealSide::new(sim, render).following(Backed),
+            crate::capture::FORMAT,
+        );
+        let mut h = headless();
+        let _ = h.frame(&mut app, Vec::new());
+        let ctx = h.ctx.clone();
+        app.open_window(&ctx, Window::Measure, None);
+        app.dimension.cut = CUT;
+        let _ = h.frame(&mut app, Vec::new());
+        let (from, to) = square(&h);
+        drag(&mut h, &mut app, from, to);
+        // The count, far longer, is not waited for.
+        let done = |app: &App<RealSide>| {
+            let shares = app.dimension.reading().shares.expect("a grid");
+            assert_eq!(shares.failure, None);
+            shares.counts.is_some()
+        };
+        while !done(&app) {
+            let _ = h.frame(&mut app, Vec::new());
+        }
+        let plane = app.dimension.reading().plane.expect("the region");
+        let key = app
+            .side()
+            .measure_region([0.0, 0.0, 1.0, 1.0])
+            .expect("a key");
+        let on = app.side().measure_backend().expect("a backend").1;
+        let shares = app.dimension.reading().shares.expect("the grid's shares");
+        assert_eq!(shares.device, on);
+        let rows = crate::windows::measure::share_rows(&shares);
+        let counts = shares.counts.expect("every sample");
+        let whole = |plane: [f64; 4]| {
+            let mut sim = key.sim.clone();
+            sim.chart.window = Rect {
+                centre: [0, 1].map(|k| (plane[k] + plane[k + 2]) / 2.0),
+                half: [0, 1].map(|k| (plane[k + 2] - plane[k]) / 2.0),
+            };
+            let field = Cpu.stored(&sim, [CUT.side(); 2]).expect("the region");
+            field.field.classes()
+        };
+        eprintln!("shares {rows:?} of {plane:?}");
+        assert_eq!(counts, whole(plane), "the shares are not the region's");
+        rejects("the counts of the region's left half", || {
+            let half = [plane[0], plane[1], (plane[0] + plane[2]) / 2.0, plane[3]];
+            assert_eq!(counts, whole(half), "the shares are not the region's");
+        });
+        let texts = frame_texts(&mut h, &mut app);
+        let written = |label: &str, value: &str| {
+            texts.iter().any(|t| t == label) && texts.iter().any(|t| t == value)
+        };
+        assert!(
+            rows.iter().all(|(l, v)| written(l, v)),
+            "{rows:?} not in {texts:?}"
+        );
+        let percent: Vec<f64> = rows
+            .iter()
+            .filter_map(|(_, v)| v.strip_suffix('%')?.parse().ok())
+            .collect();
+        assert!(percent.len() > 1, "one outcome alone");
+        let off = percent.iter().sum::<f64>() - 100.0;
+        assert!(
+            off.abs() <= 0.05 * percent.len() as f64 + 1e-9,
+            "{percent:?}"
+        );
     }
 }
 
@@ -2358,7 +2476,7 @@ mod points_of_interest {
     fn save_through_the_menu(hover: bool) -> (PointsState, Vec<Request>) {
         use crate::app::App;
         use crate::explore::overlays_menu::{POINTS_NAME, POINTS_SAVE};
-        use crate::tests::support::{click, click_scope};
+        use crate::tests::support::{click, click_scope, wheel_to};
 
         let (side, _, _) = super::hover_side();
         let mut app = App::new(side, super::FORMAT);
@@ -2380,6 +2498,7 @@ mod points_of_interest {
             }
         }
         click(&mut h, &mut app, "Overlays ▾ 1");
+        wheel_to(&mut h, &mut app, "overlays", POINTS_NAME.0);
         click_scope(&mut h, &mut app, POINTS_NAME.0);
         let _ = h.frame(&mut app, vec![egui::Event::Text("a".to_owned())]);
         let _ = h.frame(&mut app, Vec::new());

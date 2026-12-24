@@ -39,6 +39,16 @@ const STEP: Duration = Duration::from_millis(4);
 /// The rows evaluated between two looks at whether the pass is still wanted.
 const ROWS: usize = 16;
 
+/// The most nodes the browser evaluates between two looks at the time. Don't take a row at a time: a wide figure's is
+/// half of [`STEP`].
+const NODES: usize = 64;
+
+/// The nodes to evaluate between two looks at the time for `sets` sets. Every set's expression is evaluated at each node,
+/// so past four sets the nodes are fewer and the evaluations as many.
+fn nodes_a_look(sets: usize) -> usize {
+    (4 * NODES / sets.max(1)).clamp(1, NODES)
+}
+
 /// What a set's lines depend on, its style and name aside.
 #[derive(Clone, Debug, PartialEq)]
 struct Traced {
@@ -130,6 +140,8 @@ struct Pass {
     /// `None` where the chart does not build: the pass then has no lines.
     source: Option<ChartSource>,
     evaluation: Evaluation,
+    /// Whether [`Pass::step`] has every line.
+    solved: bool,
 }
 
 impl Pass {
@@ -146,11 +158,22 @@ impl Pass {
             rest,
             sets,
             held,
+            solved: false,
         }
     }
 
-    /// Evaluates rows and then solves the lines while `more` says so; whether the pass is done.
-    fn run(&mut self, pool: Option<&Pool>, rows: usize, more: &(dyn Fn() -> bool + Sync)) -> bool {
+    /// The browser's share of a frame: [`Pass::run`], and in the frame after its last whether to [`Pass::finish`]. Don't
+    /// finish in the frame that solves the last line: freeing the grid can take as long again.
+    fn step(&mut self, nodes: usize, more: &(dyn Fn() -> bool + Sync)) -> bool {
+        if self.solved {
+            return true;
+        }
+        self.solved = self.run(None, nodes, more);
+        false
+    }
+
+    /// Evaluates the grid, `nodes` at a time, and then solves the lines while `more` says so; whether the pass is done.
+    fn run(&mut self, pool: Option<&Pool>, nodes: usize, more: &(dyn Fn() -> bool + Sync)) -> bool {
         let Some(source) = &self.source else {
             return true;
         };
@@ -158,7 +181,7 @@ impl Pass {
             if !more() {
                 return false;
             }
-            self.evaluation.advance(source, rows, pool);
+            self.evaluation.advance(source, nodes, pool);
         }
         self.evaluation
             .solve(source, &self.sets, &mut self.held, pool, more)
@@ -370,7 +393,8 @@ impl Contours {
                     return;
                 }
                 let begun = Instant::now();
-                if pass.run(None, 1, &|| begun.elapsed() < STEP) {
+                let nodes = nodes_a_look(pass.sets.len());
+                if pass.step(nodes, &|| begun.elapsed() < STEP) {
                     let Some(Running::Stepped(pass)) = self.running.take() else {
                         return;
                     };
@@ -444,7 +468,8 @@ fn spawn(ctx: &egui::Context, mut pass: Pass) -> Running {
         (Arc::clone(&stop), Arc::clone(&slot));
     let thread = std::thread::spawn(move || {
         let pool = pool();
-        if pass.run(pool, ROWS, &|| !stopped.load(Ordering::Relaxed)) {
+        let nodes = ROWS * pass.evaluation.size()[0];
+        if pass.run(pool, nodes, &|| !stopped.load(Ordering::Relaxed)) {
             let done = pass.finish();
             *out.lock().expect("the contours' slot") = Some(done);
             ctx.request_repaint();
@@ -786,7 +811,7 @@ mod tests {
         };
         let pass = || Pass::new(key.clone(), true, sets.clone(), vec![None]);
         let mut whole = pass();
-        assert!(whole.run(None, 1, &|| true));
+        assert!(whole.run(None, NODES, &|| true));
         let mut stepped = pass();
         let mut frames = 0;
         loop {
@@ -795,7 +820,7 @@ mod tests {
             let grid_done = stepped.evaluation.is_done();
             // One look answered yes, as the first of a frame is.
             let more = || (at_once && grid_done) || looks.fetch_add(1, Ordering::Relaxed) == 0;
-            if stepped.run(None, 1, &more) {
+            if stepped.run(None, NODES, &more) {
                 break;
             }
         }
@@ -807,5 +832,51 @@ mod tests {
     fn the_lines_are_solved_a_share_a_frame() {
         check_shared_out(false);
         rejects("the lines solved in one frame", || check_shared_out(true));
+    }
+
+    /// Pass criterion: however many sets are drawn, one to every primitive's, a look at the time comes at least every
+    /// `4 * NODES` evaluations of an expression, and some node is evaluated between two. Control: the same nodes for any
+    /// number of sets.
+    fn check_nodes_a_look(nodes: &dyn Fn(usize) -> usize) {
+        for sets in 1..=2 * engine::contours::primitives().count() {
+            let n = nodes(sets);
+            assert!(n >= 1, "{sets} sets never get on");
+            assert!(n * sets <= 4 * NODES, "{sets} sets read {n} nodes a look");
+        }
+        assert_eq!(nodes(1), NODES);
+    }
+
+    #[test]
+    fn many_sets_share_out_the_nodes_of_a_look() {
+        check_nodes_a_look(&nodes_a_look);
+        rejects("the same nodes for any number of sets", || {
+            check_nodes_a_look(&|_| NODES)
+        });
+    }
+
+    /// Pass criterion: a pass with all the time it wants has its lines after one frame and is finished in the next, not in
+    /// the same one. Control: finished as soon as it is solved.
+    fn check_finished_apart(step: &dyn Fn(&mut Pass) -> bool) {
+        let sets = sets();
+        let plane = view([0.0, 0.0], 1.0);
+        let key = Key {
+            rect: span_rect(&plane.map, SPAN),
+            plane,
+            size: [40, 24],
+            sets: sets.iter().map(Traced::of).collect(),
+        };
+        let held = vec![None; sets.len()];
+        let mut pass = Pass::new(key, true, sets, held);
+        assert!(!step(&mut pass), "finished in the frame that solved it");
+        assert!(step(&mut pass), "never finished");
+        assert!(pass.finish().lines.iter().any(|l| !l.lines.is_empty()));
+    }
+
+    #[test]
+    fn a_solved_pass_is_finished_in_a_frame_of_its_own() {
+        check_finished_apart(&|pass| pass.step(NODES, &|| true));
+        rejects("finished as soon as it is solved", || {
+            check_finished_apart(&|pass| pass.run(None, NODES, &|| true))
+        });
     }
 }

@@ -28,6 +28,7 @@
 //! lane also holds the descriptor predicates (`sd_is_failed` and the rest), `saturated` and `out_of_chart`, which
 //! charts fill from M2 and the harness from its uniforms, and `forbidden`, the sample's chart classification.
 
+use crate::sample_lane::Lane as SampleLane;
 use std::fmt::Write as _;
 
 use ledger::gen::{self as generate, prelude, read};
@@ -103,6 +104,14 @@ pub const TABLE_BINDING: u32 = 4;
 /// [`Bound::projection`] is written. Don't reuse 1 to 4 for it: the harness's own bindings sit there, and a preset
 /// drawn through the harness would bind two resources at one slot.
 pub const PROJECTION_BINDING: u32 = 5;
+
+/// The interval steps' binding, in the context's group, where the real stain pipeline binds it too
+/// ([`crate::interval_steps`]).
+pub const STEPS_BINDING: u32 = 6;
+
+/// The Chazy lane's binding, in the context's group, where the real stain pipeline binds it too
+/// ([`crate::chazy_lane`]).
+pub const CHAZY_BINDING: u32 = 7;
 
 /// The words [`CHART_BINDING`] holds for the samples' classification `forbidden`, in sample order: bit `i mod 32` of
 /// word `i / 32` set where `forbidden[i]`; at least one word, as a storage binding holds.
@@ -697,6 +706,29 @@ pub struct Payload<'a> {
     pub quad: &'a [u8],
     pub quad_frame: &'a [u8],
     pub chart_forbidden: &'a [u8],
+    /// The samples' interval steps, one u32 a sample ([`STEPS_BINDING`]).
+    pub steps: Option<&'a [u8]>,
+    /// The samples' Chazy lane, [`crate::chazy_lane::bytes`] ([`CHAZY_BINDING`]).
+    pub chazy: Option<&'a [u8]>,
+}
+
+impl Payload<'_> {
+    /// It with only the lanes `source` reads, as the app's pipeline binds them. Don't bind them all: a stage has eight
+    /// storage buffers, WebGPU's default, and every lane beside the debug arm's counts would be past it.
+    pub fn read_by(self, source: &str) -> Self {
+        Payload {
+            steps: self.steps.filter(|_| SampleLane::Steps.binds(source)),
+            chazy: self.chazy.filter(|_| SampleLane::Chazy.binds(source)),
+            ..self
+        }
+    }
+
+    fn lane(&self, lane: SampleLane) -> Option<&[u8]> {
+        match lane {
+            SampleLane::Steps => self.steps,
+            SampleLane::Chazy => self.chazy,
+        }
+    }
 }
 
 /// The three bind groups a harness draw reads, and their layouts, by group number, and the four buffers group 1 binds.
@@ -850,6 +882,13 @@ fn upload_tabled(
         &[0; crate::chart_position::UNIFORM_WORDS * 4],
         uniform.union(wgpu::BufferUsages::COPY_DST),
     );
+    let lanes: Vec<(SampleLane, wgpu::Buffer)> = SampleLane::ALL
+        .into_iter()
+        .filter_map(|l| {
+            let bytes = payload.lane(l)?;
+            Some((l, buffer(l.label(), bytes, wgpu::BufferUsages::STORAGE)))
+        })
+        .collect();
     let table_block =
         table.map(|t| buffer("backwards table", &words(t), wgpu::BufferUsages::STORAGE));
     let read_only = wgpu::BufferBindingType::Storage { read_only: true };
@@ -885,6 +924,7 @@ fn upload_tabled(
             if table_block.is_some() {
                 entries.push(entry(TABLE_BINDING, read_only));
             }
+            entries.extend(lanes.iter().map(|(l, _)| entry(l.binding(), read_only)));
             entries
         }),
     ];
@@ -944,6 +984,10 @@ fn upload_tabled(
                     resource: t.as_entire_binding(),
                 });
             }
+            entries.extend(lanes.iter().map(|(l, b)| wgpu::BindGroupEntry {
+                binding: l.binding(),
+                resource: b.as_entire_binding(),
+            }));
             entries
         }),
     ];

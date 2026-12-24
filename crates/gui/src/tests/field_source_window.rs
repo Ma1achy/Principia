@@ -3,10 +3,10 @@
 //! saves it, that changes the picture; and a stain saved with the old per-field sources opens with each shown as the
 //! Field source, its own field picked. Each check also runs on an input it must reject (through `rejects`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
 
-use eframe::egui::{Event, Rect, Shape};
+use eframe::egui::{Event, Key, Modifiers};
 use engine::contract::render_state::{NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::describe::{describe_node, Control};
@@ -14,7 +14,9 @@ use engine::contract::view_ui::Mode;
 
 use super::mock_stain_preview::{check_one_edit, depth, graph, on_stain};
 use super::real_stain_drawn::{app as real_app, picture, Counting};
-use super::support::{click, click_scope, frame_texts, mock_app, rejects, shapes};
+use super::support::{
+    click, click_scope, frame_texts, hovered_texts, mock_app, names, nodes, press, rejects,
+};
 use crate::app::App;
 use crate::headless::Headless;
 use crate::keyboard::scopes::ScopeId;
@@ -22,7 +24,8 @@ use crate::real::RealCanvas;
 use crate::side::{EngineSide, RealSide};
 use crate::stain::catalogue::{catalogue, Choice, FIELD};
 use crate::stain::needs::reads;
-use crate::stain::{choices, controls, CHOICE_IDS};
+use crate::stain::popup::Item;
+use crate::stain::{choices, chosen, controls, SHADER};
 
 /// The source of the start graph, the mock's and the real one's: the field `state`.
 const SOURCE: NodeId = NodeId(2);
@@ -78,95 +81,85 @@ fn the_menu_offers_one_field_source() {
     rejects("a choice per field", || check_menu(&per_field));
 }
 
-/// The field picker's part in node `node`'s inspector, as the editor lists it now (its search and groups applied).
-fn picker_part<S: EngineSide>(app: &mut App<S>, node: NodeId) -> controls::Part {
+/// The scope of the field picker in node `node`'s inspector, and the rows it lists, each with the value it sets.
+fn picker<S: EngineSide>(app: &mut App<S>, node: NodeId) -> (ScopeId, Vec<(Item, f64)>) {
     let c = app.side().stain_content().expect("the stain content");
     let d = &c.described[&node];
-    controls::sections_in(d, &app.stain.picker)
-        .into_iter()
-        .flat_map(|s| s.controls)
+    let of = controls::sections(d);
+    let (k, part) = of
+        .iter()
+        .flat_map(|s| &s.controls)
         .find(|(k, _)| d.controls[*k].control == Control::FieldPicker)
-        .map(|(_, p)| p)
-        .expect("a field picker")
+        .expect("a field picker");
+    (part.scope.id, controls::options(&d.controls[*k]))
 }
 
-/// The fields the picker of node `node` lists now, each its place in [`controls::field_names`] with its button's scope.
-fn listed<S: EngineSide>(app: &mut App<S>, node: NodeId) -> BTreeMap<usize, ScopeId> {
-    let part = picker_part(app, node);
-    part.parts
-        .iter()
-        .flat_map(|g| &g.parts)
-        .filter_map(|row| match &row.act {
-            controls::Act::Set(_, v) => Some((v[0] as usize, row.scope.id)),
-            _ => None,
-        })
+/// The fields of `items`' rows `found` that can be picked, by their places in [`controls::field_names`].
+fn places(items: &[(Item, f64)], found: &[usize]) -> BTreeSet<usize> {
+    let rows = found.iter().map(|&k| &items[k]);
+    rows.filter(|(item, _)| !item.disabled)
+        .map(|(_, v)| *v as usize)
         .collect()
 }
 
-/// The scope of the picker's button for `field` in node `node`'s inspector.
-pub(super) fn picker<S: EngineSide>(app: &mut App<S>, node: NodeId, field: &str) -> ScopeId {
-    let j = controls::field_names()
-        .iter()
-        .position(|f| f == field)
-        .unwrap_or_else(|| panic!("no field `{field}`"));
-    listed(app, node)
-        .remove(&j)
-        .unwrap_or_else(|| panic!("`{field}` is not listed"))
+/// Opens node `node`'s field picker and types `text` in its search: the fields it lists then, best first.
+fn search<S: EngineSide>(
+    app: &mut App<S>,
+    h: &mut Headless,
+    node: NodeId,
+    text: &str,
+) -> Vec<usize> {
+    let (id, items) = picker(app, node);
+    click_scope(h, app, id);
+    for _ in 0..2 {
+        let _ = h.frame(app, Vec::new());
+    }
+    let _ = h.frame(app, vec![Event::Text(text.to_owned())]);
+    let _ = h.frame(app, Vec::new());
+    let open = app.stain.drop.as_ref().and_then(|d| d.popup.as_ref());
+    let popup = open.expect("the picker's popup");
+    assert_eq!(popup.query, text, "the search typed");
+    let rows = popup.found.iter().filter(|k| !items[**k].0.disabled);
+    rows.map(|k| items[*k].1 as usize).collect()
 }
 
-/// Picks `field` in node `node`'s picker as one would in a long list: searches for it, then clicks it.
+/// Picks `field` in node `node`'s picker as one would in a long list: searches for it, then presses Enter.
 pub(super) fn pick<S: EngineSide>(app: &mut App<S>, h: &mut Headless, node: NodeId, field: &str) {
-    app.stain.picker.search.clear();
-    search(app, h, node, field);
-    let id = picker(app, node, field);
-    click_scope(h, app, id);
+    let found = search(app, h, node, controls::field_label(field));
+    assert_eq!(controls::field_names()[found[0]], field, "found first");
+    press(h, app, Key::Enter, Modifiers::NONE);
+    assert_eq!(app.stain.drop, None, "the pick closes the popup");
     let _ = h.frame(app, Vec::new());
 }
 
-/// Whether the widget placed at `id` is drawn selected in `drawn`.
-fn lit<S: EngineSide>(
-    app: &App<S>,
-    drawn: &[Shape],
-    fill: eframe::egui::Color32,
-    id: &str,
-) -> bool {
-    let r: Rect = app.keyboard.place_of(id).expect("placed").rect;
-    drawn
-        .iter()
-        .any(|s| matches!(s, Shape::Rect(x) if x.fill == fill && r.contains(x.rect.center())))
-}
-
-/// Asserts that node `node`, selected, shows as the Field source with `field` picked: the menu's "Field" lit, the
-/// picker's every field drawn and placed for the keyboard, `field`'s alone lit.
+/// Asserts that node `node`, selected, shows as the Field source with `field` picked: the shader dropdown reads "Field"
+/// and the picker `field`'s label, its own row alone marked as set.
 fn check_picked<S: EngineSide>(app: &mut App<S>, h: &mut Headless, node: NodeId, field: &str) {
     app.stain.canvas.selection = [node].into();
-    let texts = frame_texts(h, app);
-    let names = controls::field_names();
-    assert!(names.len() > 1, "{names:?}");
-    for f in names {
-        assert!(
-            texts.iter().any(|t| t == controls::field_label(f)),
-            "`{f}` not in the picker"
-        );
-    }
-    let fill = h.ctx.global_style().visuals.selection.bg_fill;
-    let drawn = shapes(h, app);
+    let shown = names(h, app);
     let c = app.side().stain_content().expect("the stain content");
     let n = graph(app).node(node).expect("the node").clone();
-    let field_choice = choices(&n, &c)
+    let all = choices(&n, &c);
+    let now: Vec<&str> = all
         .iter()
-        .position(|c| c.name == FIELD)
-        .expect("the Field choice");
-    assert!(
-        lit(app, &drawn, fill, CHOICE_IDS[field_choice]),
-        "the Field choice is not shown chosen"
-    );
-    let scopes = listed(app, node);
-    assert_eq!(scopes.len(), names.len());
-    let picked: Vec<&String> = scopes
+        .filter(|x| chosen(&n, x, &c))
+        .map(|c| c.name)
+        .collect();
+    assert_eq!(now, [FIELD], "the shader chosen");
+    let (id, items) = picker(app, node);
+    for (scope, reads) in [(SHADER, FIELD), (id, controls::field_label(field))] {
+        let place = app.keyboard.place_of(scope).expect("placed").rect;
+        let boxed = shown.iter().filter(|t| t.name == reads).any(|t| {
+            let scale = f64::from(crate::capture::PIXELS_PER_POINT);
+            t.rect
+                .is_some_and(|r| (r[1] / scale - f64::from(place.min.y)).abs() < 1.0)
+        });
+        assert!(boxed, "no dropdown reads `{reads}`");
+    }
+    let picked: Vec<&String> = items
         .iter()
-        .filter(|(_, id)| lit(app, &drawn, fill, id))
-        .map(|(j, _)| &names[*j])
+        .filter(|(item, _)| item.current)
+        .map(|(_, v)| &controls::field_names()[*v as usize])
         .collect();
     assert_eq!(picked, [field], "the fields shown picked");
 }
@@ -250,9 +243,7 @@ fn a_picked_field_is_one_edit_that_changes_the_picture() {
     assert_eq!(picked(&g0, SOURCE).as_deref(), Some("state"));
     app.stain.canvas.selection = [SOURCE].into();
     let _ = h.frame(&mut app, Vec::new());
-    let detail = picker(&mut app, SOURCE, "detail");
-    click_scope(&mut h, &mut app, detail);
-    let _ = h.frame(&mut app, Vec::new());
+    pick(&mut app, &mut h, SOURCE, "detail");
     let reads =
         |field: &'static str| move |g: &StainGraph| picked(g, SOURCE).as_deref() == Some(field);
     check_one_edit((&g0, d0, rows), &app, reads("detail"));
@@ -389,75 +380,47 @@ fn every_field_is_in_exactly_one_group() {
     rejects("a field in none", || check_partition(&dropped, n));
 }
 
-/// Types `text` into node `node`'s field picker search, as a click into it and the keys would.
-fn search<S: EngineSide>(app: &mut App<S>, h: &mut Headless, node: NodeId, text: &str) {
-    let id = controls::search_scope(picker_part(app, node).scope.id);
-    click_scope(h, app, id);
-    let _ = h.frame(app, vec![Event::Text(text.to_owned())]);
-    let _ = h.frame(app, Vec::new());
-    assert_eq!(app.stain.picker.search, text, "the search typed");
-}
-
-/// Asserts that `listed`, the fields a picker on `picked` lists under the search `text`, are exactly those whose name or
-/// group holds `text`, and the field picked; fewer than all.
-fn check_narrowed(listed: &BTreeSet<usize>, text: &str, picked: usize) {
-    let names = controls::field_names();
-    let want: BTreeSet<usize> = controls::field_groups(names)
-        .iter()
-        .flat_map(|(title, fields)| fields.iter().map(move |&j| (*title, j)))
-        .filter(|&(title, j)| j == picked || controls::passes(text, title, &names[j]))
-        .map(|(_, j)| j)
-        .collect();
-    assert_eq!(listed, &want, "the fields listed under `{text}`");
-    assert!(
-        listed.len() < controls::field_names().len(),
-        "the search narrowed nothing"
-    );
-}
-
+/// Pass criterion: a search by a field's other name finds it first ("lyapunov" the FTLE); its id finds both fields that
+/// hold it; a group's word finds that group's fields; a search nothing matches lists no field and Enter picks none; with
+/// nothing typed every field is listed.
 #[test]
-fn the_search_narrows_the_list_by_name_and_group() {
+fn the_search_finds_a_field_by_name_group_and_synonym() {
     let (mut app, mut h) = on_stain(mock_app());
     app.stain.canvas.selection = [SOURCE].into();
     let _ = h.frame(&mut app, Vec::new());
     let names = controls::field_names();
-    let state = names.iter().position(|f| f == "state").expect("state");
-    let all: BTreeSet<usize> = listed(&mut app, SOURCE).into_keys().collect();
-    assert_eq!(all.len(), names.len());
-    // By id: `ftle` and `ftle_valid`.
-    search(&mut app, &mut h, SOURCE, "ftle");
-    let narrowed: BTreeSet<usize> = listed(&mut app, SOURCE).into_keys().collect();
-    check_narrowed(&narrowed, "ftle", state);
     let at = |f: &str| names.iter().position(|n| n == f).expect("a field");
-    assert!(narrowed.contains(&at("ftle_valid")));
-    // Every field listed is drawn by its label and placed for the keys; the groups with none listed are not drawn.
-    let texts = frame_texts(&mut h, &mut app);
-    for (j, id) in listed(&mut app, SOURCE) {
-        assert!(
-            texts.iter().any(|t| t == controls::field_label(&names[j])),
-            "`{}` not drawn",
-            names[j]
-        );
-        assert!(
-            app.keyboard.place_of(id).is_some(),
-            "`{}` not placed",
-            names[j]
-        );
-    }
-    assert!(texts.iter().any(|t| t == "▾ Chaos and mixing"), "{texts:?}");
-    assert!(
-        !texts.iter().any(|t| t == "▾ Shape and return"),
-        "a group with no match drawn"
-    );
-    rejects("a search that narrows nothing", || {
-        check_narrowed(&all, "ftle", state)
+    let mut found = |text: &str| {
+        let found = search(&mut app, &mut h, SOURCE, text);
+        let before = graph(&app).clone();
+        if found.is_empty() {
+            press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
+            assert_eq!(graph(&app), &before, "Enter with nothing found");
+        }
+        press(&mut h, &mut app, Key::Escape, Modifiers::NONE);
+        assert_eq!(app.stain.drop, None, "Esc closes the popup");
+        found
+    };
+    let all: BTreeSet<usize> = found("").into_iter().collect();
+    assert_eq!(all.len(), names.len(), "every field with nothing typed");
+    let first = |found: &[usize], want: &str| assert_eq!(found.first(), Some(&at(want)));
+    let by_synonym = found("lyapunov");
+    first(&by_synonym, "ftle");
+    let by_id = found("ftle");
+    assert!(by_id.contains(&at("ftle_valid")) && by_id.len() < names.len());
+    let group: BTreeSet<usize> = found("encounters").into_iter().collect();
+    let of = controls::field_groups(names)
+        .iter()
+        .find(|(title, _)| title.to_lowercase().contains("encounters"))
+        .map(|(_, f)| f.iter().copied().collect::<BTreeSet<_>>())
+        .expect("the group");
+    assert!(group.is_superset(&of), "the group's fields");
+    let none = |found: &[usize]| assert!(found.is_empty(), "{found:?}");
+    none(&found("zzqx"));
+    rejects("every field listed, in order", || {
+        first(&all.iter().copied().collect::<Vec<_>>(), "ftle")
     });
-    // A search nothing matches lists the field picked alone, in its group.
-    app.stain.picker.search.clear();
-    search(&mut app, &mut h, SOURCE, "zzzz");
-    let none: BTreeSet<usize> = listed(&mut app, SOURCE).into_keys().collect();
-    check_narrowed(&none, "zzzz", state);
-    assert_eq!(none, BTreeSet::from([state]));
+    rejects("a search that finds", || none(&by_id));
 }
 
 #[test]
@@ -465,11 +428,8 @@ fn a_field_picked_from_a_filtered_list_is_one_undoable_edit() {
     let (mut app, mut h) = on_stain(mock_app());
     app.stain.canvas.selection = [SOURCE].into();
     let _ = h.frame(&mut app, Vec::new());
-    search(&mut app, &mut h, SOURCE, "encounters");
     let (g0, d0, rows) = (graph(&app).clone(), depth(&app), app.console().len());
-    let d_min = picker(&mut app, SOURCE, "d_min");
-    click_scope(&mut h, &mut app, d_min);
-    let _ = h.frame(&mut app, Vec::new());
+    pick(&mut app, &mut h, SOURCE, "d_min");
     let reads =
         |field: &'static str| move |g: &StainGraph| picked(g, SOURCE).as_deref() == Some(field);
     check_one_edit((&g0, d0, rows), &app, reads("d_min"));
@@ -479,37 +439,6 @@ fn a_field_picked_from_a_filtered_list_is_one_undoable_edit() {
     app.undo();
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(graph(&app), &g0, "the undo");
-}
-
-#[test]
-fn a_closed_group_keeps_its_picked_field() {
-    let (mut app, mut h) = on_stain(mock_app());
-    app.stain.canvas.selection = [SOURCE].into();
-    let _ = h.frame(&mut app, Vec::new());
-    let names = controls::field_names();
-    let at = |f: &str| names.iter().position(|n| n == f).expect("a field");
-    let part = picker_part(&mut app, SOURCE);
-    let heading = part
-        .parts
-        .iter()
-        .find(|g| g.act == controls::Act::Fold("Status and classification".into()))
-        .map(|g| g.scope.id)
-        .expect("the group");
-    click_scope(&mut h, &mut app, heading);
-    let _ = h.frame(&mut app, Vec::new());
-    let now = listed(&mut app, SOURCE);
-    assert!(now.contains_key(&at("state")), "the field picked hidden");
-    assert!(
-        !now.contains_key(&at("detail")),
-        "the closed group's fields listed"
-    );
-    assert!(now.contains_key(&at("ftle")), "another group closed");
-    click_scope(&mut h, &mut app, heading);
-    let _ = h.frame(&mut app, Vec::new());
-    assert!(
-        listed(&mut app, SOURCE).contains_key(&at("detail")),
-        "the group opened again"
-    );
 }
 
 /// Asserts the picker shows `field` by `label`, its description's, never its id, with a tooltip naming its real read
@@ -557,7 +486,7 @@ fn the_picker_shows_labels_and_the_tooltip_the_path() {
     rejects("the old ctx.<id> hint", || {
         check_shown(&label, &|f: &str| format!("ctx.{f}"), "state", "Status now")
     });
-    // The node's own title and its maps line in the inspector read the same table.
+    // The node's own title and its inspector title's tip read the same table.
     let (mut app, mut h) = on_stain(mock_app());
     app.stain.canvas.selection = [SOURCE].into();
     let _ = h.frame(&mut app, Vec::new());
@@ -566,10 +495,12 @@ fn the_picker_shows_labels_and_the_tooltip_the_path() {
         texts.iter().any(|t| t.contains("Field · Status now")),
         "{texts:?}"
     );
-    assert!(
-        texts.iter().any(|t| t == "reads ctx.sample.state → field"),
-        "{texts:?}"
-    );
+    let all = nodes(&mut h, &mut app);
+    let title = all.iter().find(|n| n.text == "Source · Field · Status now");
+    let at = title.expect("the inspector's title").rect.center();
+    let tips = hovered_texts(&mut h, &mut app, at);
+    let path = "reads ctx.sample.state → field";
+    assert!(tips.iter().any(|t| t.contains(path)), "{tips:?}");
     assert!(
         texts
             .iter()
@@ -578,15 +509,10 @@ fn the_picker_shows_labels_and_the_tooltip_the_path() {
     );
 }
 
-/// Asserts that `part`, a field picker, lists `names`, each once, by its label.
-fn check_rows(part: &controls::Part, names: &[String]) {
-    let rows: Vec<&str> = part
-        .parts
-        .iter()
-        .flat_map(|g| &g.parts)
-        .map(|row| row.scope.label)
-        .collect();
-    let mut sorted = rows.clone();
+/// Asserts that the picker's rows `items` list `names`, each once, by its label.
+fn check_rows(items: &[(Item, f64)], names: &[String]) {
+    let rows = items.iter().filter(|(item, _)| !item.disabled);
+    let mut sorted: Vec<&str> = rows.map(|(item, _)| item.label.as_str()).collect();
     sorted.sort_unstable();
     let mut want: Vec<&str> = names.iter().map(|n| controls::field_label(n)).collect();
     want.sort_unstable();
@@ -608,40 +534,33 @@ fn a_ramps_picker_lists_the_ramps_own_fields() {
         .expect("its field picker");
     let ramp = engine::contract::stain::assembled::ramp_fields().expect("the ramp's fields");
     assert_eq!(c.fields, ramp);
-    let part = controls::sections(&d)
-        .into_iter()
-        .flat_map(|s| s.controls)
-        .find(|(k, _)| d.controls[*k].control == Control::FieldPicker)
-        .map(|(_, p)| p)
-        .expect("the picker's part");
-    check_rows(&part, &ramp);
+    let items = controls::options(c);
+    check_rows(&items, &ramp);
+    assert_eq!(
+        places(&items, &(0..items.len()).collect::<Vec<_>>()).len(),
+        ramp.len()
+    );
     assert_ne!(ramp, controls::field_names(), "the two lists are one");
     rejects("a source's fields", || {
-        check_rows(&part, controls::field_names())
+        check_rows(&items, controls::field_names())
     });
 }
 
 /// Asserts that the ramp's picker shows its field `field` by `want`, its description's label, in the group `group`,
 /// with a tooltip that starts with `path`.
 fn check_ramp_row(
-    part: &controls::Part,
+    items: &[(Item, f64)],
     ramp: &[String],
     field: &str,
     (want, group, path): (&str, &str, &str),
 ) {
     let j = ramp.iter().position(|f| f == field).expect("a ramp field");
-    let (title, row) = part
-        .parts
+    let (item, _) = items
         .iter()
-        .find_map(|g| {
-            g.parts
-                .iter()
-                .find(|r| matches!(&r.act, controls::Act::Set(_, v) if v == &[j as f64]))
-                .map(|r| (g.scope.label, r))
-        })
+        .find(|(item, v)| *v == j as f64 && !item.disabled)
         .expect("the field's row");
-    assert_eq!(row.scope.label, want, "`{field}`'s label");
-    assert_eq!(title, group, "`{field}`'s group");
+    assert_eq!(item.label, want, "`{field}`'s label");
+    assert_eq!(item.group, group, "`{field}`'s group");
     let tip = controls::field_tooltip(&ramp[j]);
     assert!(tip.starts_with(path), "`{field}`'s tooltip: {tip}");
 }
@@ -659,12 +578,7 @@ fn a_ramps_picker_reads_the_field_descriptions() {
         .iter()
         .position(|c| c.control == Control::FieldPicker)
         .expect("its field picker");
-    let part = controls::sections(&d)
-        .into_iter()
-        .flat_map(|s| s.controls)
-        .find(|(j, _)| *j == k)
-        .map(|(_, p)| p)
-        .expect("the picker's part");
+    let part = controls::options(&d.controls[k]);
     let ramp = &d.controls[k].fields;
     // The ramp names an initial condition by its ledger entry (`m0`), with no `ic.`: it reads the `ctx.ic.m0`
     // description all the same. The word's fields have no read path of their own, so no description.

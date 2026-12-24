@@ -204,7 +204,7 @@ fn mock_keyboard_enter_switches_mode() {
         "stain_library",
         "stain_canvas",
         "stain_inspector",
-        "stain_code",
+        "stain_status",
         "footer",
         "top_bar",
     ] {
@@ -1632,7 +1632,7 @@ fn mock_keyboard_capture_steps() {
             "compass_case_badge",
             "decoder",
             "pipeline_wgsl",
-            "node_wgsl",
+            "edit_wgsl",
             "remove_brightness",
             "select_wire",
             "open_palette",

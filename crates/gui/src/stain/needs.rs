@@ -115,7 +115,8 @@ fn listed(needs: &NodeNeeds) -> Vec<&'static str> {
         (needs.word, "the symbolic word"),
         (needs.measured_range, "a measured range"),
         (needs.time, "step times"),
-        (needs.previous_class, "the previous frame's class"),
+        (needs.previous_class, "the class at the previous playhead"),
+        (needs.decided, "when the class was decided"),
         (needs.quad, "the quad"),
     ]
     .into_iter()
@@ -123,18 +124,14 @@ fn listed(needs: &NodeNeeds) -> Vec<&'static str> {
     .collect()
 }
 
-/// The line of what a node needs from the run.
-pub fn needs_line(needs: &NodeNeeds) -> String {
+/// The line of what a node needs from the run beyond its sample, if anything.
+pub fn needs_line(needs: &NodeNeeds) -> Option<String> {
     #[cfg(test)]
     if broken(Broken::NeedsDropped) {
-        return "Needs from the run: nothing beyond the sample".to_owned();
+        return None;
     }
     let all = listed(needs);
-    if all.is_empty() {
-        "Needs from the run: nothing beyond the sample".to_owned()
-    } else {
-        format!("Needs from the run: {}", all.join(" · "))
-    }
+    (!all.is_empty()).then(|| format!("Needs from the run: {}", all.join(" · ")))
 }
 
 /// What the node reads where the run lacks `lack`, and so what it shows.
@@ -142,6 +139,7 @@ fn instead(lack: Lack) -> &'static str {
     match lack {
         Lack::Ftle | Lack::Spread => "reads as NaN here",
         Lack::Word => "reads as no word here",
+        Lack::Decided => "drawn in the \"not yet\" style here",
     }
 }
 
@@ -185,7 +183,10 @@ pub fn lines(c: &Content, n: &Node) -> Vec<(String, bool)> {
     let Some(r) = c.reads.get(&n.id) else {
         return Vec::new();
     };
-    let mut out = vec![(needs_line(&r.needs), false)];
+    let mut out: Vec<_> = needs_line(&r.needs)
+        .map(|l| (l, false))
+        .into_iter()
+        .collect();
     if let Some(run) = c.run {
         out.extend(missing(&r.needs, run).into_iter().map(|l| (l, true)));
     }

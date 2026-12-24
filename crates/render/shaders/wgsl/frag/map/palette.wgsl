@@ -5,6 +5,7 @@
 // @about A flat colour per class.
 // @maps a class [categorical]
 // @glyph name
+// @picture steps "#de2d2d #2ebc4e #3462e0 #f0de32 #e032c8"
 // @mode 1
 // @input k
 // @port k "Class" accepts categorical required

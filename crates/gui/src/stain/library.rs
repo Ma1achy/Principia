@@ -1,15 +1,13 @@
-//! The library drawer (render_gui_spec Part II §1; GUI_DESIGN_NOTES § "02 Stain"; 02_stain.png): collapsible, left;
-//! the catalogue's groups, each collapsible, its rows filtered by the filter, the stain loaded highlighted, and New,
-//! Rename, Import and Export; under the list, a line on your shaders' folder ([`yours`]). Its rows are the engine
-//! side's content; selecting one highlights it. Loading a whole graph from a row (§11) is the content's, where it has
-//! one for the row. Before the catalogue's groups, which are many, comes "Your stains" ([`your_stains`]), its rows loading their graphs
-//! the same way; New keeps the canvas's graph as one, and Rename, Import and Export type one line under the list. A
-//! locked row carries the lock badge, and over the list stand the preset loaded, locked or not, and what it measures.
+//! The library drawer: collapsible, left. The whole stains by what they show, each group collapsible, each row a colour
+//! strip ([`super::key`]) and a name, the stain loaded highlighted; at its foot your stains, what is done with them, and
+//! your shaders. Selecting a row loads its graph; the parts of a stain are in the add menu. A locked row carries the
+//! lock badge.
 
 use std::collections::BTreeSet;
 use std::f32::consts::FRAC_1_SQRT_2;
 use std::path::Path;
 
+use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
     self, pos2, vec2, Align, Button, Color32, Label, Layout as EguiLayout, Painter, Rect, Response,
     RichText, Sense, Shape, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType,
@@ -17,18 +15,20 @@ use eframe::egui::{
 use engine::contract::render_state::StainGraph;
 use engine::contract::stain::preset::Loaded;
 
+use super::picture::Picture;
+use super::search::{self, Index};
 use super::your_stains::{Form, Kind, Stains};
 use super::{
-    yours, Content, Out, Row, Scratch, BUTTONS, COLLAPSE, FILTER, FORM, FORM_CANCEL, FORM_OK,
-    GROUP_IDS, ROW_IDS, YOURS_HEADING, YOURS_IDS,
+    key, yours, Content, Out, Page, Row, Scratch, BUTTONS, COLLAPSE, FILTER, FORM, FORM_CANCEL,
+    FORM_OK, GROUP_IDS, ROW_IDS, YOURS_HEADING, YOURS_IDS,
 };
 use crate::keyboard::scopes::Scope;
 use crate::keyboard::scopes::ScopeId;
 use crate::windows::Keys;
 
-/// The filter's hint, as 02_stain.png's.
-pub const FILTER_HINT: &str = "filter modes…";
-/// The lock badge's accessible name, beside a locked row and the locked preset loaded.
+/// The filter's hint.
+pub const FILTER_HINT: &str = "filter stains…";
+/// The lock badge's accessible name, beside a locked row and the locked stain loaded.
 pub const LOCK: &str = "locked";
 /// The badge's body, in points: a filled rect under its shackle.
 pub const BODY: Vec2 = vec2(8.0, 6.0);
@@ -44,9 +44,7 @@ pub struct State {
     pub filter: String,
     /// The groups closed, by their place.
     pub closed: BTreeSet<usize>,
-    /// The row selected, by its place in the whole library; the stain loaded until one is.
-    pub selected: Option<usize>,
-    /// The stain of yours selected, by its place; the stain loaded until another is.
+    /// The stain of yours selected, by its place, until a row of the library is.
     pub yours_selected: Option<usize>,
     /// Whether "Your stains" is closed.
     pub yours_closed: bool,
@@ -61,19 +59,20 @@ pub enum Item {
     Row(usize, &'static str),
 }
 
-/// Whether `row` passes `filter`: it holds the filter's text, case aside; an empty filter passes every row.
-pub fn passes(row: &str, filter: &str) -> bool {
-    row.to_lowercase().contains(&filter.trim().to_lowercase())
+/// Whether a stain of yours called `name` is found by the words `typed`; every one is where nothing is typed.
+fn finds(name: &str, typed: &[String]) -> bool {
+    typed.is_empty() || Index::new(name, &[]).score(typed) > 0.0
 }
 
 /// The drawer's lines as they stand: each group with a row the filter passes, then, unless it is closed, those rows.
 pub fn visible(c: &Content, state: &State) -> Vec<Item> {
+    let typed = search::words(&state.filter);
     let mut items = Vec::new();
     for (g, group) in c.library.iter().enumerate().take(GROUP_IDS.len()) {
         let rows: Vec<Item> = group
             .rows
             .iter()
-            .filter(|row| passes(row.name, &state.filter))
+            .filter(|row| typed.is_empty() || row.index.score(&typed) > 0.0)
             .map(|row| Item::Row(row.place, row.name))
             .filter(|item| matches!(item, Item::Row(k, _) if *k < ROW_IDS.len()))
             .collect();
@@ -88,14 +87,11 @@ pub fn visible(c: &Content, state: &State) -> Vec<Item> {
     items
 }
 
-/// The your-stains rows the filter passes, by their place.
-pub fn yours_visible(s: &Scratch) -> Vec<usize> {
-    s.stains
-        .list()
-        .iter()
-        .enumerate()
-        .take(YOURS_IDS.len())
-        .filter(|(_, stain)| passes(&stain.name, &s.library.filter))
+/// The rows of your stains the filter finds, by their place.
+pub fn yours_visible(stains: &Stains, state: &State) -> Vec<usize> {
+    let typed = search::words(&state.filter);
+    let rows = stains.list().iter().enumerate().take(YOURS_IDS.len());
+    rows.filter(|(_, stain)| finds(&stain.name, &typed))
         .map(|(k, _)| k)
         .collect()
 }
@@ -109,16 +105,12 @@ pub fn selected_stain(s: &Scratch) -> Option<usize> {
 
 /// The keyboard's scopes for "Your stains": its heading and rows, and the line being typed.
 pub fn yours_scopes(s: &Scratch) -> Vec<Scope> {
-    let rows = yours_visible(s);
-    let mut out = Vec::new();
-    if !rows.is_empty() {
-        out.push(Scope::control(YOURS_HEADING, "Your stains"));
-        if !s.library.yours_closed {
-            out.extend(
-                rows.into_iter()
-                    .map(|k| Scope::control(YOURS_IDS[k], super::intern(&s.stains.list()[k].name))),
-            );
-        }
+    let mut out = vec![Scope::control(YOURS_HEADING, "Your stains")];
+    if !s.library.yours_closed {
+        let rows = yours_visible(&s.stains, &s.library).into_iter();
+        out.extend(
+            rows.map(|k| Scope::control(YOURS_IDS[k], super::intern(&s.stains.list()[k].name))),
+        );
     }
     // The line is drawn whether or not a row is: Import is used on an empty list.
     if let Some(form) = &s.stains.form {
@@ -133,37 +125,59 @@ pub fn yours_scopes(s: &Scratch) -> Vec<Scope> {
     out
 }
 
+/// Loads `stain` in place of the graph `g`.
+// A load is not an edit, so it never forks. What was kept of the last graph's nodes goes with it: ids recur across
+// graphs.
+pub fn load(stain: Loaded, s: &mut Scratch, g: &StainGraph, out: &mut Out) {
+    s.yours.remembered.clear();
+    s.canvas.removed.clear();
+    if stain.graph != *g {
+        out.loads = true;
+        // Don't clear the places here: the old graph is drawn once more and would fill them again.
+        s.canvas.arriving = Some(stain.graph.clone());
+    }
+    out.select = Some(stain);
+}
+
+/// The name of a new stain.
+pub const UNTITLED: &str = "Untitled";
+
 /// Control `id` of the drawer's "Your stains", clicked or Enter on it; whether it is one.
 pub fn activate(id: &str, s: &mut Scratch, g: &StainGraph, out: &mut Out) -> bool {
     if let Some(k) = YOURS_IDS.iter().position(|y| *y == id) {
         let Some(stain) = s.stains.list().get(k) else {
             return true;
         };
-        // A load, as a library row's: it replaces the graph and is the preset loaded, so it never forks.
-        let load = Loaded {
+        let stain = Loaded {
             from: "",
             name: stain.name.clone(),
             locked: false,
             graph: stain.graph.clone(),
         };
         s.library.yours_selected = Some(k);
-        s.library.selected = None;
-        s.yours.remembered.clear();
-        s.canvas.removed.clear();
-        out.loads |= load.graph != *g;
-        out.select = Some(load);
+        load(stain, s, g, out);
         return true;
     }
     match id {
         YOURS_HEADING => s.library.yours_closed = !s.library.yours_closed,
-        "stain_lib_new" if s.stains.list().len() >= YOURS_IDS.len() => {
+        "stain_lib_new" => {
+            s.library.yours_selected = None;
+            let blank = Loaded {
+                from: "",
+                name: UNTITLED.to_owned(),
+                locked: false,
+                graph: StainGraph::new(),
+            };
+            load(blank, s, g, out);
+        }
+        "stain_lib_save" if s.stains.list().len() >= YOURS_IDS.len() => {
             s.stains.said = Some(format!("at most {} stains", YOURS_IDS.len()));
         }
-        "stain_lib_new" => {
-            let k = s.stains.new_stain(g);
+        "stain_lib_save" => {
+            let name = s.preset.as_ref().map_or("", |p| p.name.as_str());
+            let k = s.stains.save(g, name);
             s.library.yours_selected = Some(k);
             s.library.yours_closed = false;
-            s.library.selected = None;
             s.stains.form = None;
             s.preset = Some(Loaded {
                 from: "",
@@ -200,7 +214,6 @@ pub fn activate(id: &str, s: &mut Scratch, g: &StainGraph, out: &mut Out) -> boo
                 }
                 (Kind::Import, _) => s.stains.import_from(Path::new(text.trim())).map(|k| {
                     s.library.yours_selected = Some(k);
-                    s.library.selected = None;
                 }),
                 _ => Ok(()),
             };
@@ -225,37 +238,20 @@ fn at(c: &Content, k: usize) -> Option<&Row> {
     rows.find(|row| row.place == k)
 }
 
-/// The row highlighted as the stain loaded: the selected row, else the content's, unless that row is locked and the
-/// preset loaded is not, so a fork of it is never shown as the preset itself.
+/// The row highlighted as the stain loaded: the content's, unless that row is locked and the preset loaded is not, so a
+/// fork of it is never shown as the preset itself, or a stain of yours is selected.
 pub fn highlighted(c: &Content, state: &State, preset: Option<&Loaded>) -> Option<usize> {
-    if state.selected.is_some() {
-        return state.selected;
+    if state.yours_selected.is_some() {
+        return None;
     }
     let k = c.loaded?;
     let forked = at(c, k).is_some_and(|row| row.locked) && preset.is_some_and(|p| !p.locked);
     (!forked).then_some(k)
 }
 
-/// What the drawer says over its list: the preset loaded, with the badge if it is locked, and what the row it is
-/// measures.
-pub fn heading(
-    c: &Content,
-    state: &State,
-    preset: Option<&Loaded>,
-) -> (String, bool, Option<String>) {
-    let k = highlighted(c, state, preset).filter(|_| state.selected.is_none());
-    let row = k.and_then(|k| at(c, k));
-    let (name, locked) = match (preset, row) {
-        (Some(p), _) => (p.name.clone(), p.locked),
-        (None, Some(row)) => (row.name.to_owned(), row.locked),
-        (None, None) => (String::new(), false),
-    };
-    (name, locked, row.and_then(|row| row.measure.clone()))
-}
-
 /// The lock badge in `rect`, painted, and its accessible name.
 // Painted, not a glyph: no font of the theme has U+1F512, which draws as a stray mark.
-fn badge(ui: &Ui, rect: Rect, response: Response) -> Response {
+pub fn badge(ui: &Ui, rect: Rect, response: Response) -> Response {
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, LOCK));
     #[cfg(test)]
     if UNPAINTED.with(std::cell::Cell::get) {
@@ -296,62 +292,103 @@ thread_local! {
     pub(crate) static UNPAINTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The count beside the filter: the catalogue's modes, or, filtering, the rows that pass.
-pub fn count(c: &Content, state: &State) -> u32 {
-    if state.filter.trim().is_empty() {
-        return c.modes;
-    }
-    let passing = c
-        .library
-        .iter()
-        .flat_map(|g| g.rows.iter())
-        .filter(|row| passes(row.name, &state.filter))
-        .count();
-    u32::try_from(passing).unwrap_or(u32::MAX)
+/// The count beside the filter: the stains it finds, yours among them; every one where nothing is typed.
+pub fn count(c: &Content, state: &State, stains: &Stains) -> usize {
+    let typed = search::words(&state.filter);
+    let rows = c.library.iter().flat_map(|g| g.rows.iter());
+    let found = rows.filter(|row| typed.is_empty() || row.index.score(&typed) > 0.0);
+    found.count() + yours_visible(stains, state).len()
 }
 
-/// The height under the list kept for the preset loaded and its measure: fixed, so loading a row never moves the rows.
-pub const NOW_H: f32 = 64.0;
+/// A stain's row's height, a shader's, and how many of each the foot shows before it scrolls.
+const ROW_H: f32 = 22.0;
+const SHADER_H: f32 = 18.0;
+const SHOWN: usize = 4;
+/// A foot's heading's height.
+const HEAD_H: f32 = 26.0;
+/// The buttons' height.
+const BUTTONS_H: f32 = 30.0;
+/// The height for the line typed for Rename, Import or Export, and what came of it.
+pub const FORM_H: f32 = 30.0;
 
-/// Draws, in `rect`, the preset loaded, the badge if it is locked, and what it measures.
-fn loaded_box(ui: &mut Ui, rect: Rect, c: &Content, state: &State, preset: Option<&Loaded>) {
-    let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
-    ui.painter()
-        .line_segment([rect.left_top(), rect.right_top()], stroke);
-    let mut ui = ui.new_child(UiBuilder::new().max_rect(rect.shrink2(vec2(0.0, 4.0))));
-    ui.set_clip_rect(rect);
-    let (name, locked, measure) = heading(c, state, preset);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(name).strong());
-        if locked {
-            let (rect, response) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-            badge(ui, rect, response);
-        }
-    });
-    if let Some(measure) = measure {
-        let text = Label::new(RichText::new(&measure).small().weak()).wrap();
-        ui.add(text).on_hover_text(measure);
-    }
+/// The heights of the drawer's foot, from its top: your stains' rows, the line typed, your shaders' rows.
+fn foot_rows(state: &State, stains: &Stains, shaders: usize) -> [f32; 3] {
+    let rows = match state.yours_closed {
+        true => 0,
+        false => yours_visible(stains, state).len().min(SHOWN),
+    };
+    let typed = stains.form.is_some() || stains.said.is_some();
+    [
+        rows as f32 * ROW_H,
+        if typed { FORM_H } else { 0.0 },
+        shaders.min(SHOWN) as f32 * SHADER_H,
+    ]
 }
 
-/// The open drawer's list and its foot, the four buttons', in `rect`: inset 12 points across and 10 down, the foot
-/// the last 30.
-pub fn areas(rect: Rect) -> (Rect, Rect) {
+/// The open drawer's list and its foot, in `rect`: inset 12 points across and 10 down, the foot as tall as its rows.
+pub fn areas(rect: Rect, state: &State, stains: &Stains, shaders: usize) -> (Rect, Rect) {
     let inner = rect.shrink2(vec2(12.0, 10.0));
-    let top = inner.max.y - 30.0;
-    (
-        Rect::from_min_max(inner.min, pos2(inner.max.x, top)),
-        Rect::from_min_max(pos2(inner.min.x, top), inner.max),
-    )
+    let rows: f32 = foot_rows(state, stains, shaders).iter().sum();
+    let foot = 2.0 * HEAD_H + BUTTONS_H + rows;
+    inner.split_top_bottom_at_y(inner.max.y - foot)
 }
 
-/// Draws the drawer in `rect`: collapsed, its strip and expand; open, its heading, filter, groups and rows, and the
-/// four buttons at its foot.
+/// What a stain's row shows.
+struct Shown<'a> {
+    name: &'a str,
+    key: Option<Picture>,
+    current: bool,
+    locked: bool,
+}
+
+/// Draws a stain's row: its strip, its name cut to the width, and the badge if it is locked.
+fn stain_row(ui: &mut Ui, row: &Shown<'_>) -> Response {
+    let size = vec2(ui.available_width(), ROW_H);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        WidgetInfo::selected(WidgetType::SelectableLabel, true, row.current, row.name)
+    });
+    if !ui.is_rect_visible(rect) {
+        return response;
+    }
+    let look = ui.style().interact_selectable(&response, row.current);
+    if row.current || response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 2.0, look.weak_bg_fill);
+    }
+    let left = rect.min.x + 14.0;
+    let strip = Rect::from_center_size(pos2(left + STRIP.x / 2.0, rect.center().y), STRIP);
+    ui.painter()
+        .rect_filled(strip, 2.0, ui.visuals().extreme_bg_color);
+    if let Some(key) = &row.key {
+        key.paint(ui.painter(), strip, look.text_color());
+    }
+    let from = strip.max.x + 8.0;
+    let to = rect.max.x - if row.locked { 24.0 } else { 4.0 };
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let mut job = LayoutJob::simple_singleline(row.name.to_owned(), font, look.text_color());
+    job.wrap = TextWrapping::truncate_at_width(to - from);
+    let text = ui.painter().layout_job(job);
+    let at = pos2(from, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, look.text_color());
+    if row.locked {
+        let place = Rect::from_min_max(pos2(rect.max.x - 24.0, rect.min.y), rect.max);
+        let id = response.id.with("lock_badge");
+        let hover = ui.interact(place, id, Sense::hover());
+        badge(ui, place, hover);
+    }
+    response
+}
+
+/// A colour strip's size in the list.
+const STRIP: Vec2 = vec2(40.0, 14.0);
+
+/// Draws the drawer in `rect`: collapsed, its strip and expand; open, its heading, filter, groups and rows, and its
+/// foot.
 #[allow(clippy::too_many_arguments)] // Reason: the drawer's parts are the page's own, borrowed apart.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
-    content: Option<&Content>,
+    page: &Page<'_>,
     state: &mut State,
     stains: &mut Stains,
     preset: Option<&Loaded>,
@@ -373,11 +410,9 @@ pub fn show(
         keys.place(COLLAPSE, &expand);
         return;
     }
-    let (list, foot) = areas(rect);
-    let (list, line) = list.split_top_bottom_at_y(list.max.y - yours::SHELF_H);
-    let (list, now) = list.split_top_bottom_at_y(list.max.y - NOW_H);
-    let typed = stains.form.is_some() || stains.said.is_some();
-    let (list, typing) = list.split_top_bottom_at_y(list.max.y - if typed { FORM_H } else { 0.0 });
+    let content = page.content;
+    let shaders = content.map_or(0, |c| c.yours.shaders.len());
+    let (list, foot) = areas(rect, state, stains, shaders);
     let mut panel = ui.new_child(UiBuilder::new().max_rect(list));
     panel.horizontal(|ui| {
         ui.label(RichText::new("Library").heading());
@@ -391,7 +426,7 @@ pub fn show(
     });
     panel.add_space(4.0);
     panel.horizontal(|ui| {
-        let n = content.map_or(0, |c| count(c, state));
+        let n = content.map_or(0, |c| count(c, state, stains));
         let width = ui.available_width() - 40.0;
         let filter = ui.add(
             egui::TextEdit::singleline(&mut state.filter)
@@ -408,71 +443,139 @@ pub fn show(
             .id_salt("stain_library_list")
             .auto_shrink(false)
             .show(&mut panel, |ui| {
-                // Justified, so each row spans the drawer and reads from its left edge, as 02_stain.png's.
                 ui.with_layout(EguiLayout::top_down_justified(Align::LEFT), |ui| {
-                    yours_rows(ui, state, stains, keys, clicked);
+                    ui.spacing_mut().item_spacing.y = 1.0;
                     for item in visible(c, state) {
                         match item {
                             Item::Group(g, title) => {
                                 ui.add_space(6.0);
-                                let arrow = if state.closed.contains(&g) {
-                                    "▸"
-                                } else {
-                                    "▾"
-                                };
-                                let heading = ui.add(
-                                    Button::new(RichText::new(format!("{arrow} {title}")).strong())
-                                        .frame(false),
-                                );
-                                if heading.clicked() {
-                                    clicked.push(GROUP_IDS[g]);
-                                }
-                                keys.place(GROUP_IDS[g], &heading);
+                                let open = !state.closed.contains(&g);
+                                heading(ui, title, open, GROUP_IDS[g], keys, clicked);
                             }
                             Item::Row(k, name) => {
-                                let row = ui
-                                    .add(Button::selectable(
-                                        loaded == Some(k),
-                                        format!("   {name}"),
-                                    ))
-                                    .on_hover_ui(|ui| {
-                                        ui.label(at(c, k).map_or("", |row| &row.from));
-                                    });
-                                if row.clicked() {
+                                let Some(row) = at(c, k) else { continue };
+                                let current = loaded == Some(k);
+                                let shown = Shown {
+                                    name,
+                                    key: match current {
+                                        true => key::kept(page.graph),
+                                        false => row.key.clone(),
+                                    },
+                                    current,
+                                    locked: row.locked,
+                                };
+                                let drawn = stain_row(ui, &shown).on_hover_ui(|ui| {
+                                    ui.label(&row.from);
+                                    if let Some(measure) = &row.measure {
+                                        ui.label(measure);
+                                    }
+                                });
+                                if drawn.clicked() {
                                     clicked.push(ROW_IDS[k]);
                                 }
-                                keys.place(ROW_IDS[k], &row);
-                                // Apart from the row's text, which is its name as the keyboard and the search read it.
-                                if at(c, k).is_some_and(|row| row.locked) {
-                                    let r = row.rect;
-                                    let badge_rect =
-                                        Rect::from_min_max(pos2(r.max.x - 24.0, r.min.y), r.max);
-                                    let id = ui.id().with(("lock_badge", k));
-                                    let response = ui.interact(badge_rect, id, Sense::hover());
-                                    badge(ui, badge_rect, response);
-                                }
+                                keys.place(ROW_IDS[k], &drawn);
                             }
                         }
                     }
                 });
             });
-        loaded_box(ui, now, c, state, preset);
-        let mut strip = ui.new_child(UiBuilder::new().max_rect(line));
-        yours::line(&mut strip, &c.yours, keys, clicked);
     }
-    if typed {
-        let mut line = ui.new_child(
+    show_foot(ui, foot, page, state, stains, keys, clicked);
+}
+
+/// A group's heading, which opens and closes it.
+fn heading(
+    ui: &mut Ui,
+    title: &str,
+    open: bool,
+    id: ScopeId,
+    keys: &mut Keys<'_>,
+    clicked: &mut Vec<ScopeId>,
+) {
+    let arrow = if open { "▾" } else { "▸" };
+    let text = RichText::new(format!("{arrow} {title}")).strong();
+    let heading = ui.add(Button::new(text).frame(false));
+    if heading.clicked() {
+        clicked.push(id);
+    }
+    keys.place(id, &heading);
+}
+
+/// Draws the drawer's foot in `rect`: your stains, the line being typed, the buttons, and your shaders.
+fn show_foot(
+    ui: &mut Ui,
+    rect: Rect,
+    page: &Page<'_>,
+    state: &State,
+    stains: &mut Stains,
+    keys: &mut Keys<'_>,
+    clicked: &mut Vec<ScopeId>,
+) {
+    let stroke = ui.visuals().widgets.noninteractive.bg_stroke;
+    let names = page.content.map_or(&[][..], |c| &c.yours.shaders);
+    let [rows_h, form_h, shaders_h] = foot_rows(state, stains, names.len());
+    let mut top = rect.min.y;
+    let mut band = |ui: &mut Ui, height: f32, across: bool| {
+        let r = Rect::from_min_max(pos2(rect.min.x, top), pos2(rect.max.x, top + height));
+        top = r.max.y;
+        let layout = match across {
+            true => EguiLayout::left_to_right(Align::Center),
+            false => EguiLayout::top_down_justified(Align::LEFT),
+        };
+        let mut ui = ui.new_child(
             UiBuilder::new()
-                .max_rect(typing)
-                .layout(EguiLayout::left_to_right(Align::Center)),
+                .id_salt(r.min.y as i32)
+                .max_rect(r)
+                .layout(layout),
         );
-        form_line(&mut line, stains, keys, clicked);
-    }
-    let mut row = ui.new_child(
-        UiBuilder::new()
-            .max_rect(foot)
-            .layout(EguiLayout::left_to_right(Align::Center)),
+        ui.set_clip_rect(r.expand2(vec2(4.0, 0.0)));
+        ui
+    };
+    let line = |ui: &Ui| {
+        let r = ui.max_rect();
+        ui.painter()
+            .line_segment([r.left_top(), r.right_top()], stroke);
+    };
+    let mut head = band(ui, HEAD_H, true);
+    line(&head);
+    let title = format!("Your stains · {}", stains.list().len());
+    heading(
+        &mut head,
+        &title,
+        !state.yours_closed,
+        YOURS_HEADING,
+        keys,
+        clicked,
     );
+    let mut list = band(ui, rows_h, false);
+    if rows_h > 0.0 {
+        list.spacing_mut().item_spacing.y = 0.0;
+        let scroll = egui::ScrollArea::vertical().id_salt("stain_library_yours");
+        scroll.auto_shrink(false).show(&mut list, |ui| {
+            for k in yours_visible(stains, state) {
+                let stain = &stains.list()[k];
+                let current = state.yours_selected == Some(k);
+                let shown = Shown {
+                    name: &stain.name,
+                    key: key::kept(if current { page.graph } else { &stain.graph }),
+                    current,
+                    locked: false,
+                };
+                let row = stain_row(ui, &shown).on_hover_text(&stain.name);
+                if row.clicked() {
+                    clicked.push(YOURS_IDS[k]);
+                }
+                keys.place(YOURS_IDS[k], &row);
+            }
+        });
+    }
+    let mut typing = band(ui, form_h, true);
+    if form_h > 0.0 {
+        form_line(&mut typing, stains, keys, clicked);
+    }
+    let mut row = band(ui, BUTTONS_H, true);
+    row.spacing_mut().item_spacing.x = 4.0;
+    row.spacing_mut().button_padding.x = 5.0;
     let chosen = state
         .yours_selected
         .is_some_and(|k| k < stains.list().len());
@@ -484,51 +587,25 @@ pub fn show(
         }
         keys.place(id, &button);
     }
-}
-
-/// The height under the list for the line typed for Rename, Import or Export, and what came of it.
-pub const FORM_H: f32 = 30.0;
-
-/// "Your stains" in the list: its heading and the rows the filter passes.
-fn yours_rows(
-    ui: &mut Ui,
-    state: &mut State,
-    stains: &Stains,
-    keys: &mut Keys<'_>,
-    clicked: &mut Vec<ScopeId>,
-) {
-    let rows: Vec<usize> = stains
-        .list()
-        .iter()
-        .enumerate()
-        .take(YOURS_IDS.len())
-        .filter(|(_, stain)| passes(&stain.name, &state.filter))
-        .map(|(k, _)| k)
-        .collect();
-    if rows.is_empty() {
-        return;
-    }
-    ui.add_space(6.0);
-    let arrow = if state.yours_closed { "▸" } else { "▾" };
-    let heading =
-        ui.add(Button::new(RichText::new(format!("{arrow} Your stains")).strong()).frame(false));
-    if heading.clicked() {
-        clicked.push(YOURS_HEADING);
-    }
-    keys.place(YOURS_HEADING, &heading);
-    if state.yours_closed {
-        return;
-    }
-    for k in rows {
-        let name = &stains.list()[k].name;
-        let row = ui.add(Button::selectable(
-            state.yours_selected == Some(k),
-            format!("   {name}"),
-        ));
-        if row.clicked() {
-            clicked.push(YOURS_IDS[k]);
-        }
-        keys.place(YOURS_IDS[k], &row);
+    let Some(c) = page.content else { return };
+    let mut head = band(ui, HEAD_H, true);
+    line(&head);
+    yours::line(&mut head, &c.yours, keys, clicked);
+    let mut list = band(ui, shaders_h, false);
+    if shaders_h > 0.0 {
+        list.spacing_mut().item_spacing.y = 0.0;
+        let scroll = egui::ScrollArea::vertical().id_salt("stain_library_shaders");
+        scroll
+            .auto_shrink(false)
+            .show_rows(&mut list, SHADER_H, names.len(), |ui, range| {
+                for (name, kind) in &names[range] {
+                    let text = RichText::new(format!("{name} · {kind}")).weak();
+                    ui.add_sized(
+                        [ui.available_width(), SHADER_H],
+                        Label::new(text).truncate(),
+                    );
+                }
+            });
     }
 }
 

@@ -1,0 +1,7 @@
+{
+  "description": "A check that lets no patch through: nothing is wrong and nothing is patched.",
+  "sets": ["lz_energy_away", "shape_sphere_away"],
+  "quads": 4,
+  "route": "refuses_all",
+  "expected": "fail"
+}

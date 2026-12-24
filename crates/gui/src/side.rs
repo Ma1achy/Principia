@@ -46,6 +46,10 @@ use crate::clock::time::Instant;
 use crate::clock::{TimeSource, WallClock};
 use crate::layout::{Layout, Placement};
 
+pub(crate) mod memory;
+
+pub use memory::Reading as MemoryReading;
+
 /// What the app needs from the engine side.
 pub trait EngineSide {
     /// The engine, through its GUI-facing interface only.
@@ -162,6 +166,12 @@ pub trait EngineSide {
         None
     }
 
+    /// What marches a measurement's grid off the frame: the figure's own backend and the device it computes on; none
+    /// where no thread may call it.
+    fn measure_backend(&self) -> Option<crate::dimension::Backend> {
+        None
+    }
+
     /// The profiler trace, schema v1 (R-56), the Profiler window shows; `None` when the engine side has none.
     fn trace(&self) -> Option<&Trace>;
 
@@ -242,6 +252,11 @@ pub trait EngineSide {
     /// What the quads' source marched since the last frame and what it keeps between landings: the Run window's
     /// readout. None where the side has no source, as the mock has none.
     fn marched(&self) -> Option<MarchCount> {
+        None
+    }
+
+    /// What the computed quads hold against their budget: the Run window's readout. None where the side has no source.
+    fn memory(&self) -> Option<MemoryReading> {
         None
     }
 
@@ -862,10 +877,11 @@ impl Wanted {
     }
 }
 
-/// Pins what the view must not lose beside the quads it draws: the quads it asks for at the playhead's landing with the
+/// Pins what the view must not lose beside the quads it draws: the tree's quads at the playhead's landing with the
 /// `cover` asked for in motion, and at that landing and the one shown the baseline cover and its ancestor chain. Don't
 /// leave the quads asked for unpinned: the picture waits at the landing shown until every cell is in at the playhead's,
-/// so quads that evicted each other here would never complete it.
+/// so quads that evicted each other here would never complete it. Nor the split quads above them: one evicted is a pending
+/// root of its subtree again, and the picture falls back to it.
 fn pin_view(
     cache: &mut QuadCache,
     w: &Wanted,
@@ -882,9 +898,34 @@ fn pin_view(
     for &address in w.order.iter().chain(cover.unwrap_or_default()) {
         pin(address, w.landing);
     }
+    for node in &w.tree.nodes {
+        pin(node.address, w.landing);
+    }
     for address in w.baseline() {
         pin(address, w.landing);
         pin(address, show);
+    }
+}
+
+/// Pins the coarsest quad held over the view, at the playhead's landing and the one shown: the baseline's chain ends just
+/// above the view, so this one alone stands behind a pan or a zoom out to quads never computed or let go.
+fn pin_coarsest(
+    cache: &mut QuadCache,
+    w: &Wanted,
+    anchor: &SimConfig,
+    show: Option<u32>,
+    copies: u32,
+) {
+    let Some(&over) = w.baseline().last() else {
+        return;
+    };
+    for landing in [w.landing, show] {
+        let key = w.key_at(anchor, over, 0, landing);
+        if let Some(address) = cache.coarsest_ancestor(&key) {
+            for k in 0..copies {
+                cache.pin(&w.key_at(anchor, address, k, landing));
+            }
+        }
     }
 }
 
@@ -1100,6 +1141,8 @@ pub struct RealSide {
     drawn: Option<Drawn>,
     /// The computed quads kept for a key to come back to, by sim key, address and resolution.
     cache: QuadCache,
+    /// The budget the quads are held to and the pressure on the cache.
+    memory: memory::Memory,
     /// What the source marched since the frame before, as the last frame took it in.
     marched: MarchCount,
     /// The quads the view needs as of the last frame.
@@ -1113,6 +1156,8 @@ pub struct RealSide {
     refused_copies: HashSet<(QuadAddress, u32)>,
     /// Each drawn quad's footprint resolve, once all its copies are held, for the unresolved overlay.
     resolves: Resolves,
+    /// Which quads have run out of f32 starts.
+    floors: engine::deep::floor::Floors,
     /// The planner asks for `E` copies as told, past those the picture resolves: a control's.
     #[cfg(test)]
     unclamped_copies: bool,
@@ -1362,12 +1407,14 @@ impl RealSide {
             anchors: 0,
             drawn: None,
             cache: QuadCache::default(),
+            memory: memory::Memory::default(),
             marched: MarchCount::default(),
             wanted: None,
             computed: HashSet::new(),
             failed: HashSet::new(),
             refused_copies: HashSet::new(),
             resolves: Resolves::default(),
+            floors: Default::default(),
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -1504,12 +1551,14 @@ impl RealSide {
             anchors: 0,
             drawn: Some(drawn),
             cache: QuadCache::default(),
+            memory: memory::Memory::default(),
             marched: MarchCount::default(),
             wanted: None,
             computed: HashSet::new(),
             failed: HashSet::new(),
             refused_copies: HashSet::new(),
             resolves: Resolves::default(),
+            floors: Default::default(),
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -1628,6 +1677,15 @@ impl RealSide {
         }
         if !self.use_stand_in {
             self.cancel_flight();
+        }
+        // The device switched off keeps no marches: both devices' would hold twice the budget's share.
+        let idle = if on {
+            self.source.as_mut()
+        } else {
+            self.gpu.as_mut().ok()
+        };
+        if let Some(idle) = idle {
+            idle.keep(&[]);
         }
         self.use_gpu = on;
         if !self.use_stand_in {
@@ -1841,10 +1899,12 @@ impl RealSide {
         }
     }
 
-    /// The texels across and up of a quad: the control's, or the largest below it the canvas can draw.
+    /// The texels across and up of a quad: the control's, or the largest below it of which the canvas can draw a view and
+    /// the memory cap hold one.
     fn quad_n(&self) -> usize {
         let max = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples());
-        crate::real::quad_resolution(self.quad_n, max)
+        let drawn = max / engine::memory::budget::least_leaves();
+        self.n_within(crate::real::quad_resolution(self.quad_n, drawn))
     }
 
     /// Plans the quads to ask the source for, then draws the quads held. One planner for every source: the threaded
@@ -1861,7 +1921,9 @@ impl RealSide {
         }
         let restart = std::mem::take(&mut self.restart);
         let view = self.store.sim().clone();
+        self.follow_budget(self.quad_n());
         let n = self.quad_n();
+        self.follow_budget(n);
         let anchor = self.anchored(&view, restart);
         self.leave_picture(&view);
         // The figure follows the playhead: the quads are asked for, and the tree decided, at its landing. A quad at
@@ -1918,7 +1980,7 @@ impl RealSide {
         // Each quad is held and drawn as `E + 1` planes: the cache and the canvas's buffers hold a grid that much
         // smaller.
         let planes = self.planes();
-        let budget = self.cache.budget() / planes;
+        let budget = self.leaves_within(n) * engine::quadtree::cache::quad_bytes(n);
         let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples()) / planes;
         let max = crate::real::quadtree::max_quads(n, budget, samples);
         let screen_level = engine::quadtree::level_for(
@@ -1931,15 +1993,19 @@ impl RealSide {
         if restart {
             self.recompute_quads();
         }
+        self.floors.under(&anchor, n);
+        let level = self.floors.level(rect, screen_level);
         // The roots are the level whose grid holds the whole view within `max`, not the screen's own: a view needing
         // more cells than `max` would leave its margin blank.
-        let level = crate::real::quadtree::level_within(rect, screen_level, max);
+        let level = crate::real::quadtree::level_within(rect, level, max);
         let cover = Grid::covering(rect, level, max);
         // Taken in once a frame: a quad arriving after `collect` waits for the next frame, so the figure never runs
         // ahead of the reading the panels drew.
         if !std::mem::take(&mut self.collected) {
             self.deliver();
         }
+        #[cfg(test)]
+        self.count_pins_lost();
         let (tree, deepest) = self.grow(&anchor, &cover, n, rect, landing);
         let finest = tree.finest().unwrap_or(level).max(level);
         let grid = Grid::covering(rect, finest, max.max(self.refine_cap(n)));
@@ -1958,7 +2024,9 @@ impl RealSide {
                 self.motion_settings.lookahead,
                 self.motion_settings.reach,
             );
-            let coarse = level.saturating_sub(self.motion_settings.cover_offset);
+            let coarse = level
+                .saturating_sub(self.motion_settings.cover_offset)
+                .max(-QuadAddress::deepest());
             Grid::covering(ahead, coarse, max).cells()
         });
         let pointer = self.store.render().hover.at.map(|at| map.view_to_plane(at));
@@ -1968,6 +2036,7 @@ impl RealSide {
         self.schedule(&anchor, rect, pointer);
         self.show_quads(&anchor);
         self.finish_halt();
+        self.relieve();
         let share = self.landed_share(&anchor, landing);
         self.scrub.frame(self.anchors, landing, share);
         if self.halted || self.held {
@@ -2010,6 +2079,7 @@ impl RealSide {
             third_scale: true,
             integration_floor: true,
             balance: true,
+            grows: self.memory.grows(),
         };
         let source = self.settings.source.clone();
         let planes = self.planes() as u32;
@@ -2051,6 +2121,12 @@ impl RealSide {
                 // the camera must decide. A quad already resolved is decided whether or not it is still cached.
                 let held = |address: QuadAddress| {
                     let k0 = key(address, 0);
+                    // Below the screen floor the footprints decide, and read repeats themselves.
+                    let taken =
+                        self.cache.contains(&k0) || self.resolves.quads.contains_key(&address);
+                    if taken && camera.texel_px(address.level, n) > 1.0 && self.floors.at(address) {
+                        return adaptive::Held::F32Floor;
+                    }
                     if planes > 1 {
                         if let Some(r) = self.resolves.quads.get(&address) {
                             return adaptive::Held::Resolved(r);
@@ -2101,16 +2177,13 @@ impl RealSide {
         }
     }
 
-    /// The most quads a refined level may cover: the samples the refinement is budgeted, the cache's budget (a quad
-    /// the view shows must not be evicted by another it shows) and the canvas's `max_samples`.
+    /// The most quads a refined level may cover: the samples the refinement is budgeted, the leaves whose tree the cache
+    /// holds out of pressure and the canvas's `max_samples`.
     fn refine_cap(&self, n: usize) -> usize {
         let planes = self.planes();
         let samples = self.canvas.as_ref().map_or(usize::MAX, |c| c.max_samples()) / planes;
-        let per = engine::quadtree::cache::quad_bytes(n)
-            .saturating_mul(planes)
-            .max(1);
         (crate::real::quadtree::REFINE_SAMPLES / n.saturating_mul(n).max(1))
-            .min(self.cache.budget() / per)
+            .min(self.leaves_within(n))
             .min(samples / n.saturating_mul(n).max(1))
             .max(1)
     }
@@ -2287,7 +2360,35 @@ impl RealSide {
     /// The side with a quad cache of `budget` bytes.
     #[cfg(test)]
     pub(crate) fn with_cache_of(mut self, budget: usize) -> Self {
+        self.memory.hold_cache_at(budget);
         self.cache = QuadCache::with_budget(budget);
+        self
+    }
+
+    /// The side on a device with `bytes` of memory for its quads and all else.
+    #[cfg(test)]
+    pub(crate) fn on_memory_of(mut self, bytes: u64) -> Self {
+        self.memory.take_device_as(bytes);
+        self
+    }
+
+    /// The side with its memory a browser page's that has taken `bytes`.
+    #[cfg(test)]
+    pub(crate) fn in_a_page_of(mut self, bytes: u64) -> Self {
+        self.memory.take_page_as(bytes);
+        self
+    }
+
+    /// The same side with the device's memory now `bytes`.
+    #[cfg(test)]
+    pub(crate) fn memory_moves_to(&mut self, bytes: u64) {
+        self.memory.take_device_as(bytes);
+    }
+
+    /// The side with `fault` in its memory: a control's.
+    #[cfg(test)]
+    pub(crate) fn with_memory_fault(mut self, fault: memory::MemoryFault) -> Self {
+        self.memory.fault = Some(fault);
         self
     }
 
@@ -2732,6 +2833,7 @@ impl RealSide {
             tree
         };
         let keep = engine::quadtree::keep::order(&camera, &settings, anchor, n, &asked_keep, &tree);
+        let keep = self.marches_within(&keep).to_vec();
         if let Some(quads) = self.quads() {
             quads.keep(&keep);
         }
@@ -2971,6 +3073,14 @@ impl RealSide {
         }
     }
 
+    /// Whether the canvas draws a computed field. It opens on a stand-in, a picture of no key: until a quad lands or a
+    /// computed field is opened, there is nothing computed.
+    fn drawn_computed(&self) -> bool {
+        self.drawn
+            .as_ref()
+            .is_some_and(|d| d.anchored.is_some() || d.opened.is_some())
+    }
+
     /// The playhead's landing on `anchor`'s grid: the landing the figure follows.
     fn playhead_landing(&self, anchor: &SimConfig) -> Option<u32> {
         let landing = engine::quadtree::playhead_landing(anchor, self.store.render().playhead.t);
@@ -3030,6 +3140,7 @@ impl RealSide {
                     let (cover, shown) = (self.cover.as_deref(), self.drawn.as_ref());
                     let shown = shown.map_or(w.landing, |d| d.landing);
                     pin_view(&mut self.cache, w, cover, anchor, shown, copies);
+                    pin_coarsest(&mut self.cache, w, anchor, shown, copies);
                 }
             }
             self.dirty = true;
@@ -3067,6 +3178,13 @@ impl RealSide {
         if pins_view {
             let cover = self.cover.as_deref();
             pin_view(&mut self.cache, w, cover, anchor, show, copies);
+            #[cfg(test)]
+            let coarsest = !self.memory.forgets_the_coarsest();
+            #[cfg(not(test))]
+            let coarsest = true;
+            if coarsest {
+                pin_coarsest(&mut self.cache, w, anchor, show, copies);
+            }
         }
         // A bundle part checkered and part whole is a fill-in under way: the picture shown stays until every copy is
         // whole. Don't draw it with copy 0 standing in for the others: its anti-aliasing would drop at every pause.
@@ -3183,7 +3301,7 @@ impl RealSide {
                 }
                 self.serials = presented.serial;
                 self.presented = Some(presented);
-                canvas.set_payload(payload);
+                canvas.set_payload(payload.marched(anchor));
                 self.pictured = Some((self.anchors, self.covered));
                 #[cfg(test)]
                 {
@@ -3284,6 +3402,7 @@ impl RealSide {
                 && self.quads_ref().is_some()
                 && !self.halted
                 && !self.held)
+            || (self.memory.unsettled() && self.quads_ref().is_some() && !self.held)
     }
 
     /// Whether play has given the landing wanted its time to refine ([`PLAY_WAIT`]).
@@ -3374,6 +3493,8 @@ impl RealSide {
     /// Takes the jobs the source has finished: a quad of the view is kept in the cache and the picture drawn again; a
     /// failure is logged and its quad marked.
     fn deliver(&mut self) {
+        #[cfg(test)]
+        self.unpin_before_storing();
         let budget = self.settings.in_flight.max(1);
         let Some((deliveries, marched)) = self.quads().map(|t| (t.poll(budget), t.marched()))
         else {
@@ -3426,7 +3547,9 @@ impl RealSide {
                     let of_view = (cell.is_some() && self.canvas.is_some()).then(|| key.clone());
                     #[cfg(test)]
                     let of_view = of_view.filter(|_| !self.pins_only_draws);
-                    if self.cache.insert_costed(key, body, delivery.cost) {
+                    let now = self.wanted.as_ref().and_then(|w| w.keys.values().next());
+                    let cost = planner::kept_cost(&key, now, delivery.cost);
+                    if self.cache.insert_costed(key, body, cost) {
                         if let Some(key) = of_view {
                             self.cache.pin(&key);
                         }
@@ -3533,14 +3656,8 @@ impl EngineSide for RealSide {
         for outcome in finished {
             self.log_compiled(outcome);
         }
-        // The canvas opens on a stand-in, a picture of no key: until a quad lands or a computed field is opened, there
-        // is nothing computed to key.
-        let computed = self
-            .drawn
-            .as_ref()
-            .is_some_and(|d| d.anchored.is_some() || d.opened.is_some());
         let mut legend = match &self.canvas {
-            Some(canvas) if computed => canvas.legend(self.counted, self.systems()),
+            Some(canvas) if self.drawn_computed() => canvas.legend(self.counted, self.systems()),
             _ => Default::default(),
         };
         // The mark follows the cursor, so it is set on the legend after the canvas's, whose classes it never touches.
@@ -3610,10 +3727,8 @@ impl EngineSide for RealSide {
     }
 
     fn set_copies(&mut self, e: u32) {
-        if self.settings.copies != e {
-            self.settings.copies = e;
-            self.dirty = true;
-        }
+        self.memory.ask(e);
+        self.follow_budget(self.quad_n());
     }
 
     /// The leaves of the adaptive tree (the grid's cells where there is no tree), each where the view puts it on the
@@ -3924,6 +4039,10 @@ impl EngineSide for RealSide {
         self.quads_ref().map(|_| self.marched)
     }
 
+    fn memory(&self) -> Option<MemoryReading> {
+        self.quads_ref().map(|_| self.reading())
+    }
+
     fn measure_region(&self, view: [f64; 4]) -> Option<RegionKey> {
         // The region is clipped to the drawn grid; with no canvas yet the figure is the key's own plane, unmoved: the root quad.
         let (map, quad) = match &self.drawn {
@@ -3950,6 +4069,11 @@ impl EngineSide for RealSide {
             view: map.rect_in_view(plane),
             parallel: cfg!(not(target_arch = "wasm32")),
         })
+    }
+
+    fn measure_backend(&self) -> Option<crate::dimension::Backend> {
+        let source = self.real_quads_ref()?;
+        Some((source.backend()?, source.device()))
     }
 
     fn time_source(&mut self) -> Option<&mut dyn TimeSource> {
@@ -4031,9 +4155,10 @@ impl EngineSide for RealSide {
         Some(content)
     }
 
-    /// The canvas, the field over the preview's whole rect, in the stain as last compiled: the figure's own picture.
-    /// A picture the view has left is taken down: the Stain page asks for no quad, so it would stay up as long as the
-    /// page. Don't return `None` for it: the page's preview is the only draw there, and a stain compiles as it is drawn.
+    /// The figure's own picture, the span shown over the preview's whole rect, in the stain as last compiled; none while
+    /// the canvas holds only the stand-in it opened on. A picture the view has left is taken down: a stain is not to be
+    /// judged on it. Don't return `None` in its place, though no quad is held: the page's preview is the only draw
+    /// there, and a stain compiles as it is drawn.
     fn preview(&self) -> Option<Arc<dyn Canvas>> {
         #[cfg(test)]
         if self.navigation_fault == Some(NavigationFault::NoPreviewOfThePictureLeft) && self.stale()
@@ -4043,7 +4168,11 @@ impl EngineSide for RealSide {
         if self.stale() {
             self.take_down();
         }
-        self.canvas()
+        // No picture is drawn once one is left, so a picture that is not computed is the stand-in.
+        if self.source.is_some() && self.drawn.is_some() && !self.drawn_computed() {
+            return None;
+        }
+        self.figure(Placement::of_span(self.span))
     }
 
     /// Compiles the store's graph, off this thread; what comes of it is logged from the stain, now or when it is done.

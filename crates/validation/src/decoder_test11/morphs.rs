@@ -26,10 +26,12 @@ use engine::outcome_presets::Preset;
 use engine::path::blend::{Blend, ChartLeaves, LatentLeaves, Pixel};
 use engine::path::{BlendPath, Map, View};
 use engine::quadtree::pow2;
+use engine::quadtree::resolve::nan_max;
 use kernel::chart::shape_sphere::{ShapeMap, ShapeSphere};
 use kernel::generated::links::Defaults;
 use kernel::slope::{exact, Components};
 
+use super::{nan_min, within};
 use crate::decode_f32_eps::SplitMix;
 
 const SIDE: usize = 16;
@@ -146,7 +148,7 @@ fn largest(a: &Components, b: &Components) -> f64 {
     a.iter()
         .zip(b)
         .map(|(a, b)| (a - b).abs())
-        .fold(0.0, f64::max)
+        .fold(0.0, nan_max)
 }
 
 /// The slopes at `at` by a central difference of `step`.
@@ -181,33 +183,33 @@ pub fn miss(
     for i in 0..SIDE * SIDE {
         let d = delta(patch.half, [SIDE; 2], i);
         let x = full(blend, ends, [centre[0] + d[0], centre[1] + d[1]])?;
-        worst = worst.max(largest(&components(&patch.at(d).ic), &x));
+        worst = nan_max(worst, largest(&components(&patch.at(d).ic), &x));
         exact.push(x);
     }
     let mut step = f64::INFINITY;
     for i in 0..SIDE * SIDE {
         if i % SIDE + 1 < SIDE {
-            step = step.min(largest(&exact[i], &exact[i + 1]));
+            step = nan_min(step, largest(&exact[i], &exact[i + 1]));
         }
         if i / SIDE + 1 < SIDE {
-            step = step.min(largest(&exact[i], &exact[i + SIDE]));
+            step = nan_min(step, largest(&exact[i], &exact[i + SIDE]));
         }
     }
     let rough = exact
         .chunks(SIDE)
         .flat_map(|row| row.windows(3))
         .map(|w| largest(&w[1], &core::array::from_fn(|k| 0.5 * (w[0][k] + w[2][k]))))
-        .fold(0.0, f64::max);
+        .fold(0.0, nan_max);
     Ok([worst / step, rough / step])
 }
 
 /// The largest gap of two patched neighbours, `b` to the right of `a`, along their shared edge, over the smaller
 /// distance between `a`'s samples.
-fn seam(a: &Linearised, b: &Linearised) -> f64 {
+pub fn seam(a: &Linearised, b: &Linearised) -> f64 {
     let step = [0, 1]
         .map(|k| largest(&a.slopes[k], &[0.0; 15]) * 2.0 * a.half[k] / SIDE as f64)
         .into_iter()
-        .fold(f64::INFINITY, f64::min);
+        .fold(f64::INFINITY, nan_min);
     (0..SIDE)
         .map(|y| {
             let v = delta(a.half, [SIDE; 2], y * SIDE)[1];
@@ -216,7 +218,7 @@ fn seam(a: &Linearised, b: &Linearised) -> f64 {
                 &components(&b.at([-b.half[0], v]).ic),
             )
         })
-        .fold(0.0, f64::max)
+        .fold(0.0, nan_max)
         / step
 }
 
@@ -276,16 +278,16 @@ pub fn tally(blend: &Blend, ends: &Ends, level: i32, quads: usize) -> Result<Tal
         let fixed = differenced(blend, ends, centre, f64::EPSILON.cbrt())?;
         for (most, p) in t.miss.iter_mut().zip([across, with(fixed)?, with(chain)?]) {
             let [off, rough] = miss(blend, ends, centre, &p)?;
-            *most = most.max(off);
-            t.rough = t.rough.max(rough);
+            *most = nan_max(*most, off);
+            t.rough = nan_max(t.rough, rough);
         }
         let long = slopes.map(|c| c.map(|x| 1.01 * x));
         t.fooled += usize::from(probe.admit(long, size).is_ok());
-        t.wrong = t.wrong.min(miss(blend, ends, centre, &with(long)?)?[0]);
+        t.wrong = nan_min(t.wrong, miss(blend, ends, centre, &with(long)?)?[0]);
         let next = [centre[0] + 2.0 * half[0], centre[1]];
         if let Ok(p) = Probe::of(blend, ends, next, half) {
             if let Ok(right) = p.admit(p.slopes(), size) {
-                t.seam = t.seam.max(seam(&across, &right));
+                t.seam = nan_max(t.seam, seam(&across, &right));
             }
         }
     }
@@ -296,13 +298,13 @@ impl Tally {
     /// The criteria `across` misses.
     pub fn misses(&self) -> Vec<String> {
         let mut out = Vec::new();
-        if self.miss[0] > 1.0 / 32.0 {
+        if !within(self.miss[0], 1.0 / 32.0) {
             out.push(format!("a sample is {:.3e} of a step off", self.miss[0]));
         }
-        if self.seam > 1.0 / 16.0 {
+        if !within(self.seam, 1.0 / 16.0) {
             out.push(format!("an edge is {:.3e} of a step open", self.seam));
         }
-        if self.fooled > 0 || self.wrong <= 1.0 / 32.0 {
+        if self.fooled > 0 || self.wrong.is_nan() || self.wrong <= 1.0 / 32.0 {
             out.push("VOID: a wrong slope passes".to_owned());
         }
         out
@@ -403,7 +405,9 @@ pub fn measure(quads: usize) -> Result<String, String> {
                 t.seam,
                 t.fooled,
                 t.wrong,
-                if wrong.is_empty() {
+                if t.patched == 0 {
+                    "nothing patched".to_owned()
+                } else if wrong.is_empty() {
                     "PASS".to_owned()
                 } else {
                     format!("missed: {}", wrong.join("; "))

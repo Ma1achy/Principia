@@ -86,6 +86,7 @@ def expected_pack():
         for px in (16, 32, 48, 96):
             e[f'web/favicon{v}-{px}.png'] = (px, px)
         e[f'web/favicon{v}.ico'] = [16, 32, 48, 64]
+        e[f'web/favicon-frames{v or "-light"}.png'] = (1280, 960)
         e[f'web/apple-touch-icon{v}.png'] = (180, 180)
         for px in (192, 512):
             e[f'web/icon{v}-{px}.png'] = (px, px)

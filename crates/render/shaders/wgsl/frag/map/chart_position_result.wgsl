@@ -1,4 +1,4 @@
-// Chart position's colour (state map SM5, SM6, SM11): a Chart position field drawn by its status, and a point on the
+// Chart position's colour: a Chart position field drawn by its status, and a point on the
 // chart by the colour slot, a base and then up to three layers in order. The field's w is the status plus 16 times the
 // quotient (render::chart_position::Status, Quotient); on a flat chart its x and y are the point in chart units, ±1e38
 // on an axis that left, and z the frame, 0 the chart's and 1 the View's, which this node compacts to s. Left with no
@@ -294,7 +294,7 @@ fn cps_torus(xy: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(CPS_TORUS_L0 + CPS_TORUS_R_L * sin(ph), c * cos(th), c * sin(th));
 }
 
-// The one-to-one map of SM6's table.
+// The one-to-one map of the status table.
 fn cps_position(p: CpsPoint) -> vec3<f32> {
     if (p.q == 1u) { return vec3<f32>(CPS_SPHERE_L0 + CPS_SPHERE_L_SLOPE * p.n.z, CPS_SPHERE_C * p.n.x, CPS_SPHERE_C * p.n.y); }
     if (p.q == 2u) {

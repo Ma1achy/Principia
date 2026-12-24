@@ -87,6 +87,8 @@ pub enum Step {
     Decoder,
     /// Show this view on the Stain canvas, as its toggle's button does.
     View(crate::stain::View),
+    /// Open the Edit WGSL dialog on the node selected.
+    EditWgsl,
     /// Click the mock's brightness node's title on the Stain canvas ([`brightness_point`]) and press Delete: it is set
     /// to None and drawn ghosted.
     RemoveBrightness,
@@ -446,7 +448,7 @@ pub const STEPS: [(&str, Step); 67] = [
     ("compass_case_badge", Step::Compass(CompassCase::Badge)),
     ("decoder", Step::Decoder),
     ("pipeline_wgsl", Step::View(crate::stain::View::Pipeline)),
-    ("node_wgsl", Step::View(crate::stain::View::Node)),
+    ("edit_wgsl", Step::EditWgsl),
     ("remove_brightness", Step::RemoveBrightness),
     ("select_wire", Step::SelectWire),
     ("open_palette", Step::OpenPalette),
@@ -849,6 +851,7 @@ fn play<S: crate::side::EngineSide>(
             app.manifold.compass.mode = case.parameters().2;
         }
         Step::View(view) => app.stain.view = *view,
+        Step::EditWgsl => app.stain.editing = app.stain.selected(),
         Step::RemoveBrightness => {
             frames.extend(click(brightness_point(layout, PIXELS_PER_POINT)));
             frames.extend(key(Key::Delete, Modifiers::NONE));
@@ -1026,6 +1029,11 @@ pub fn shoot_real(
     for step in steps {
         for events in frames.drain(..) {
             let _ = headless.frame(&mut app, events);
+        }
+        // Painted, as the window paints every frame and a headless frame does not: a stain that compares playheads
+        // compares the ones drawn.
+        if matches!(step, Step::Scrub(_)) {
+            let _ = render_frame_on(canvas, &mut app, &mut headless);
         }
         match step {
             Step::Hover => {
@@ -1409,7 +1417,7 @@ pub struct Args {
     /// The edits the real engine's key takes after the preset, in order: `--chart <json>` (the chart group, so a tilt or
     /// a mapping) and `--links <json>`.
     pub edits: Vec<engine::contract::set_field::SimField>,
-    /// The production stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
+    /// The stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
     pub stain: Option<String>,
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
     /// state at `T` or at its end; none keeps the capture's own.

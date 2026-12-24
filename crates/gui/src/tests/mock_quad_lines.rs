@@ -11,13 +11,16 @@ use engine::contract::interface::EngineInterface;
 use engine::contract::render_state::Overlays;
 use engine::contract::sim_config::Plane;
 
-use super::support::{click, frame_texts, headless, keys_on, mock_app, press, rejects, shapes};
+use super::support::{
+    click, click_scope, frame_texts, headless, keys_on, mock_app, press, rejects, rejects_with,
+    shapes, wheel_to,
+};
 use crate::app::{Actions, App};
 use crate::capture::{render_frame, Shot, FORMAT};
-use crate::explore::lines::Act;
+use crate::explore::lines::{Act, LinesState};
 use crate::explore::overlays_menu::{
-    self, activate, count_on, flag, shortcut_label, shortcut_of, shortcut_presses, toggled,
-    ALL_LINES, ALL_OFF, AXES, GROUPS, SAVE_DEFAULT, SET_IDS, SHORTCUT_KEYS, TOGGLES,
+    self, activate, count_on, flag, primitive_ids, shortcut_label, shortcut_of, shortcut_presses,
+    toggled, ALL_LINES, ALL_OFF, AXES, GROUPS, SAVE_DEFAULT, SET_IDS, SHORTCUT_KEYS, TOGGLES,
 };
 use crate::headless::Headless;
 use crate::layout::Layout;
@@ -301,6 +304,9 @@ fn the_lines_entries_in_overlays_act_as_their_rows_say() {
         for (id, _, preset) in AXES {
             assert_eq!(act(id), vec![Act::Axes(preset)], "{id}");
         }
+        for (id, name, _) in primitive_ids() {
+            assert_eq!(act(id), vec![Act::Primitive(name)], "{id}");
+        }
     }
     let run = |id: &str| {
         let mut actions = Actions::default();
@@ -324,6 +330,130 @@ fn the_lines_entries_in_overlays_act_as_their_rows_say() {
     has(&row);
     rejects("a count that is not the lines' own", || {
         has(&format!("{} ({})", ALL_LINES.1, app.lines.count(false) + 1))
+    });
+}
+
+/// The registered primitives in Overlays ▾. Pass criteria, written before the run: a click on a primitive's row draws its
+/// contours, one more line set, and ticks the row; a second click drops them; the sets there before keep their places
+/// and their rows; and no key, no render setting and no undo entry of the engine's moves.
+#[test]
+fn a_primitives_row_draws_its_contours_and_touches_nothing_else() {
+    fn check(name: &str) {
+        let (mut app, mut h) = fresh();
+        let before = app.lines.sets.clone();
+        let engine = |app: &App<MockSide>| {
+            let s = app.snapshot();
+            (s.sim.clone(), s.render.clone(), s.history)
+        };
+        let was = engine(&app);
+        click(&mut h, &mut app, "Overlays ▾ 1");
+        let texts = frame_texts(&mut h, &mut app);
+        assert!(texts.iter().any(|t| t == name), "no `{name}` in {texts:?}");
+        // Don't click it by its text: the side panel has a label of the same name.
+        let row = primitive_ids().iter().find(|(_, n, _)| *n == name);
+        let (id, _, _) = row.expect("a primitive");
+        wheel_to(&mut h, &mut app, overlays_menu::MENU, id);
+        click_scope(&mut h, &mut app, id);
+        assert!(app.lines.draws_primitive("z_q0"), "z_q0 is not drawn");
+        assert_eq!(app.lines.sets.len(), before.len() + 1);
+        assert_eq!(app.lines.sets[..before.len()], before);
+        assert_eq!(app.lines.own_sets().count(), before.len());
+        assert_eq!(engine(&app), was);
+        click_scope(&mut h, &mut app, id);
+        assert_eq!(app.lines.sets, before);
+    }
+    check("z_q0");
+    rejects_with("another primitive's row", "z_q0 is not drawn", || {
+        check("z_β")
+    });
+}
+
+/// The contour sets' places in Overlays ▾ that have no row. Pass criterion, written before the run: with a primitive
+/// ticked, Enter on each of the four places in turn leaves its lines drawn; on the two sets with a row it hides them.
+#[test]
+fn a_contour_place_without_a_row_hides_no_primitive() {
+    fn check(apply: &dyn Fn(&mut LinesState, &Act)) {
+        let mut lines = LinesState::default();
+        let own = lines.sets.len();
+        assert!(own < SET_IDS.len(), "no place without a row");
+        lines.apply(&Act::Primitive("z_q0"));
+        for id in SET_IDS {
+            let mut actions = Actions::default();
+            activate(id, &Overlays::off(), &mut actions);
+            for act in &actions.lines {
+                apply(&mut lines, act);
+            }
+        }
+        assert!(lines.sets[..own].iter().all(|s| !s.visible));
+        assert!(lines.sets[own].visible, "a ticked primitive is hidden");
+    }
+    check(&|lines, act| lines.apply(act));
+    rejects_with(
+        "a set flipped by its place alone",
+        "a ticked primitive is hidden",
+        || {
+            check(&|lines, act| {
+                if let Act::Set(i) = act {
+                    if let Some(s) = lines.sets.get_mut(*i) {
+                        s.visible = !s.visible;
+                    }
+                }
+            })
+        },
+    );
+}
+
+/// Overlays ▾ from the keyboard. Pass criterion, written before the run: with the arrows moved down to each of the first
+/// forty primitives, in a window of 1350 and of 700 pixels' height, the row is inside the window and inside its list
+/// once the scroll has come to rest.
+#[test]
+fn the_focused_row_of_the_overlays_menu_is_in_view() {
+    fn check(rows: usize, walk: bool) {
+        for height in [1350, 700] {
+            let mut app = mock_app();
+            let mut h = Headless::new([2160, height], 1.5);
+            let _ = h.frame(&mut app, Vec::new());
+            click(&mut h, &mut app, "Overlays ▾ 1");
+            let down = |h: &mut Headless, app: &mut App<MockSide>| {
+                let key = |pressed| Event::Key {
+                    key: Key::ArrowDown,
+                    physical_key: None,
+                    pressed,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                };
+                let _ = h.frame(app, vec![key(true)]);
+                let _ = h.frame(app, vec![key(false)]);
+            };
+            let (id, _, _) = primitive_ids()[rows];
+            for _ in 0..200 {
+                if !walk || app.view.focus.path.last().is_some_and(|p| p == id) {
+                    break;
+                }
+                down(&mut h, &mut app);
+            }
+            assert!(
+                !walk || app.view.focus.path.last().is_some_and(|p| p == id),
+                "never on {id}"
+            );
+            for _ in 0..60 {
+                let _ = h.frame(&mut app, Vec::new());
+            }
+            let place = app.keyboard.place_of(id).expect("drawn");
+            let screen = h.screen();
+            assert!(
+                screen.contains_rect(place.rect) && place.hit.contains_rect(place.rect.shrink(1.0)),
+                "{id} at {:?} is out of view of {:?} in {screen:?}",
+                place.rect,
+                place.hit
+            );
+        }
+    }
+    for rows in [0, 7, 39] {
+        check(rows, true);
+    }
+    rejects_with("a row no key has reached", "out of view", || {
+        check(39, false)
     });
 }
 

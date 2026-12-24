@@ -1,0 +1,56 @@
+{
+  "name": "Time to event",
+  "shows": "scalar",
+  "graph": {
+    "nodes": [
+      {
+        "id": 0,
+        "kind": "out",
+        "occupant": "none",
+        "params": {}
+      },
+      {
+        "id": 1,
+        "kind": "source",
+        "occupant": {
+          "field": "t_end_step"
+        },
+        "params": {}
+      },
+      {
+        "id": 2,
+        "kind": "map",
+        "occupant": {
+          "builtin": "colour_ramp"
+        },
+        "params": {
+          "low_end": [
+            0.0
+          ],
+          "high_end": [
+            2.0
+          ],
+          "range": [
+            0.0,
+            0.0
+          ],
+          "ramp": [
+            6.0
+          ]
+        }
+      }
+    ],
+    "wires": [
+      {
+        "from": 1,
+        "port": 0,
+        "to": 2
+      },
+      {
+        "from": 2,
+        "port": 0,
+        "to": 0
+      }
+    ]
+  }
+}

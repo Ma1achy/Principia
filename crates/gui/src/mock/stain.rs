@@ -208,7 +208,7 @@ fn assembler(g: &StainGraph) -> Option<(String, String)> {
     Some(texts)
 }
 
-/// The code under the canvas: the assembler's graph part for `g`, as the real side shows; the placeholder
+/// The graph's own code: the assembler's for `g`, as the real side gives; the placeholder
 /// ([`assembled`]) where it does not assemble.
 pub fn code(g: &StainGraph) -> String {
     assembler(g).map_or_else(|| assembled(g), |(code, _)| code)
@@ -236,14 +236,14 @@ pub fn pipeline(g: &StainGraph) -> String {
     text
 }
 
-/// The compile status line (placeholder content, 02_stain.png's).
-pub const COMPILED: &str = "✔ compiled · 3.1 ms · pipeline cached";
+/// The compile state (placeholder content).
+pub const COMPILED: &str = "compiled · 3.1 ms";
 
-/// The Problems pane's note (placeholder content, 02_stain.png's), said while a brightness holding a shader feeds the
+/// A note (placeholder content), said while a brightness holding a shader feeds the
 /// combiner ([`notes`]).
 pub const NOTE: &str = "note: brightness range fixed [0, 50]";
 
-/// The Problems pane's notes for `g`: [`NOTE`] while a brightness node holding a shader feeds the combiner, none
+/// The notes for `g`: [`NOTE`] while a brightness node holding a shader feeds the combiner, none
 /// once it is None or unwired.
 pub fn notes(g: &StainGraph) -> Vec<String> {
     let live = g
@@ -307,6 +307,7 @@ fn made(g: &StainGraph) -> Content {
         status: Default::default(),
         compiled: COMPILED.to_owned(),
         compiling: false,
+        stale: false,
         problems,
         notes: notes(g),
         choices: tables.choices.clone(),

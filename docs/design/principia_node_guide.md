@@ -34,6 +34,7 @@ Each is a real line comment, `// @<word> …`, one to a line. Anything else afte
 | `about` | `// @about <text>` | One sentence on what the node does. |
 | `maps` | `// @maps <input> [<scale>]` | What the node's input means and its scale, written into the editor's "maps … → …" line. |
 | `glyph` | `// @glyph <glyph>` | The state glyph drawn under the title. |
+| `picture` | `// @picture <picture>` | The small picture beside the node's name in a list and on a dropdown's face; without one, its glyph's. |
 | `mode` | `// @mode <n>` | Makes a map one of the map modes, the `n`th of them: a map in one mode goes to another when it is given what it does not take. |
 | `control` | `// @control <uniform> <control> "<label>" [clauses]` | How one uniform is edited; at most one line a uniform. |
 | `id` | `// @id <id>` | The node's identity: one to eight segments of `a`–`z`, `A`–`Z`, `0`–`9`, `_` and `-` joined by `/`, never a path. |
@@ -104,6 +105,17 @@ For a `@glyph` line.
 | `gradient` | `gradient` | The first gradient control's stops. |
 | `none` | `none` | Nothing. |
 
+### Pictures
+
+For a `@picture` line.
+
+| Word | Form | Meaning |
+|---|---|---|
+| `text` | `text "<text>"` | One to four characters. |
+| `steps` | `steps "<#rrggbb> …"` | Flat colours side by side, sRGB. |
+| `gradient` | `gradient "<#rrggbb> …"` | Colours run into each other, evenly spaced, sRGB. |
+| `lines` | `lines "<x>,<y> <x>,<y> … \| …"` | Lines through points of the unit square, y up. |
+
 ### Port clauses
 
 After a `@port` line's label, each at most once.
@@ -157,6 +169,10 @@ Names the read side gives the code. A function the source defines under the same
 |---|---|---|
 | `gradient<N>_at` | `gradient<N>_at(g, t)` | The gradient `g` at `t`, linear RGB. |
 | `lut<N>_at` | `lut<N>_at(l, x)` | The lut `l` at `x` in `[0, 1]`. |
+| `upstream` | `upstream(ctx)` | What arrives at the first input were the sample `ctx`: change `ctx.sample.n` to read it beside the sample's direction. |
+| `nhat_harmonic` | `nhat_harmonic(k, n)` | The `k`th real spherical harmonic at the direction `n`, from ℓ = 1, m = −1 to ℓ = 3, m = 3, over its largest magnitude. |
+| `noise_octaves` | `noise_octaves(n, f)` | Noise in `[0, 1)` at the direction `n`, finer for a larger `f`. |
+| `site_physics` | `site_physics(m, i)` | A landmark's direction at the masses `m`: `i` 0 to 2 the collision of bodies 2–3, 1–3 and 1–2, 3 to 5 Euler's with body 1, 2 and 3 between, 6 and 7 Lagrange's. |
 
 ### Fields
 
@@ -278,6 +294,7 @@ The same file `prin node check` accepts, in `crates/render/tests/data/node_compl
 // @about A field's value through a curve and a gradient, with every kind of setting the editor draws.
 // @maps its field [lin, 0 to 1]
 // @glyph swatches "Tints"
+// @picture lines "0,0 0.5,0.7 1,1"
 // @mode 14
 // @symbol t
 // @unit bands
@@ -336,6 +353,10 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     let tint = mix(uniforms.cool, uniforms.warm, 0.5 + 0.5 * cos(uniforms.hue));
     let keep = vec3<f32>(f32(uniforms.mask & 1u), f32((uniforms.mask >> 1u) & 1u), f32((uniforms.mask >> 2u) & 1u));
     let pick = uniforms.sites.items[0u].xyz * f32(uniforms.sites.count) * f32(uniforms.picture);
-    return (ramp * tint + pick + mix(uniforms.first, uniforms.second, 0.0)) * keep + 0.0 * uniforms.measured.x;
+    var opposite = ctx;
+    opposite.sample.n = -ctx.sample.n;
+    let pattern = nhat_harmonic(5u, ctx.sample.n) * noise_octaves(ctx.sample.n, 4.0) * upstream(opposite).x;
+    let landmark = site_physics(vec3<f32>(ctx.ic.m0, ctx.ic.m1, ctx.ic.m2), 0u);
+    return (ramp * tint + 0.1 * pattern * landmark + pick + mix(uniforms.first, uniforms.second, 0.0)) * keep + 0.0 * uniforms.measured.x;
 }
 ```

@@ -629,6 +629,34 @@ fn changed_constants() -> Vec<(&'static str, BuildConstants)> {
             },
         ),
         (
+            "the level a patch is tried from",
+            BuildConstants {
+                patch: [c.patch[0] + 1.0, c.patch[1], c.patch[2], c.patch[3]],
+                ..c
+            },
+        ),
+        (
+            "a patch's bound",
+            BuildConstants {
+                patch: [c.patch[0], 2.0 * c.patch[1], c.patch[2], c.patch[3]],
+                ..c
+            },
+        ),
+        (
+            "a patch's rounding",
+            BuildConstants {
+                patch: [c.patch[0], c.patch[1], 2.0 * c.patch[2], c.patch[3]],
+                ..c
+            },
+        ),
+        (
+            "a morph's miss",
+            BuildConstants {
+                patch: [c.patch[0], c.patch[1], c.patch[2], 2.0 * c.patch[3]],
+                ..c
+            },
+        ),
+        (
             "the schema",
             BuildConstants {
                 schema: c.schema ^ 1,

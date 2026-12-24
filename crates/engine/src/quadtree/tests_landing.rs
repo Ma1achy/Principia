@@ -96,6 +96,7 @@
 use std::sync::Arc;
 
 use super::cache::{QuadCache, QuadKey, Source};
+use super::device::Device;
 use super::march::{Stepped, Threaded};
 use super::planner::{self, Camera, JobId, Now, QuadSource, Request, Settings, Wanted};
 use super::{playhead_landing, Quad, QuadAddress};
@@ -421,6 +422,22 @@ fn bytes_of(source: &mut dyn QuadSource, request: &Request) -> Vec<u8> {
     panic!("the job never finished");
 }
 
+/// The sources over `backend`: one worker's, and the calling thread's by a texel a poll, by a share that ends anywhere in
+/// a row, and whole.
+fn sources(backend: fn() -> Arc<dyn FieldBackend>) -> Vec<Box<dyn QuadSource>> {
+    let mut all: Vec<Box<dyn QuadSource>> = vec![Box::new(Threaded::with_workers(backend(), 1))];
+    for work in [1, 37, u64::MAX] {
+        all.push(Box::new(Stepped::over(backend(), Device::Cpu, work)));
+    }
+    all
+}
+
+/// The calling thread's source over `backend` with `fault` in it.
+#[cfg(feature = "controls")]
+fn faulty_stepped(backend: Arc<dyn FieldBackend>, fault: crate::quadtree::march::Fault) -> Stepped {
+    Stepped::faulty(backend, 37, fault)
+}
+
 fn check_goes_on(source: &mut dyn QuadSource) {
     let key = sim(2.0);
     let quad = Quad::root(N);
@@ -446,8 +463,10 @@ fn check_goes_on(source: &mut dyn QuadSource) {
 }
 
 #[test]
-fn landing_the_threaded_source_goes_on_from_the_last_landing() {
-    check_goes_on(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+fn landing_a_source_goes_on_from_the_last_landing() {
+    for mut source in sources(|| Arc::new(Cpu)) {
+        check_goes_on(source.as_mut());
+    }
 }
 
 /// Landing 6 then a scrub back to landing 2 through `source`: landing 2's records from a march begun again from 0
@@ -479,7 +498,9 @@ fn check_scrub_back(source: &mut dyn QuadSource) {
 
 #[test]
 fn landing_a_scrub_back_begins_the_kept_march_again() {
-    check_scrub_back(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+    for mut source in sources(|| Arc::new(Cpu)) {
+        check_scrub_back(source.as_mut());
+    }
 }
 
 #[cfg(feature = "controls")]
@@ -516,13 +537,41 @@ mod landing_scrub_back_ignoring_keep {
 mod landing_no_keep {
     use super::*;
     validation::negative_control!(
-        landing_the_threaded_source_goes_on_from_the_last_landing,
+        landing_a_source_goes_on_from_the_last_landing,
         "the source with no march kept",
         expected = "did not go on one landing from the last",
         check_goes_on(&mut Threaded::faulty(
             Arc::new(Cpu),
             1,
             crate::quadtree::march::Fault::NoKeep
+        ))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod landing_no_keep_stepped {
+    use super::*;
+    validation::negative_control!(
+        landing_a_source_goes_on_from_the_last_landing,
+        "the calling thread's source with no march kept",
+        expected = "did not go on one landing from the last",
+        check_goes_on(&mut faulty_stepped(
+            Arc::new(Cpu),
+            crate::quadtree::march::Fault::NoKeep
+        ))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod landing_scrub_back_stepped_ignoring_keep {
+    use super::*;
+    validation::negative_control!(
+        landing_a_scrub_back_begins_the_kept_march_again,
+        "the calling thread's source ignoring a keep",
+        expected = "a keep of no quad left the march kept",
+        check_scrub_back(&mut faulty_stepped(
+            Arc::new(Cpu),
+            crate::quadtree::march::Fault::IgnoreKeep
         ))
     );
 }
@@ -605,10 +654,9 @@ fn check_kept_panic(source: &mut dyn QuadSource) {
 
 #[test]
 fn landing_a_kept_march_that_panics_as_it_is_made_is_an_error() {
-    check_kept_panic(&mut Threaded::with_workers(
-        Arc::new(PanicsKeeping::default()),
-        1,
-    ));
+    for mut source in sources(|| Arc::new(PanicsKeeping::default())) {
+        check_kept_panic(source.as_mut());
+    }
 }
 
 #[cfg(feature = "controls")]
@@ -621,6 +669,20 @@ mod landing_kept_unguarded {
         check_kept_panic(&mut Threaded::faulty(
             Arc::new(PanicsKeeping::default()),
             1,
+            crate::quadtree::march::Fault::Unguarded
+        ))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod landing_kept_unguarded_stepped {
+    use super::*;
+    validation::negative_control!(
+        landing_a_kept_march_that_panics_as_it_is_made_is_an_error,
+        "the kept march's calls unguarded on the calling thread",
+        expected = "the device was lost making the kept march",
+        check_kept_panic(&mut faulty_stepped(
+            Arc::new(PanicsKeeping::default()),
             crate::quadtree::march::Fault::Unguarded
         ))
     );
@@ -693,7 +755,11 @@ mod landing_stepped_ignoring_it {
         "the stepped march with its landing ignored",
         expected = "the stepped march delivers another landing's records",
         check_source(
-            Stepped::faulty(64, crate::quadtree::march::Fault::IgnoreLanding),
+            Stepped::faulty(
+                Arc::new(Cpu),
+                64,
+                crate::quadtree::march::Fault::IgnoreLanding
+            ),
             "stepped"
         )
     );
@@ -728,7 +794,7 @@ validation::negative_control!(
     "a cache whose lookup ignores the landing",
     expected = "landing 4 is served landing 3's quad",
     check_landings_cached(QuadCache::faulty(
-        crate::quadtree::cache::BUDGET,
+        usize::MAX,
         crate::quadtree::cache::Fault::IgnoreLanding
     ))
 );
@@ -1387,7 +1453,9 @@ fn check_fallback(source: &mut dyn QuadSource) {
 
 #[test]
 fn checkerboard_bundle_a_copy_marched_from_0_holds_its_texels() {
-    check_fallback(&mut Threaded::with_workers(Arc::new(NoKeptCopy1), 1));
+    for mut source in sources(|| Arc::new(NoKeptCopy1)) {
+        check_fallback(source.as_mut());
+    }
 }
 
 #[cfg(feature = "controls")]
@@ -1400,6 +1468,20 @@ mod checker_whole_fallback {
         check_fallback(&mut Threaded::faulty(
             Arc::new(NoKeptCopy1),
             1,
+            crate::quadtree::march::Fault::WholeFallback
+        ))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod checker_whole_fallback_stepped {
+    use super::*;
+    validation::negative_control!(
+        checkerboard_bundle_a_copy_marched_from_0_holds_its_texels,
+        "the calling thread's march from 0 delivers the landing's whole body for a checkered job",
+        expected = "copy 1's texel",
+        check_fallback(&mut faulty_stepped(
+            Arc::new(NoKeptCopy1),
             crate::quadtree::march::Fault::WholeFallback
         ))
     );
@@ -1433,7 +1515,9 @@ fn check_rechecker(source: &mut dyn QuadSource) {
 
 #[test]
 fn checkerboard_bundle_a_whole_march_asked_checkered_begins_again() {
-    check_rechecker(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+    for mut source in sources(|| Arc::new(Cpu)) {
+        check_rechecker(source.as_mut());
+    }
 }
 
 #[cfg(feature = "controls")]
@@ -1446,6 +1530,20 @@ mod checker_ahead {
         check_rechecker(&mut Threaded::faulty(
             Arc::new(Cpu),
             1,
+            crate::quadtree::march::Fault::IgnoreAhead
+        ))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod checker_ahead_stepped {
+    use super::*;
+    validation::negative_control!(
+        checkerboard_bundle_a_whole_march_asked_checkered_begins_again,
+        "the calling thread's kept march goes on though its texels stand past their landings",
+        expected = "is not the march from 0's at 1",
+        check_rechecker(&mut faulty_stepped(
+            Arc::new(Cpu),
             crate::quadtree::march::Fault::IgnoreAhead
         ))
     );

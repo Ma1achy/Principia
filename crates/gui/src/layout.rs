@@ -636,6 +636,20 @@ impl Placement {
         half: [1.0, 1.0],
     };
 
+    /// The field where its span `[s₀, t₀, s₁, t₁]` fills the viewport.
+    pub fn of_span(span: [f64; 4]) -> Self {
+        let [s0, t0, s1, t1] = span;
+        let axis = |a: f64, b: f64| {
+            let half = 1.0 / (b - a);
+            ((half * (1.0 - a - b)) as f32, half as f32)
+        };
+        let ((cx, hx), (cy, hy)) = (axis(s0, s1), axis(t0, t1));
+        Self {
+            centre: [cx, cy],
+            half: [hx, hy],
+        }
+    }
+
     /// The placement of `shown` in a viewport over `drawn`, both in points.
     pub fn of(shown: Rect, drawn: Rect) -> Self {
         let ndc = |v: f32, min: f32, size: f32| (v - min) / size * 2.0 - 1.0;

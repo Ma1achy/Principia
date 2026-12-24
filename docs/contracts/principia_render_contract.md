@@ -39,10 +39,13 @@ Each node's WGSL is one function; the generated `shade()` calls them from `OUT` 
 
 Quad lines, boundaries, contours, pins and the other structural and debug overlays are not part of the stain. They belong to the app's Overlays menu and are drawn by the overlay pass above the image (Part 6).
 
-**A node may read a render-side texture bound to it** (R-548, RQ-320): the Chazy "what just changed" view's
-previous-class texture, written each frame, is the one such texture (Chazy drill-down §10.8.2). It is render-side
-state, never a payload field; how the node reads it beside this frame's coarse class is written here by the task
-that builds the view (TASK-M7-40; R-72).
+**A node may read a render-side lane bound to it**: a buffer of one element a sample, beside the records and never a
+payload field. There are two. The interval steps are each sample's step count in the interval that ends at the landing
+shown (`interval_steps()`). The Chazy lane is each sample's Chazy fields, whether its coarse class is another than
+at the previous playhead, and when that class was decided, where a run measured it. The host fills it from the records
+drawn and those of the previous playhead when either changes, and a source reads it through the lane's own functions
+(`chazy_changed_read()`), so a colour or a mask downstream takes the fact as any other wired value. What the lane does
+not hold (no previous playhead, another view's samples, a run with no times) reads as not measured.
 
 **Custom is not a node kind: it is a node's own WGSL.** Swapping a node's shader source is the *only* extension mechanism; editing keeps the function's signature and the body is the user's. Built-in, debug, and custom occupants share one compile path: full fragment source regenerated from the shared prelude + one function per node + the generated `shade()` that walks the graph (render_gui_spec Part II §10.1); schema-driven uniforms; hot reload with per-node failure isolation (a broken custom keeps the last valid source in that node; the other nodes are untouched). The graph is acyclic and `OUT` is the only sink. **The built-in occupants are themselves customs through this path** — they are the proof it works, which is *why* the read-side interface below is identical for both.
 
@@ -192,9 +195,9 @@ Part 2's validity rules, the shadow rule of `principia_dd_generation_root.md` §
   views built so far. A later view that Part 5, Part 6 or the debug views' exception lets read what a rule forbids is
   excepted by the task that builds it, which adds it here, to the one rule it reads past, with the reason, and to the
   lint's list, as these were: so, when they are built, the DECODE view, its agreement presets and ROUNDTRIP, which read
-  `ctx.chart.z` (the chart's; Part 6's field views), the impurity-mask cross-check, which reads the quad's
-  `dominant_outcome` (the scheduler's; Part 6's cross-checks), and the diffusion (Welford) cross-check, which reads
-  `ctx.params.delta_sync` to recompute `C_tt(n)` (the integrator's; dd_generation_root §3.5).
+  `ctx.chart.z` (the chart's; Part 6's field views), and the impurity-mask cross-check, which reads the quad's
+  `dominant_outcome` (the scheduler's; Part 6's cross-checks). The diffusion (Welford) cross-check, `debug/checks/diffusion`,
+  is built, and reads `ctx.params.delta_sync` to recompute `C_tt(n)` (the integrator's; dd_generation_root §3.5).
 
 ---
 
@@ -654,8 +657,8 @@ Field views are unit tests; these are the integration tests. Each compares a val
 | **Invariant-chart gradient** | `E_0` (or `Lz_0`) rendered on an (L_z,E)/(L_z,K) chart | **the invariant downstream solve**: must be a perfect axis-aligned gradient; any deviation = broken solve or feasibility handling. The strongest single test in the catalogue — one glance certifies the hardest chart machinery |
 | Energy agreement | `E_0` (SimState) vs `K_0 + V_0` (ICDescriptor), log \|Δ\| | decode-time vs kernel-time energy computation across the two structs |
 | Winding consistency | derived `orbit_count = ⌊|θ̃|/2π⌋`, `retrograde = θ̃<0` vs the running `θ̃` accumulator | the derivation vs its live source; the terminal-latch policy |
-| Diffusion (Welford) | slope `C_ty/C_tt` in the fragment vs a reference computed the same way | the moment bookkeeping — an independent *fit* needs history (gone under lockstep); the algebraic re-derivation certifies the accumulators instead. Full fit-vs-fit lives in the CPU parity suite via `computeIC` |
-| Word bookkeeping | `fgw_reduced_length` vs the derived reduced-crossing count (topological word read) vs `fgw_truncated` | the symbol-append rule vs crossing derivation (word buffer) |
+| Diffusion (Welford) | slope `C_ty/C_tt` in the fragment vs a reference computed the same way, and `\|C_ty\|` within the largest co-moment a `y ∈ [0, 4]` of mean `mean_y` allows | the slope's read, not the moment bookkeeping — an independent *fit* needs history (gone under lockstep); the algebraic re-derivation certifies the read alone, and the bound catches only a co-moment too large for any `y ∈ [0, 4]`: an ordinary accumulator fault (a deviation from the wrong mean, a landing skipped) stays green. The accumulators are certified by `validation::cross_checks`, a least-squares fit to the states of every landing of a kept march, and by the full fit-vs-fit in the CPU parity suite via `computeIC` |
+| Word bookkeeping | `fgw_reduced_length` vs the derived reduced-crossing count (the symbols the word's integer holds, and the last of them against `last_symbol`) vs `fgw_truncated` | that the length, the integer and the last symbol are one word's, but for leading `a`s: the integer does not hold its own symbol count, so `a…` at length `L` and `aa…` at `L + 1` are the same integer with the same last symbol (and an empty word at length 1 is `a`), and a length out by leading `a`s stays green. `validation::cross_checks` adds that every word is empty at landing 0, which catches a length out from the start; one that goes wrong at a later append and leaves a word starting with `a` is left to the kernel's append tests against a reference reducer |
 | t_dmin round-trip | `tm_t_dmin_step` absolute tick of `dt_step` (no longer needs t_end) | the 16-bit timing quantisation |
 | Impurity mask | per-sample `class ⊕ detail` ≠ the quad's `dominant_outcome`, at the joint grain (`principia_dd_generation_root.md` §3.7; **no `majority_class` field** — R-20; `RenderQuad` exposes `dominant_outcome`) | sample↔quad reduction agreement; the mask's spatial mean must equal `outcome_impurity` |
 | Drift shape | `energy_drift` (final) vs `delta_E_max_abs` (max); same pair for L_z | secular loss vs a transient spike that recovered — the *reason* both are kept (the final derived at read, §3.1; the max an accumulator; R-246) |

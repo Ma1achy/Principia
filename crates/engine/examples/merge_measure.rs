@@ -332,6 +332,7 @@ fn policy() -> Policy {
         third_scale: true,
         integration_floor: true,
         balance: false,
+        grows: true,
     }
 }
 

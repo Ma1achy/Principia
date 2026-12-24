@@ -130,6 +130,8 @@ pub struct Keyboard {
     left: Vec<ScopeId>,
     /// Whether keyboard navigation is on: the ring and the breadcrumb's focus path drawn (R-460 H4, R-464).
     navigating: bool,
+    /// The menu entry a key has just moved the focus to: scrolled into view when it is next drawn.
+    reveal: Option<String>,
 }
 
 impl Default for Keyboard {
@@ -139,10 +141,9 @@ impl Default for Keyboard {
 }
 
 impl Keyboard {
-    /// The layer, each mode's screens registered: Explore's eight big scopes in §G3's Tab order, the footer last
-    /// (R-405); on the Stain page, the top bar, the library drawer, the graph canvas, the preview and node inspector,
-    /// the code and Problems pane, and the footer last (`crate::stain`). The windows join both trees, outside the Tab
-    /// order (§G5).
+    /// The layer, each mode's screens registered: Explore's eight big scopes in §G3's Tab order, the footer
+    /// last; on the Stain page, the top bar, the library drawer, the graph canvas, the preview and node inspector, the
+    /// status line, and the footer last (`crate::stain`). The windows join both trees, outside the Tab order (§G5).
     pub fn new() -> Self {
         let mut explore = ScopeTree::new();
         crate::explore::top_bar::register(&mut explore);
@@ -154,6 +155,7 @@ impl Keyboard {
         crate::stain::register(&mut stain);
         crate::explore::footer::register(&mut stain);
         crate::windows::register(&mut stain);
+        crate::windows::console::register_command(&mut stain);
         Self {
             explore,
             stain,
@@ -173,6 +175,7 @@ impl Keyboard {
             openers: Vec::new(),
             left: Vec::new(),
             navigating: false,
+            reveal: None,
         }
     }
 
@@ -251,10 +254,11 @@ impl Keyboard {
     /// F3, and every click: a press outside its frame closes it.
     pub fn take_keys(&mut self, ctx: &egui::Context, raw: &mut RawInput) {
         let typing = !self.shortcuts_open && self.typing.is_some();
-        let lines = self.typing.is_some_and(|id| {
+        let field = self.typing.and_then(|id| {
             let scope = self.explore.get(id).or_else(|| self.stain.get(id));
-            scope.is_some_and(|s| s.lines)
+            scope.map(|s| (s.lines, s.enters))
         });
+        let (lines, enters) = field.unwrap_or_default();
         let aside = !self.shortcuts_open && !typing && ctx.text_edit_focused();
         if !aside && !typing {
             // A widget egui focused would draw itself active: the focus is the layer's alone.
@@ -330,6 +334,7 @@ impl Keyboard {
                     let taken = keymap::command(key, modifiers).filter(|&command| {
                         let ends = match lines {
                             true => command == Command::Back,
+                            false if enters && command == Command::Enter => false,
                             false => keymap::ends_typing(command),
                         };
                         !aside && (!typing || ends)
@@ -503,6 +508,7 @@ impl Keyboard {
             }
             self.open_menu =
                 menu_holding(tree, &focus.path).or(at_menu.filter(|m| ends_at(&focus.path, m)));
+            self.reveal = self.open_menu.and(focus.path.last().cloned());
         }
         self.show_menus(ctx, mode);
         self.follow_typing(ctx, mode, focus);
@@ -777,6 +783,10 @@ impl Keyboard {
 
     /// Scope `id` is the widget of `response`.
     pub fn place_widget(&mut self, id: ScopeId, response: &Response) {
+        if self.reveals(id) {
+            self.reveal = None;
+            response.scroll_to_me(None);
+        }
         self.places.push((
             id,
             Place {
@@ -786,6 +796,11 @@ impl Keyboard {
                 layer: Some(response.layer_id),
             },
         ));
+    }
+
+    /// Whether scope `id` is to be scrolled into view when it is next drawn.
+    pub fn reveals(&self, id: ScopeId) -> bool {
+        self.reveal.as_deref() == Some(id)
     }
 
     /// Where scope `id` was last drawn.

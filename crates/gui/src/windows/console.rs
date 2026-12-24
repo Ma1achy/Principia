@@ -26,12 +26,16 @@
 
 use std::time::Instant;
 
-use eframe::egui::{self, vec2, Align, Button, Label, Layout, RichText, ScrollArea, TextEdit, Ui};
-use engine::contract::log::{LogEntry, Severity};
+use eframe::egui::{
+    self, vec2, Align, Button, Label, Layout, RichText, ScrollArea, Sense, TextEdit, Ui,
+};
+use engine::contract::log::{LogEntry, Severity, Source};
+use engine::contract::render_state::NodeId;
 
 use crate::app::Counts;
 use crate::explore::footer::severity_colour;
 use crate::keyboard::scopes::{Scope, ScopeId, ScopeTree, Scroll, ScrollBy};
+use crate::stain::status::node_named;
 use crate::windows::{Keys, CLOSE_LABEL, CLOSE_TEXT};
 
 /// The window's scope.
@@ -43,6 +47,8 @@ pub const TITLE: &str = "Console";
 pub const HEADER: ScopeId = "cs_header";
 /// The log, the second scope: the entry list, scrolled by the keys in interaction mode (R-450 A4).
 pub const LOG: ScopeId = "cs_log";
+/// The command line under the log, on the Stain page.
+pub const COMMAND: ScopeId = "cs_command";
 /// The search field: the text filter.
 pub const SEARCH: ScopeId = "cs_search";
 /// Copy: the rows shown, as text, to the clipboard.
@@ -68,6 +74,8 @@ pub const MAXIMISE_TEXT: &str = "maximise";
 
 /// The text filter's hint (12_console.png).
 pub const TEXT_HINT: &str = "filter…";
+/// The command line's hint.
+pub const COMMANDS_HINT: &str = "help · nodes · wgsl · problems · frame · clear";
 
 /// A severity filter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,12 +118,19 @@ pub struct State {
     pub scroll_pending: bool,
     /// The text copy last put on the clipboard.
     pub copied: Option<String>,
+    /// The command being typed.
+    pub command: String,
     /// Whether it fills the height below the top bar, for this session: not among the settings, which keep the dragged
     /// height it returns to (R-463 K2).
     pub maximised: bool,
     /// Where the drawing went, while `crate::bench` asks (R-463 K4); none otherwise, when the drawing reads no clock,
     /// which a wasm32 build has not got (R-571).
     pub timing: Option<Timing>,
+}
+
+/// Joins the command line to the Stain page's `tree`.
+pub fn register_command(tree: &mut ScopeTree) {
+    tree.register(Some(WINDOW), Scope::command(COMMAND, "Command"));
 }
 
 /// The time the console's drawing took since it was last reset, in seconds: over all of egui's passes (R-463 K4).
@@ -138,6 +153,10 @@ pub enum Act {
     Close,
     /// A click on this control: the keyboard's focus moves onto it (R-450 A3).
     Focus(ScopeId),
+    /// A click on a line that names a node of the stain: the node shown.
+    Node(NodeId),
+    /// A command entered.
+    Command(String),
 }
 
 /// `at`, milliseconds since the Unix epoch, as the time of day in UTC: "12:04:11.251" (12_console.png).
@@ -282,7 +301,8 @@ fn cell(ui: &mut Ui, width: f32, line: f32, text: RichText) {
 
 /// Draws one row, `line` tall: its columns `widths` wide, then its message on one line, elided at the log's edge, the
 /// rest on hover and in copy, so that every row is the height the scroll takes it to be.
-fn row(ui: &mut Ui, entry: &LogEntry, widths: [f32; 3], line: f32) {
+fn row(ui: &mut Ui, entry: &LogEntry, widths: [f32; 3], line: f32) -> Option<NodeId> {
+    let named = (entry.source == Source::Stain).then(|| node_named(&entry.message));
     let size = vec2(ui.available_width(), line);
     let layout = Layout::left_to_right(Align::Center);
     ui.allocate_ui_with_layout(size, layout, |ui| {
@@ -296,8 +316,20 @@ fn row(ui: &mut Ui, entry: &LogEntry, widths: [f32; 3], line: f32) {
         let source = RichText::new(entry.source.name()).monospace();
         cell(ui, widths[2], line, source);
         let message = RichText::new(&entry.message).monospace().color(colour);
-        ui.add(Label::new(message).truncate());
-    });
+        let message = Label::new(message).truncate();
+        match named.flatten() {
+            None => {
+                ui.add(message);
+                None
+            }
+            Some(node) => {
+                let link = ui.add(message.sense(Sense::click()));
+                let link = link.on_hover_cursor(egui::CursorIcon::PointingHand);
+                link.clicked().then_some(node)
+            }
+        }
+    })
+    .inner
 }
 
 /// What the console draws from.
@@ -306,6 +338,8 @@ pub struct View<'a> {
     pub entries: &'a [LogEntry],
     /// The footer's counts.
     pub counts: Counts,
+    /// Whether it takes commands.
+    pub commands: bool,
 }
 
 /// Draws one header button, as `id`: its click acts and moves the keyboard's focus onto it (A3).
@@ -391,10 +425,11 @@ pub fn show(ui: &mut Ui, keys: &mut Keys<'_>, state: &mut State, view: &View<'_>
         .text_style_height(&egui::TextStyle::Monospace)
         .max(ui.spacing().interact_size.y);
     let row_h = line + ui.spacing().item_spacing.y;
+    let foot = if view.commands { row_h } else { 0.0 };
     let mut area = ScrollArea::vertical()
         .id_salt("console rows")
         .auto_shrink(false)
-        .max_height(ui.available_height().max(row_h));
+        .max_height((ui.available_height() - foot).max(row_h));
     let pending = std::mem::take(&mut state.scroll_pending);
     if pending {
         area = area.vertical_scroll_offset(state.top_row as f32 * row_h);
@@ -405,7 +440,7 @@ pub fn show(ui: &mut Ui, keys: &mut Keys<'_>, state: &mut State, view: &View<'_>
     let widths = COLUMNS.map(|chars| chars as f32 * glyph);
     let list = area.show_rows(ui, line, rows.len(), |ui, shown| {
         for entry in &rows[shown] {
-            row(ui, entry, widths, line);
+            acts.extend(row(ui, entry, widths, line).map(Act::Node));
         }
     });
     if let (Some(timing), Some(start)) = (&mut state.timing, drawing) {
@@ -421,5 +456,21 @@ pub fn show(ui: &mut Ui, keys: &mut Keys<'_>, state: &mut State, view: &View<'_>
         acts.push(Act::Focus(LOG));
     }
     keys.place_rect(ui, LOG, list.inner_rect);
+    if view.commands {
+        // At the rows' height, or the window grows past the room it was given.
+        let line = ui.add_sized(
+            egui::vec2(ui.available_width(), line),
+            TextEdit::singleline(&mut state.command)
+                .font(egui::TextStyle::Monospace)
+                .margin(egui::vec2(4.0, 0.0))
+                .hint_text(COMMANDS_HINT),
+        );
+        keys.place(COMMAND, &line);
+        if line.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            acts.push(Act::Command(std::mem::take(&mut state.command)));
+            // The scope still types: egui lets go of a single line on Enter, and the next command goes here too.
+            line.request_focus();
+        }
+    }
     acts
 }

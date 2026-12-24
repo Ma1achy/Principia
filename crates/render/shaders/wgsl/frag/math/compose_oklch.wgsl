@@ -4,6 +4,7 @@
 // @about Lightness, chroma and hue, three values, into a colour.
 // @maps three values
 // @glyph name
+// @picture text "LCh"
 // @input lightness
 // @input chroma
 // @input hue

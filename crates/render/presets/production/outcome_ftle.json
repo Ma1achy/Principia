@@ -123,5 +123,6 @@
     ]
   },
   "measure": "The outcome class sets the hue and chroma; the FTLE, compacted to [0, 1], sets the OKLab lightness L.",
-  "name": "Outcome × FTLE"
+  "name": "Outcome × FTLE",
+  "shows": "outcomes"
 }

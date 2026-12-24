@@ -1,8 +1,10 @@
-# Moreland's Cool-warm table (colour_composition §7.1, R-122): the 33 stops of CoolWarmFloat33.csv from "Diverging
+# Moreland's Cool-warm table (colour_composition §7.1): the 33 stops of CoolWarmFloat33.csv from "Diverging
 # Color Maps for Scientific Visualization" (Kenneth Moreland, 2009), as matplotlib transcribes them, verbatim:
 # `_coolwarm_data` in lib/matplotlib/_cm.py, matplotlib 3.8.0 (tag v3.8.0; the file's SHA-256
 # 1a9284954b348d1eada3bd997c8b35358f24784fba0534206f2cef84e37674c6), whose comment names that source. Each stop is the
 # red, green and blue at k/32.
+# Licence: CC0 1.0, the author's for the original colour maps at https://www.kennethmoreland.com/color-advice/; the stops
+# are number for number those of its CoolWarmFloat33.csv.
 # 33 stops, in order; each line one stop's sRGB-encoded red, green and blue in [0, 1], as the source writes them.
 0.2298057 0.298717966 0.753683153
 0.26623388 0.353094838 0.801466763

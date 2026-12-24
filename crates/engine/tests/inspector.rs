@@ -2662,3 +2662,299 @@ mod readouts {
         })
     );
 }
+
+// listen_chord: each ear of the whole run's chord is a set of its own.
+//
+// Criterion, fixed before the run: on the figure-eight, whose left ear has six lines and its right two, the levels at pan −0.9 sum to 0.286
+// (0.22 × 1.3) within 1e-12, those at +0.9 too, and there is no other pan. In mono they sum to 0.22 at pan 0.
+
+fn check_ears(lines: &[sonify::Line], ears: &[f64], each: f64) {
+    for ear in ears {
+        let of = lines.iter().filter(|l| l.pan == *ear);
+        let sum: f64 = of.map(|l| l.weight).sum();
+        assert!(
+            (sum - each).abs() < 1e-12,
+            "the ear at {ear} is weighed {sum}, not {each}"
+        );
+    }
+    let stray = lines.iter().find(|l| !ears.contains(&l.pan));
+    assert!(stray.is_none(), "a line at no ear: {stray:?}");
+}
+
+fn chord_of(channels: Channels) -> Vec<sonify::Line> {
+    let s = Settings {
+        channels,
+        ..Settings::default()
+    };
+    let run = run_of(&eight_ic(1.0, 1.0), 20.0);
+    Listening::of(&run, &s).chord().lines
+}
+
+#[test]
+fn listen_chord() {
+    let stereo = chord_of(Channels::Winding);
+    println!("{stereo:?}");
+    check_ears(&stereo, &[-0.9, 0.9], 0.22 * 1.3);
+    check_ears(&chord_of(Channels::Mono), &[0.0], 0.22);
+}
+
+mod control_listen_chord {
+    use super::*;
+    negative_control!(
+        listen_chord,
+        "the two ears weighed as one set, so the fuller one is the louder",
+        expected = "is weighed",
+        {
+            let mut lines = chord_of(Channels::Winding);
+            for l in &mut lines {
+                l.weight *= if l.pan < 0.0 { 0.8 } else { 1.2 };
+            }
+            check_ears(&lines, &[-0.9, 0.9], 0.22 * 1.3)
+        }
+    );
+}
+
+// listen_fallback_pan: a frame with no spectral line is heard by its mean rates, each no farther aside than a line.
+//
+// Criterion, fixed before the run: rates wholly to either side sound at pan ∓0.9 exactly, in mono at 0.
+
+/// The pans of the head's lines where its frame has mean rates and no peaks.
+fn fallback_pans(channels: Channels) -> Vec<f64> {
+    let s = Settings {
+        channels,
+        ..Settings::default()
+    };
+    let mut l = Listening::of(&run_of(&eight_ic(1.0, 1.0), 20.0), &s);
+    for (_, frame) in &mut l.frames {
+        frame.mono.clear();
+        frame.rates = [-1.0, 1.0]
+            .map(|pan| sonify::Rate {
+                f: pan * 0.5,
+                weight: 1.0,
+                pan,
+            })
+            .to_vec();
+    }
+    l.head(10.0).lines.iter().map(|l| l.pan).collect()
+}
+
+fn check_pans(pans: &[f64], want: [f64; 2]) {
+    assert_eq!(pans, want, "a rate is heard too far aside");
+}
+
+#[test]
+fn listen_fallback_pan() {
+    check_pans(&fallback_pans(Channels::Winding), [-0.9, 0.9]);
+    check_pans(&fallback_pans(Channels::Mono), [0.0, 0.0]);
+}
+
+mod control_listen_fallback_pan {
+    use super::*;
+    negative_control!(
+        listen_fallback_pan,
+        "a rate's pan taken whole",
+        expected = "too far aside",
+        check_pans(
+            &fallback_pans(Channels::Winding)
+                .iter()
+                .map(|p| p / 0.9)
+                .collect::<Vec<_>>(),
+            [-0.9, 0.9]
+        )
+    );
+}
+
+// listen_ending: a run's ending names the bodies that met or left.
+//
+// Criterion, fixed before the run: of the starts below, six end in a collision, over all three pairs, and four in an
+// escape, one of each body and one of all three. The pair named at each collision is the pair that comes within the
+// collision radius first as the motion is followed on from the last sample by another integrator. The body named at
+// each escape is the farthest from the centre of mass at the end, and all three are named only where, at the ending,
+// the energy is positive and every pair is unbound and parting. The ending is no later than the last sample, and an
+// escape's is where a march that stops on escapes ends, to a step (1e-3).
+/// The sim key of the plane of `z_α` and `z_β` through the zero latent.
+fn axes(t: f64) -> SimConfig {
+    let axis = |k: usize| core::array::from_fn(|i| f32::from(u8::from(i == k)));
+    let quad = Quad {
+        chart: Latent {
+            z0: [0.0; 8],
+            q1: axis(0),
+            q2: axis(1),
+        },
+        window: Window::SQUARE,
+        size: [1, 1],
+    };
+    SimConfig {
+        horizon: Horizon::at(t),
+        ..quad.sim_key()
+    }
+}
+
+/// The motion followed on from the run's last sample until a pair is within `r_coll`: that pair, by the body not in
+/// it, and how long it took.
+fn met(run: &Run, r_coll: f64) -> Option<(u32, f64)> {
+    type S = [[f64; 2]; 3];
+    let pairs = [(1usize, 2usize), (0, 2), (0, 1)];
+    let gap = |r: &S, (a, b): (usize, usize)| [r[b][0] - r[a][0], r[b][1] - r[a][1]];
+    let pull = |r: &S| {
+        let mut f = [[0.0; 2]; 3];
+        for (a, b) in pairs {
+            let d = gap(r, (a, b));
+            let cube = libm::pow(libm::hypot(d[0], d[1]), 3.0);
+            for k in 0..2 {
+                f[a][k] += run.m[b] * d[k] / cube;
+                f[b][k] -= run.m[a] * d[k] / cube;
+            }
+        }
+        f
+    };
+    let plus = |x: &S, dx: &S, h: f64| -> S {
+        core::array::from_fn(|b| core::array::from_fn(|k| x[b][k] + h * dx[b][k]))
+    };
+    let (mut r, mut v) = (*run.r.last().unwrap(), *run.v.last().unwrap());
+    let h = 1e-7;
+    for n in 0..20_000 {
+        if let Some(k) = (0..3).find(|k| {
+            let d = gap(&r, pairs[*k]);
+            libm::hypot(d[0], d[1]) < r_coll
+        }) {
+            return Some((k as u32, f64::from(n) * h));
+        }
+        let a1 = pull(&r);
+        let (r2, v2) = (plus(&r, &v, h / 2.0), plus(&v, &a1, h / 2.0));
+        let a2 = pull(&r2);
+        let (r3, v3) = (plus(&r, &v2, h / 2.0), plus(&v, &a2, h / 2.0));
+        let a3 = pull(&r3);
+        let (r4, v4) = (plus(&r, &v3, h), plus(&v, &a3, h));
+        let a4 = pull(&r4);
+        for b in 0..3 {
+            for k in 0..2 {
+                r[b][k] += h / 6.0 * (v[b][k] + 2.0 * (v2[b][k] + v3[b][k]) + v4[b][k]);
+                v[b][k] += h / 6.0 * (a1[b][k] + 2.0 * (a2[b][k] + a3[b][k]) + a4[b][k]);
+            }
+        }
+    }
+    None
+}
+
+/// The body farthest from the centre of mass at the last sample.
+fn farthest(run: &Run) -> u8 {
+    let r = run.r.last().unwrap();
+    let com: [f64; 2] = core::array::from_fn(|k| (0..3).map(|i| run.m[i] * r[i][k]).sum());
+    let from = |i: u8| libm::hypot(r[usize::from(i)][0] - com[0], r[usize::from(i)][1] - com[1]);
+    (0..3u8)
+        .max_by(|a, b| from(*a).total_cmp(&from(*b)))
+        .unwrap()
+}
+
+/// Whether, at the first sample from `t`, the energy is positive and each pair is unbound and parting.
+fn all_part(run: &Run, t: f64) -> bool {
+    let k = run.t.partition_point(|x| *x < t).min(run.t.len() - 1);
+    let (m, r, v) = (run.m, run.r[k], run.v[k]);
+    let mut energy: f64 = (0..3)
+        .map(|i| 0.5 * m[i] * (v[i][0] * v[i][0] + v[i][1] * v[i][1]))
+        .sum();
+    let mut part = true;
+    for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+        let d = [r[b][0] - r[a][0], r[b][1] - r[a][1]];
+        let w = [v[b][0] - v[a][0], v[b][1] - v[a][1]];
+        let bind = m[a] * m[b] / libm::hypot(d[0], d[1]);
+        energy -= bind;
+        let reduced = m[a] * m[b] / (m[a] + m[b]);
+        part &= 0.5 * reduced * (w[0] * w[0] + w[1] * w[1]) > bind;
+        part &= d[0] * w[0] + d[1] * w[1] > 0.0;
+    }
+    part && energy > 0.0
+}
+
+fn check_ending(run: &Run, ending: &sonify::Ending) {
+    match ending.what() {
+        Some(sonify::Ended::Collision(Some(pair))) => {
+            let first = met(run, axes(1.0).collision.r_coll).map(|m| m.0);
+            let named = 3 - u32::from(pair[0]) - u32::from(pair[1]);
+            assert_eq!(
+                Some(named),
+                first,
+                "the pair that met is not the pair named"
+            );
+        }
+        Some(sonify::Ended::Escape(body)) => {
+            assert_eq!(body.is_none(), all_part(run, ending.t), "all three left");
+            let far = farthest(run);
+            assert_eq!(body.unwrap_or(far), far, "that body did not leave");
+        }
+        what => panic!("neither a pair nor a body named: {what:?}"),
+    }
+    assert!(ending.t <= run.t_end() + 1e-9, "an ending after the end");
+}
+
+fn endings() -> Vec<(Run, sonify::Ending)> {
+    let on = |n: f64, i: usize| [i as f64 % n, libm::floor(i as f64 / n)].map(|x| (x + 0.5) / n);
+    // At 21, 27 and 30 a body meets one of a tight pair, which is still the nearer pair at the last sample.
+    let two = [0, 20, 58, 21, 27, 30, 26, 45, 76].map(|i| (axes(40.0), on(10.0, i)));
+    two.into_iter()
+        .chain([(key(20.0), on(6.0, 5))])
+        .map(|(sim, at)| Run::ended_at(&sim, at).unwrap())
+        .collect()
+}
+
+#[test]
+fn listen_ending() {
+    let endings = endings();
+    let mut named = Vec::new();
+    for (run, ending) in &endings {
+        println!("{:?} at {}", ending.what(), ending.t);
+        check_ending(run, ending);
+        named.push(format!("{:?}", ending.what().unwrap()));
+    }
+    let met = named.iter().filter(|n| n.starts_with("Collision")).count();
+    assert_eq!((endings.len(), met), (10, 6));
+    named.sort_unstable();
+    named.dedup();
+    assert_eq!(named.len(), 7, "not every ending is here: {named:?}");
+    check_escape_time(|ending, _| ending.t);
+}
+
+fn check_escape_time(at: impl Fn(&sonify::Ending, &Run) -> f64) {
+    let mut sim = key(100.0);
+    let (run, ending) = Run::ended_at(&sim, ESCAPES).unwrap();
+    sim.escape.stop_on_escape = true;
+    let (stopped, _) = Run::ended_at(&sim, ESCAPES).unwrap();
+    println!("escape at {}, stopped at {}", ending.t, stopped.t_end());
+    assert!(stopped.t_end() < run.t_end() - 1.0);
+    let off = (at(&ending, &run) - stopped.t_end()).abs();
+    assert!(
+        off < 1e-3,
+        "the escape is {off} from where the march stops on it"
+    );
+}
+
+/// A start whose body 1 leaves.
+const ESCAPES: [f64; 2] = [0.5 / 6.0, 0.5 / 6.0];
+
+mod control_listen_ending_time {
+    use super::*;
+    negative_control!(
+        listen_ending,
+        "an escape timed at the run's end, which the playhead may never reach",
+        expected = "from where the march stops on it",
+        check_escape_time(|_, run| run.t_end())
+    );
+}
+
+mod control_listen_ending {
+    use super::*;
+    negative_control!(
+        listen_ending,
+        "a collision's detail read as the pair's place in 1–2, 1–3, 2–3",
+        expected = "is not the pair named",
+        {
+            for (run, mut ending) in endings() {
+                if matches!(ending.what(), Some(sonify::Ended::Collision(Some(_)))) {
+                    ending.detail = 2 - ending.detail;
+                    check_ending(&run, &ending);
+                }
+            }
+        }
+    );
+}

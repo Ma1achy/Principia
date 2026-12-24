@@ -3,7 +3,7 @@
 //! § "Profiler" defines it).
 //!
 //! **Deterministic.** The camera is a function of the frame's index alone, and the march is the one on the calling
-//! thread, whose poll is a count of samples. Don't use the threaded march, or a poll bounded by time: which quads land
+//! thread, whose poll is a count of work. Don't use the threaded march, or a poll bounded by time: which quads land
 //! in which frame would follow the machine's load, and two runs would differ in their events.
 //!
 //! **Headless.** The stages end at the bytes a device would be sent: there is no adapter and no present stage. Its
@@ -18,6 +18,7 @@ use engine::contract::profile::{
 use engine::contract::sim_config::{Horizon, Plane, SimConfig};
 use engine::exact;
 use engine::field_service::Body;
+use engine::memory::{budget, device::Available};
 use engine::quadtree::cache::{QuadCache, QuadKey, Source};
 use engine::quadtree::grid::{assemble, cell_bodies, Grid};
 use engine::quadtree::march::Stepped;
@@ -40,8 +41,9 @@ const FIGURE_PX: f64 = 64.0;
 const BAND: (f64, f64) = (32.0, 64.0);
 /// A quad's texels a side. Small, so that 600 frames are seconds in a debug build.
 const N: usize = 4;
-/// Samples marched a frame: about what a level's quads need in the 25 frames the camera is at it.
-const SAMPLES_A_FRAME: usize = 4;
+/// The march's work a frame, four texels of the horizon's 8 landings and one each: about what a level's quads need in the
+/// 25 frames the camera is at it.
+const WORK_A_FRAME: u64 = 36;
 /// The most quads a view is covered by; the band asks for nine at most.
 const MAX_QUADS: usize = 16;
 
@@ -136,8 +138,9 @@ impl Zoom {
             },
             band: QuadBand::new(BAND.0, BAND.1).ok_or("the band is under an octave")?,
             level: None,
-            cache: QuadCache::default(),
-            source: Stepped::new(SAMPLES_A_FRAME),
+            // A device that reports nothing, so a profile's evictions are the same on every machine.
+            cache: QuadCache::with_budget(budget::cap(Available::assumed().bytes)),
+            source: Stepped::new(WORK_A_FRAME),
             in_flight: Vec::new(),
         })
     }
@@ -149,7 +152,7 @@ impl Zoom {
         let moved = camera_delta(before, now);
 
         let mut integrate = Sections::begin(frame_start);
-        let (grid, asked, held) = integrate.scope("quadtree", || {
+        let (grid, asked, held, keys) = integrate.scope("quadtree", || {
             let level = level_for(FIGURE_PX / (now[2] - now[0]), self.band, self.level);
             self.level = Some(level);
             let grid = Grid::covering(now, level, MAX_QUADS);
@@ -178,19 +181,20 @@ impl Zoom {
                     failed: &|_| false,
                 },
             );
-            let held = wanted
+            let keys: Vec<QuadKey> = wanted
                 .iter()
-                .filter(|w| {
+                .map(|w| {
                     let quad = Quad {
                         address: w.address,
                         n: N,
                     };
-                    let key = QuadKey::from(&self.anchor, &quad, self.settings.source.clone());
-                    self.cache.contains(&key)
+                    QuadKey::from(&self.anchor, &quad, self.settings.source.clone())
                 })
-                .count();
-            (grid, asked, held)
+                .collect();
+            let held = keys.iter().filter(|k| self.cache.contains(k)).count();
+            (grid, asked, held, keys)
         });
+        self.source.keep(&keys);
         for job in asked.cancel {
             self.source.cancel(job);
             self.in_flight.retain(|(id, _)| *id != job);
@@ -334,7 +338,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use engine::contract::sim_config::Window;
-    use engine::quadtree::march::Progress;
+    use engine::field::{Cpu, FieldBackend};
 
     use super::*;
 
@@ -348,13 +352,7 @@ mod tests {
                 centre: [0.5 * (u0 + u1), 0.5 * (v0 + v1)],
                 half: [0.5 * (u1 - u0), 0.5 * (v1 - v0)],
             };
-            let mut march = Progress::new(&sim, [8, 8]).expect("the view marches");
-            let field = loop {
-                match march.step(64).expect("the view marches") {
-                    Some(p) if p.finished => break p.stored.field,
-                    _ => {}
-                }
-            };
+            let field = Cpu.field(&sim, [8, 8]).expect("the view marches");
             let states: BTreeSet<u32> = field.outcomes.iter().map(|o| o.state).collect();
             assert!(
                 states.len() > 1,

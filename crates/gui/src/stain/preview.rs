@@ -3,24 +3,22 @@
 //! figure is, live: it is redrawn from the graph as it stands, so an edit shows at once. It keeps the viewport's aspect
 //! (§G1: "Every preview of the slice keeps the viewport's aspect ratio — square for the slice"), the Explore figure's
 //! rect, fitted into its area, never stretched or cropped. Under it the inspector shows the selected node from its
-//! description: its title, what it is and maps, what it needs from the run and what the run lacks of it ([`needs`]), the shaders of its kind, its controls ([`controls`]) and its shader's
+//! description: its title, what it is and maps on hover, what it needs from the run and what the run lacks of it ([`needs`]), the shaders of its kind, its controls ([`controls`]) and its shader's
 //! actions, each edit one `SetField` of the graph (a slider's drag applied every frame its value changes, one history
 //! entry); with no node selected, the graph's.
 
 use std::collections::BTreeSet;
 
-use eframe::egui::{
-    self, pos2, vec2, Align, Button, FontSelection, Rect, RichText, Ui, UiBuilder, Vec2,
-};
+use eframe::egui::{self, pos2, vec2, Button, Rect, RichText, Sense, Ui, UiBuilder, Vec2};
 use eframe::egui_wgpu;
 use engine::contract::display::fields::Kind;
 use engine::contract::legend::{out_key, LegendKey};
 use engine::contract::render_state::NodeKind;
-use engine::contract::stain::describe::{Description, OutPort, Standing};
+use engine::contract::stain::describe::{OutPort, Standing};
 
 use super::{
-    canvas, choices, chosen, controls, description, duplicable, morph, needs, palette, standing,
-    yours, Out, Page, Scratch, CHOICE_IDS, DUPLICATE, EDIT_WGSL, RESTORE, REVERT,
+    canvas, choices, chosen, controls, description, duplicable, library, morph, needs, palette,
+    picture, standing, yours, Out, Page, Scratch, DUPLICATE, EDIT_WGSL, RESTORE, REVERT, SHADER,
 };
 use crate::keyboard::scopes::ScopeId;
 use crate::windows::Keys;
@@ -89,31 +87,15 @@ pub fn show(
         .show(&mut panel, |ui| inspector(ui, page, s, keys, clicked, out));
 }
 
-/// Why none of `section`'s controls can matter now, in words, where it is the same for every one of them.
-fn section_words(section: &controls::Section, d: &Description, all: &[Standing]) -> Option<String> {
-    let mut each = section
-        .controls
-        .iter()
-        .map(|(k, _)| standing::words(&d.controls[*k], all));
-    let first = each.next()??;
-    each.all(|w| w.as_ref() == Some(&first)).then_some(first)
-}
-
-/// A section's heading: its title and, where its controls share them, the words of why none can matter.
-fn heading(ui: &mut Ui, title: &str, words: Option<&str>) -> egui::Response {
-    let mut job = egui::text::LayoutJob::default();
-    let style = ui.style().clone();
-    let (font, strong) = (FontSelection::Default, ui.visuals().strong_text_color());
-    RichText::new(title)
-        .color(strong)
-        .append_to(&mut job, &style, font.clone(), Align::Center);
-    if let Some(words) = words {
-        RichText::new(format!(" · {words}"))
-            .small()
-            .weak()
-            .append_to(&mut job, &style, font, Align::Center);
-    }
-    ui.add(Button::new(job).frame(false).wrap())
+/// A section's heading, dimmed as its controls are where none of them can matter now.
+fn heading(ui: &mut Ui, title: &str, dead: bool) -> egui::Response {
+    ui.scope(|ui| {
+        if dead {
+            ui.multiply_opacity(standing::DIMMED);
+        }
+        ui.add(Button::new(RichText::new(title).strong()).frame(false))
+    })
+    .inner
 }
 
 /// The inspector: the selected node's, or the graph's.
@@ -128,15 +110,24 @@ fn inspector(
     let g = page.graph;
     let Some(n) = s.selected().and_then(|id| g.node(id)) else {
         // No node, or several: the one-node case is the node's.
-        let heading = if s.canvas.selection.is_empty() {
-            "Graph".to_owned()
-        } else {
-            format!("{} nodes selected", s.canvas.selection.len())
+        let preset = s.preset.as_ref().filter(|p| !p.name.is_empty());
+        let row = page.content.and_then(|c| {
+            library::highlighted(c, &s.library, s.preset.as_ref()).and_then(|k| library::row(c, k))
+        });
+        let (heading, locked) = match (s.canvas.selection.len(), preset) {
+            (0, Some(p)) => (p.name.clone(), p.locked),
+            (0, None) => (row.unwrap_or(library::UNTITLED).to_owned(), false),
+            (n, _) => (format!("{n} nodes selected"), false),
         };
-        ui.label(RichText::new(heading).heading());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(heading).heading());
+            if locked {
+                let (rect, response) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
+                library::badge(ui, rect, response);
+            }
+        });
         let nodes = g.nodes().count();
         ui.label(RichText::new(format!("{nodes} nodes · {} wires", g.wires().len())).weak());
-        ui.label(RichText::new("select one node to edit it").weak());
         if let (true, Some(c)) = (s.canvas.selection.is_empty(), page.content) {
             yours::panel(ui, &c.yours, &s.yours, keys, clicked);
         }
@@ -147,7 +138,11 @@ fn inspector(
     if let Some(first) = title.get_mut(0..1) {
         first.make_ascii_uppercase();
     }
-    ui.label(RichText::new(title).heading());
+    let says = [d.about.as_str(), d.maps.as_str()];
+    let says = says.into_iter().chain(d.out.field.as_deref());
+    let says: Vec<&str> = says.filter(|t| !t.is_empty()).collect();
+    ui.label(RichText::new(title).heading())
+        .on_hover_text(says.join("\n"));
     let none = palette::holds_none(n);
     if canvas::restorable(&s.canvas, n) {
         let label = match canvas::restores_to(&s.canvas, n) {
@@ -160,13 +155,6 @@ fn inspector(
         }
         keys.place(RESTORE, &restore);
     }
-    if !d.about.is_empty() {
-        ui.label(&d.about);
-    }
-    let maps = ui.label(RichText::new(&d.maps).weak());
-    if let Some(path) = &d.out.field {
-        maps.on_hover_text(path);
-    }
     if let Some(line) = reads_as(&d.out) {
         ui.label(RichText::new(line).weak());
     }
@@ -174,26 +162,25 @@ fn inspector(
         needs::show(ui, c, n);
     }
     ui.add_space(6.0);
+    let mut edits = Vec::new();
     if let Some(c) = page.content {
         yours::offer(ui, &c.yours, n.id, keys, clicked);
         let options = choices(n, c);
         if !options.is_empty() {
-            let heading = match n.kind == NodeKind::Source {
-                true => "▾ Source shader",
-                false => "▾ Mode",
+            let now = options.iter().find(|x| chosen(n, x, c));
+            let name = now.map_or(d.name.as_str(), |x| x.name);
+            let mut draw = controls::Draw {
+                focus: page.focus,
+                open: &BTreeSet::new(),
+                keys,
+                clicked,
+                edits: &mut edits,
+                standing: &[],
+                drop: &mut s.drop,
+                unmappable: &[],
             };
-            ui.label(RichText::new(heading).strong());
-            ui.horizontal_wrapped(|ui| {
-                for (choice, id) in options.into_iter().zip(CHOICE_IDS.iter()) {
-                    let button = ui
-                        .add(Button::selectable(chosen(n, choice, c), choice.name))
-                        .on_hover_text(&choice.from);
-                    if button.clicked() {
-                        clicked.push(id);
-                    }
-                    keys.place(id, &button);
-                }
-            });
+            let width = ui.available_width();
+            controls::dropdown(ui, name, picture::of(&d), width, 1.0, SHADER, &mut draw);
             ui.add_space(6.0);
         }
     }
@@ -205,17 +192,17 @@ fn inspector(
         .collect();
     let standing = page.content.and_then(|c| c.standing.get(&n.id));
     let standing: &[Standing] = standing.map_or(&[], |s| s);
-    let mut edits = Vec::new();
     let morph = morph::of(g, n.id, &d);
     if let Some(m) = &morph {
         ui.label(RichText::new(format!("{} editor", m.editor.name())).strong());
     }
     let unmappable: &[String] = morph.as_ref().map_or(&[], |m| &m.unmappable);
-    for section in controls::sections_in(&d, &s.picker) {
+    for section in controls::sections(&d) {
         let folded = s.folded.contains(&section.title);
         let arrow = if folded { "▸" } else { "▾" };
-        let shared = section_words(&section, &d, standing);
-        let heading = heading(ui, &format!("{arrow} {}", section.title), shared.as_deref());
+        let mut each = section.controls.iter();
+        let dead = each.all(|(k, _)| standing::words(&d.controls[*k], standing).is_some());
+        let heading = heading(ui, &format!("{arrow} {}", section.title), dead);
         if heading.clicked() {
             clicked.push(section.scope.id);
         }
@@ -228,8 +215,7 @@ fn inspector(
                 clicked,
                 edits: &mut edits,
                 standing,
-                shared: shared.is_some(),
-                picker: &mut s.picker,
+                drop: &mut s.drop,
                 unmappable,
             };
             for (k, part) in &section.controls {
@@ -246,7 +232,7 @@ fn inspector(
     if n.kind != NodeKind::Out && !none {
         ui.label(RichText::new("▾ Shader").strong());
         ui.horizontal(|ui| {
-            let edit = ui.button("Edit this node's WGSL");
+            let edit = ui.button("Edit WGSL…");
             if edit.clicked() {
                 clicked.push(EDIT_WGSL);
             }
@@ -254,7 +240,6 @@ fn inspector(
             let can = page.content.is_some_and(|c| duplicable(n, c));
             let duplicate = ui
                 .add_enabled(can, Button::new("Duplicate"))
-                .on_hover_text("a copy whose code is this node's own, to edit")
                 .on_disabled_hover_text(
                     "this node holds no code, or is the graph's only one of its kind",
                 );

@@ -24,6 +24,7 @@ use engine::contract::canvas::{Canvas, CanvasContext};
 use engine::contract::legend::{drawn, Legend};
 use engine::contract::render_state::{NodeId, StainGraph};
 use engine::contract::sim_config::SimConfig;
+use engine::contract::stain::assembled::node_source;
 use engine::contract::stain::assembled::Tier;
 use engine::contract::stain::chart_position;
 use engine::contract::stain::view::{self, CompileError, FrameInputs, Records, Stain, StainView};
@@ -159,6 +160,8 @@ pub struct Payload {
     pub field: Field,
     /// Its records.
     pub bytes: RecordBytes,
+    /// Each sample's steps in the interval that ends at the landing, one u32 a sample, where every copy's are known.
+    pub steps: Option<Vec<u8>>,
     /// The read side's values.
     pub inputs: FrameInputs,
     /// What the records do not hold, for the Problems pane; none where they are the field's own.
@@ -174,6 +177,8 @@ pub struct Payload {
     pub serial: u64,
     /// The checkerboard's hold the picture is drawn under ([`held`]); `None`, every texel shaded afresh.
     pub hold: Option<Arc<held::PictureHold>>,
+    /// What its records were marched with, whatever the playhead ([`Payload::marched`]); none where that is not known.
+    pub march: Option<Arc<SimConfig>>,
 }
 
 /// The note on records that hold an outcome alone.
@@ -210,6 +215,15 @@ fn inputs(read: [f32; 3], counts: [u32; 2], ic: &[u8]) -> FrameInputs {
 }
 
 impl Payload {
+    /// It, marched with `sim`: two payloads of one march are its landings at two playheads. The horizon is left out, the
+    /// one thing the playhead moves; everything else the march reads is in, or records of two physics pass for one run.
+    pub fn marched(mut self, sim: &SimConfig) -> Self {
+        let mut march = sim.keyed();
+        march.horizon.t = 0.0;
+        self.march = Some(Arc::new(march));
+        self
+    }
+
     /// What the copies of a picture are as the canvas draws them, resolved: `bodies[k]` is copy `k`'s, every one the
     /// same field's size. Refused for no copy or copies of different sizes.
     pub fn of_bodies(bodies: Vec<engine::field_service::Body>) -> Result<Self, String> {
@@ -226,6 +240,10 @@ impl Payload {
             payload.bytes.simstate.extend(copy.bytes.simstate);
             payload.bytes.word.extend(copy.bytes.word);
             payload.bytes.ic.extend(copy.bytes.ic);
+            payload.steps = payload.steps.zip(copy.steps).map(|(mut a, b)| {
+                a.extend(b);
+                a
+            });
             payload.copies += 1;
         }
         Ok(payload)
@@ -265,11 +283,16 @@ impl Payload {
             inputs,
             field: stored.field.clone(),
             bytes,
+            steps: stored
+                .steps
+                .as_ref()
+                .map(|s| s.iter().flat_map(|n| n.to_le_bytes()).collect()),
             note: Some(NO_FTLE.to_owned()),
             stored: Some(Arc::new(stored)),
             copies: 1,
             serial: 0,
             hold: None,
+            march: None,
         }
     }
 
@@ -297,6 +320,7 @@ impl Payload {
             ),
             field,
             bytes,
+            steps: None,
             note: Some(OUTCOMES_ONLY.to_owned()),
             run: Run {
                 tier: Tier {
@@ -309,6 +333,7 @@ impl Payload {
             copies: 1,
             serial: 0,
             hold: None,
+            march: None,
         })
     }
 }
@@ -321,7 +346,7 @@ pub fn payload(
     size: [usize; 2],
 ) -> Result<Payload, String> {
     match backend.stored(sim, size) {
-        Ok(stored) => Ok(Payload::stored(stored)),
+        Ok(stored) => Ok(Payload::stored(stored).marched(sim)),
         Err(why) => {
             let mut p = Payload::outcomes(compute(backend, sim, size)?)?;
             p.note = Some(format!("{OUTCOMES_ONLY} ({why})"));
@@ -360,6 +385,8 @@ struct View {
     /// The control's: a hold set again only where its classes differ, whatever picture it is of.
     #[cfg(test)]
     hold_by_classes: bool,
+    /// Whether the graph last shown reads the Chazy fields.
+    chazy: bool,
 }
 
 /// What a texel's colour depends on besides its record and the read side's values: another of any, and a colour the
@@ -390,7 +417,12 @@ impl View {
     /// range measured over the old records is not the new ones'.
     fn load(&mut self, payload: &Payload, shown: u64) -> Result<(), String> {
         let RecordBytes { simstate, word, ic } = &payload.bytes;
-        self.view.set_records(Records { simstate, word, ic })?;
+        self.view.set_records(Records {
+            simstate,
+            word,
+            ic,
+            steps: payload.steps.as_deref(),
+        })?;
         self.view.set_inputs(payload.inputs);
         self.measured.clear();
         self.graph = None;
@@ -420,6 +452,11 @@ impl View {
                 .map_err(|e| e.to_string())?;
             self.asked = Some(lowered);
         }
+        let texts: Vec<String> = g
+            .nodes()
+            .filter_map(|n| node_source(n.kind, &n.occupant).ok().flatten())
+            .collect();
+        self.chazy = engine::field::chazy::wanted(texts.iter().map(String::as_str));
         self.waiting.clear();
         for n in g.nodes() {
             // The block as the node is made: a baked uniform is part of the code, so the key says it, and a measured
@@ -464,6 +501,22 @@ impl View {
         self.graph = Some(g.clone());
         self.settle();
         Ok(())
+    }
+
+    /// Gives the records held, `payload`'s, their Chazy fields where the graph shown reads them, compared with those of
+    /// `previous`. Records that hold outcomes alone get none, and the stain says so.
+    fn measure_chazy(
+        &mut self,
+        payload: &Payload,
+        previous: Option<&Payload>,
+    ) -> Result<(), String> {
+        if !self.chazy || payload.stored.is_none() || self.view.has_chazy() {
+            return Ok(());
+        }
+        self.view.set_chazy(&engine::field::chazy::lane(
+            &payload.bytes,
+            previous.map(|p| &p.bytes),
+        ))
     }
 
     /// The ranges' writes broken as `broken` says.
@@ -607,6 +660,53 @@ impl View {
 struct Views {
     format: wgpu::TextureFormat,
     views: Vec<View>,
+    /// The payload last drawn in a graph that reads the Chazy fields, and the last at the playhead before it, which say
+    /// whose class changed. Not each view's own: a view of another size may have drawn the playhead between.
+    playheads: [Option<Arc<Payload>>; 2],
+}
+
+/// What a test breaks of the choice of the playhead before.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PlayheadsBroken {
+    #[default]
+    Nothing,
+    /// Another march's picture is compared.
+    AnyMarch,
+    /// The playhead is told by its tick.
+    ByTick,
+}
+
+/// Steps `playheads` to `payload`, drawn where the graph `reads` the Chazy fields, and gives the picture to compare it
+/// with. Nothing is kept for a graph that reads none, or records that hold outcomes alone.
+fn step_playheads<'a>(
+    playheads: &'a mut [Option<Arc<Payload>>; 2],
+    payload: &Arc<Payload>,
+    reads: bool,
+    #[cfg(test)] broken: PlayheadsBroken,
+) -> Option<&'a Payload> {
+    if !reads || payload.stored.is_none() {
+        *playheads = [None, None];
+        return None;
+    }
+    let at = |p: &Payload| {
+        #[cfg(test)]
+        if broken == PlayheadsBroken::ByTick {
+            return Some(p.inputs.horizon_steps);
+        }
+        p.stored.as_ref().map(|s| s.landing())
+    };
+    // By the time drawn, not by the bytes: a finer level at the same playhead is no step in time.
+    if playheads[0].as_ref().is_some_and(|l| at(l) != at(payload)) {
+        playheads[1] = playheads[0].take();
+    }
+    playheads[0] = Some(Arc::clone(payload));
+    let previous = playheads[1].as_deref()?;
+    // After an edit of the physics a changed class would be the edit's, not time's.
+    let one_march = previous.march.is_some() && previous.march == payload.march;
+    #[cfg(test)]
+    let one_march = one_march || broken == PlayheadsBroken::AnyMarch;
+    one_march.then_some(previous)
 }
 
 /// How many views are kept.
@@ -669,6 +769,9 @@ pub struct RealCanvas {
     /// The control's: the measured ranges' writes broken.
     #[cfg(test)]
     pub(crate) ranges_broken: Mutex<RangesBroken>,
+    /// How the choice of the playhead before is broken.
+    #[cfg(test)]
+    pub(crate) playheads_broken: Mutex<PlayheadsBroken>,
 }
 
 impl RealCanvas {
@@ -707,6 +810,8 @@ impl RealCanvas {
             hold_by_classes: Default::default(),
             #[cfg(test)]
             ranges_broken: Mutex::default(),
+            #[cfg(test)]
+            playheads_broken: Mutex::default(),
         }
     }
 
@@ -1030,7 +1135,12 @@ impl RealCanvas {
             format,
             payload.field.size.map(|n| n as u32),
             payload.copies,
-            Records { simstate, word, ic },
+            Records {
+                simstate,
+                word,
+                ic,
+                steps: payload.steps.as_deref(),
+            },
             stain::TIER,
             payload.inputs,
         )?;
@@ -1050,6 +1160,7 @@ impl RealCanvas {
             held: None,
             #[cfg(test)]
             hold_by_classes: false,
+            chazy: false,
         })
     }
 
@@ -1098,6 +1209,7 @@ impl RealCanvas {
             other => other.insert(Views {
                 format,
                 views: Vec::new(),
+                playheads: [None, None],
             }),
         };
         let size = payload.field.size.map(|n| n as u32);
@@ -1135,6 +1247,14 @@ impl RealCanvas {
         if let Err(why) = show(v) {
             report.problems.push(why);
         }
+        let previous = step_playheads(
+            &mut views.playheads,
+            &payload,
+            v.chazy,
+            #[cfg(test)]
+            *self.playheads_broken.lock().expect("the broken lock"),
+        );
+        v.measure_chazy(&payload, previous)?;
         v.view.cache().poll();
         v.settle();
         v.view

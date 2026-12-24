@@ -71,6 +71,7 @@ fn policy(floor: Floor) -> Policy {
         third_scale: true,
         integration_floor: true,
         balance: false,
+        grows: true,
     }
 }
 
@@ -1034,11 +1035,11 @@ validation::negative_control!(
     check_structure(&coherent_unresolved(N))
 );
 
-// ---- Collapsed. ----------------------------------------------------------------------------------------------------
+// ---- F32Floor. ----------------------------------------------------------------------------------------------------
 
-/// Pass criterion, written before the run: a calm quad at the floor whose decode repeated stops as Collapsed, never
+/// Pass criterion, written before the run: a calm quad at the floor whose decode repeated stops as F32Floor, never
 /// Keep; with distinct initial conditions the same quad keeps.
-fn check_collapsed(repeat: bool) {
+fn check_repeated(repeat: bool) {
     let mut r = calm(N);
     r.mark_repeats(&[repeat; N * N]);
     let t = tree(
@@ -1049,22 +1050,22 @@ fn check_collapsed(repeat: bool) {
         &policy(Floor::Trigger),
     );
     assert!(
-        t.leaves.iter().all(|l| l.decision == Decision::Collapsed),
-        "a repeated decode was not Collapsed: {:?}",
+        t.leaves.iter().all(|l| l.decision == Decision::F32Floor),
+        "a repeated decode was not F32Floor: {:?}",
         t.stops()
     );
 }
 
 #[test]
-fn a_repeated_decode_is_collapsed_not_kept() {
-    check_collapsed(true);
+fn a_repeated_decode_is_the_f32_floor_not_kept() {
+    check_repeated(true);
 }
 
 validation::negative_control!(
-    a_repeated_decode_is_collapsed_not_kept,
+    a_repeated_decode_is_the_f32_floor_not_kept,
     "distinct initial conditions",
-    expected = "a repeated decode was not Collapsed",
-    check_collapsed(false)
+    expected = "a repeated decode was not F32Floor",
+    check_repeated(false)
 );
 
 // ---- The stop breakdown, weighted by what each stop forecloses. ----------------------------------------------------
@@ -1370,6 +1371,7 @@ mod live_tree {
             third_scale: true,
             integration_floor: true,
             balance: false,
+            grows: true,
         }
     }
 
@@ -1529,6 +1531,7 @@ mod live_tree {
             third_scale: true,
             integration_floor: true,
             balance: false,
+            grows: true,
         }
     }
 
@@ -1841,6 +1844,7 @@ mod live_tree {
         let policy = Policy {
             max_rel_depth: 3,
             balance: true,
+            grows: true,
             grain,
             ..noise_policy()
         };
@@ -2138,27 +2142,27 @@ validation::negative_control!(
     check_blind_not_floored(unresolved_block(|c| c.exhausted = c.unresolved / 2))
 );
 
-/// Pass criterion, written before the run: below the floor, a block whose decode repeated is Collapsed under a sea's
+/// Pass criterion, written before the run: below the floor, a block whose decode repeated is F32Floor under a sea's
 /// gain, never Floor.
-fn check_collapsed_not_floored(counts: Counts) {
+fn check_repeated_not_floored(counts: Counts) {
     let d = below_floor(&counts, SEA_GAIN, None);
     assert_eq!(
         d,
-        Decision::Collapsed,
+        Decision::F32Floor,
         "a collapsed block was floored: {d:?}"
     );
 }
 
 #[test]
 fn a_collapsed_block_is_never_floored() {
-    check_collapsed_not_floored(unresolved_block(|c| c.repeat = c.footprints));
+    check_repeated_not_floored(unresolved_block(|c| c.repeat = c.footprints));
 }
 
 validation::negative_control!(
     a_collapsed_block_is_never_floored,
     "the repeats unseen by the Floor read",
     expected = "a collapsed block was floored",
-    check_collapsed_not_floored(unresolved_block(|_| {}))
+    check_repeated_not_floored(unresolved_block(|_| {}))
 );
 
 /// Pass criterion, written before the run: below the floor, an unresolved block with no structure whose box gained
@@ -2449,6 +2453,7 @@ fn check_memory_honours_trust(third_scale: bool) {
         &on_root(8.0),
         &p,
         &|a, _| a.level == 1,
+        &|_| false,
     );
     assert!(
         t.floored_by_memory.is_empty()

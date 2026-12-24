@@ -3,7 +3,8 @@
 //! and no contour passes through it.
 //!
 //! A variable is an index into the caller's list of names, resolved once at parse time, so evaluating a field of a
-//! hundred thousand points looks nothing up by name.
+//! hundred thousand points looks nothing up by name. A name that is no word is written in brackets, `[m₁/m₀]`, and
+//! reaches the caller with them: `[h]` and `h` are two names.
 
 /// A parsed expression.
 #[derive(Clone, Debug, PartialEq)]
@@ -99,6 +100,11 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
                 i += 1;
             }
             out.push(Tok::Name(chars[start..i].iter().collect()));
+        } else if c == '[' {
+            let end = chars[i..].iter().position(|c| *c == ']');
+            let end = i + end.ok_or("missing ]")? + 1;
+            out.push(Tok::Name(chars[i..end].iter().collect()));
+            i = end;
         } else {
             let two = chars.get(i + 1).copied();
             let (sym, n) = match (c, two) {
@@ -127,7 +133,7 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
 struct Parser<'a> {
     toks: Vec<Tok>,
     at: usize,
-    names: &'a [&'a str],
+    index: &'a dyn Fn(&str) -> Option<usize>,
     /// How deep the parse is in nested groups and signs: a user's string must not overflow the stack.
     depth: usize,
 }
@@ -271,9 +277,7 @@ impl Parser<'_> {
                     }
                     return Ok(Expr::Call(f, args));
                 }
-                self.names
-                    .iter()
-                    .position(|n| *n == name)
+                (self.index)(&name)
                     .map(Expr::Var)
                     .ok_or_else(|| format!("unknown name {name}"))
             }
@@ -294,10 +298,15 @@ fn sym_static(s: &str) -> &'static str {
 impl Expr {
     /// Parses `src`; a name in `names` is [`Expr::Var`] of its index.
     pub fn parse(src: &str, names: &[&str]) -> Result<Self, String> {
+        Self::parse_with(src, &|name| names.iter().position(|n| *n == name))
+    }
+
+    /// Parses `src`; a name is [`Expr::Var`] of what `index` gives for it.
+    pub fn parse_with(src: &str, index: &dyn Fn(&str) -> Option<usize>) -> Result<Self, String> {
         let mut p = Parser {
             toks: lex(src)?,
             at: 0,
-            names,
+            index,
             depth: 0,
         };
         let e = p.compare()?;
@@ -321,6 +330,20 @@ impl Expr {
             Expr::Neg(e) => e.reads(i),
             Expr::Bin(_, a, b) => a.reads(i) || b.reads(i),
             Expr::Call(_, args) => args.iter().any(|a| a.reads(i)),
+        }
+    }
+
+    /// Whether the expression has a comparison, whose step from 0 to 1 is a line.
+    pub fn compares(&self) -> bool {
+        match self {
+            Expr::Num(_) | Expr::Var(_) => false,
+            Expr::Neg(e) => e.compares(),
+            Expr::Bin(op, a, b) => {
+                matches!(op, Op::Lt | Op::Gt | Op::Le | Op::Ge | Op::Eq)
+                    || a.compares()
+                    || b.compares()
+            }
+            Expr::Call(_, args) => args.iter().any(Self::compares),
         }
     }
 

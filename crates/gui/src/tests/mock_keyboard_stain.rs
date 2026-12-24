@@ -6,7 +6,7 @@
 //! each; Esc steps back out; a node the focus lands on is brought into view; and the ring is drawn once, apart from
 //! the selection's outline. Each check also runs on an input it must reject (R-176, through `rejects`).
 
-use eframe::egui::{self, vec2, Key, Modifiers};
+use eframe::egui::{self, vec2, Event, Key, Modifiers};
 use engine::contract::render_state::{NodeId, Occupant, StainGraph};
 use engine::contract::view_ui::{KeyMode, Mode};
 
@@ -78,7 +78,7 @@ fn mock_keyboard_stain_tab_and_shift_tab_walk_the_big_scopes() {
         "stain_library",
         "stain_canvas",
         "stain_inspector",
-        "stain_code",
+        "stain_status",
         "footer",
         "top_bar",
     ];
@@ -94,7 +94,7 @@ fn mock_keyboard_stain_tab_and_shift_tab_walk_the_big_scopes() {
         press(&mut h, &mut app, Key::Tab, SHIFT);
         back.push(focus(&app).join("/"));
     }
-    assert_eq!(back, ["footer", "stain_code", "stain_inspector"]);
+    assert_eq!(back, ["footer", "stain_status", "stain_inspector"]);
     // The breadcrumb names the scope.
     let texts = frame_texts(&mut h, &mut app);
     assert!(
@@ -123,7 +123,7 @@ fn mock_keyboard_stain_enter_lands_on_the_first_element() {
     for (tabs, want) in [
         (2, ["stain_library", "stain_lib_collapse"]),
         (3, ["stain_canvas", "stain_view_graph"]),
-        (5, ["stain_code", "stain_auto_recompile"]),
+        (5, ["stain_status", "stain_problems"]),
     ] {
         let (mut app, mut h) = stain_app();
         walk(&mut h, &mut app, tabs, 0);
@@ -147,7 +147,11 @@ fn mock_keyboard_stain_library_rows_and_groups() {
     walk(&mut h, &mut app, 2, 3);
     assert_eq!(focus(&app), ["stain_library", "stain_lib_row_0"]);
     press(&mut h, &mut app, Key::Enter, NONE);
-    assert_eq!(app.stain.library.selected, Some(0));
+    let first = crate::side::EngineSide::stain_content(app.side())
+        .expect("content")
+        .graphs[0]
+        .clone();
+    assert_eq!(app.snapshot().render.stain_graph, first);
     assert_eq!(app.view.focus.mode, KeyMode::Navigation);
     // Back to the heading: Enter closes the group, its rows leave the walk.
     press(&mut h, &mut app, Key::ArrowLeft, NONE);
@@ -167,6 +171,9 @@ fn mock_keyboard_stain_library_rows_and_groups() {
             break;
         }
     }
+    // Your shaders are last, after the buttons.
+    assert_eq!(focus(&app), ["stain_library", "stain_yours"]);
+    press(&mut h, &mut app, Key::ArrowLeft, NONE);
     assert_eq!(focus(&app), ["stain_library", "stain_lib_export"]);
     press(&mut h, &mut app, Key::Enter, NONE);
     assert_eq!(app.console().len(), rows);
@@ -178,8 +185,12 @@ fn mock_keyboard_stain_library_rows_and_groups() {
     assert!(app.stain.library.collapsed);
     press(&mut h, &mut app, Key::ArrowRight, NONE);
     assert_eq!(focus(&app), ["stain_library", "stain_lib_collapse"]);
-    rejects("a row selected by the heading", || {
-        assert_eq!(app.stain.library.selected, Some(1))
+    rejects("the second row's stain loaded", || {
+        let second = crate::side::EngineSide::stain_content(app.side())
+            .expect("content")
+            .graphs[1]
+            .clone();
+        assert_eq!(app.snapshot().render.stain_graph, second)
     });
 }
 
@@ -190,32 +201,39 @@ fn mock_keyboard_stain_canvas_walks_toggles_then_nodes() {
     let (mut app, mut h) = stain_app();
     walk(&mut h, &mut app, 3, 0);
     let mut seen = vec![focus(&app)[1].to_owned()];
-    for _ in 0..9 {
+    for _ in 0..13 {
         press(&mut h, &mut app, Key::ArrowRight, NONE);
         seen.push(focus(&app)[1].to_owned());
     }
     let want = [
         "stain_view_graph",
         "stain_view_pipeline",
-        "stain_view_node",
         "stain_node_2",
         "stain_node_3",
         "stain_node_4",
         "stain_node_5",
         "stain_node_1",
         "stain_node_0",
-        "stain_node_0",
+        "stain_tool_select",
+        "stain_tool_pan",
+        "stain_tool_add",
+        "stain_tool_frame",
+        "stain_tool_console",
+        "stain_tool_console",
     ];
-    assert_eq!(seen, want, "by column, then down it; stopping at the last");
+    assert_eq!(
+        seen, want,
+        "by column, then down it, then the tools; stopping at the last"
+    );
     rejects("the nodes in id order", || {
-        assert_eq!(&seen[3..5], ["stain_node_0", "stain_node_1"])
+        assert_eq!(&seen[2..4], ["stain_node_0", "stain_node_1"])
     });
 }
 
 #[test]
 fn mock_keyboard_stain_enter_on_a_node_selects_it() {
     let (mut app, mut h) = stain_app();
-    walk(&mut h, &mut app, 3, 5);
+    walk(&mut h, &mut app, 3, 4);
     assert_eq!(focus(&app), ["stain_canvas", "stain_node_4"]);
     press(&mut h, &mut app, Key::Enter, NONE);
     assert_eq!(app.stain.selected(), Some(PALETTE));
@@ -238,7 +256,6 @@ fn mock_keyboard_stain_enter_on_a_node_selects_it() {
             (Key::ArrowLeft, NONE),
             (Key::ArrowLeft, NONE),
             (Key::ArrowLeft, NONE),
-            (Key::ArrowLeft, NONE),
         ],
     );
     assert_eq!(focus(&app), ["stain_canvas", "stain_view_pipeline"]);
@@ -257,7 +274,7 @@ fn mock_keyboard_stain_enter_on_a_node_selects_it() {
 fn mock_keyboard_stain_focus_reveals_a_node() {
     let (mut app, mut h) = stain_app();
     app.stain.canvas.view.pan = vec2(-3000.0, 0.0);
-    walk(&mut h, &mut app, 3, 3);
+    walk(&mut h, &mut app, 3, 2);
     assert_eq!(focus(&app), ["stain_canvas", "stain_node_2"]);
     let _ = h.frame(&mut app, Vec::new());
     let ppp = h.pixels_per_point();
@@ -298,7 +315,7 @@ fn fade(app: &App<MockSide>) -> f64 {
 /// The late fade selected by the keyboard, the focus on its param in interaction mode.
 fn on_the_fade() -> (App<MockSide>, Headless) {
     let (mut app, mut h) = stain_app();
-    walk(&mut h, &mut app, 3, 6);
+    walk(&mut h, &mut app, 3, 5);
     press(&mut h, &mut app, Key::Enter, NONE);
     assert_eq!(app.stain.selected(), Some(LATE_FADE));
     // Past the node's shader choices, one for each shader a map can hold, and its section's heading.
@@ -383,30 +400,29 @@ fn mock_keyboard_stain_esc_and_the_ring() {
     });
 }
 
-/// Enter on a choice sets the occupant, one `SetField`; Enter on "Edit this node's WGSL" shows Node WGSL.
+/// Enter on the shader opens its dropdown, a search and Enter there set it, one `SetField`; Enter on "Edit WGSL" opens the dialog.
 #[test]
 fn mock_keyboard_stain_choice_and_edit_wgsl() {
     let (mut app, mut h) = stain_app();
-    walk(&mut h, &mut app, 3, 7);
+    walk(&mut h, &mut app, 3, 6);
     press(&mut h, &mut app, Key::Enter, NONE);
     assert_eq!(app.stain.selected(), Some(COMBINER));
     let replace_l = Occupant::Named("replace_l".into());
-    let content = crate::mock::stain::content(graph(&app));
-    let place = crate::stain::choices(graph(&app).node(COMBINER).unwrap(), &content)
-        .iter()
-        .position(|c| c.occupant == replace_l)
-        .expect("Replace-L is a combiner choice");
     walk(&mut h, &mut app, 1, 0);
-    reach(&mut h, &mut app, &format!("stain_insp_choice_{place}"));
+    reach(&mut h, &mut app, crate::stain::SHADER);
     let d = depth(&app);
+    press(&mut h, &mut app, Key::Enter, NONE);
+    let _ = h.frame(&mut app, Vec::new());
+    let _ = h.frame(&mut app, vec![Event::Text("replace-l".into())]);
     press(&mut h, &mut app, Key::Enter, NONE);
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(depth(&app), d + 1);
     assert_eq!(graph(&app).node(COMBINER).unwrap().occupant, replace_l);
-    // Past the choices and Replace-L's controls: Edit this node's WGSL, then Duplicate and Revert, both disabled.
+    // Past Replace-L's controls: Edit WGSL, then Duplicate and Revert, both disabled.
     reach(&mut h, &mut app, "stain_insp_edit_wgsl");
     press(&mut h, &mut app, Key::Enter, NONE);
-    assert_eq!(app.stain.view, View::Node);
+    assert_eq!(app.stain.editing, Some(COMBINER));
+    app.stain.editing = None;
     press(&mut h, &mut app, Key::ArrowRight, NONE);
     assert_eq!(focus(&app), ["stain_inspector", "stain_insp_duplicate"]);
     let d = depth(&app);
@@ -425,17 +441,17 @@ fn mock_keyboard_stain_choice_and_edit_wgsl() {
     });
 }
 
-// --- The code pane ---------------------------------------------------------------------------------------------------
+// --- The status line -------------------------------------------------------------------------------------------------
 
 #[test]
-fn mock_keyboard_stain_code_pane_controls() {
+fn mock_keyboard_stain_status_line_controls() {
     let (mut app, mut h) = stain_app();
-    walk(&mut h, &mut app, 5, 0);
+    walk(&mut h, &mut app, 5, 1);
     assert!(app.stain.auto_recompile);
     press(&mut h, &mut app, Key::Enter, NONE);
     assert!(!app.stain.auto_recompile, "Enter toggles auto-recompile");
     press(&mut h, &mut app, Key::ArrowRight, NONE);
-    assert_eq!(focus(&app), ["stain_code", "stain_recompile"]);
+    assert_eq!(focus(&app), ["stain_status", "stain_recompile"]);
     let rows = app.console().len();
     press(&mut h, &mut app, Key::Enter, NONE);
     let _ = h.frame(&mut app, Vec::new());

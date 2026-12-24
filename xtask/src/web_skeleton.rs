@@ -28,10 +28,12 @@ pub const SITE_FILES: [&str; 11] = [
 
 /// The brand's files the page uses, as (directory under `brand/`, file): the animated mark in both themes, the animated
 /// favicon, and the static icons, manifest and touch icon of `brand/icons/web/head-snippet.html`.
-pub const BRAND_FILES: [(&str, &str); 15] = [
+pub const BRAND_FILES: [(&str, &str); 17] = [
     ("code/web", "principia-icon-light.js"),
     ("code/web", "principia-icon-dark.js"),
     ("code/web", "favicon-animated.js"),
+    ("icons/web", "favicon-frames-light.png"),
+    ("icons/web", "favicon-frames-dark.png"),
     ("icons/web", "favicon.ico"),
     ("icons/web", "favicon-dark.ico"),
     ("icons/web", "favicon-32.png"),

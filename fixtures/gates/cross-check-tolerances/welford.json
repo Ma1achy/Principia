@@ -1,0 +1,7 @@
+{
+  "view": "welford_slope",
+  "description": "The view z_alpha by z_beta with every other coordinate 0, 8 x 8 samples marched to T = 10 on the CPU at f32: every landing's streamed slope against the least-squares line through the landings so far.",
+  "grid": 8,
+  "horizon": 10.0,
+  "expected": "pass"
+}

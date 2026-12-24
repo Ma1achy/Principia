@@ -87,6 +87,11 @@ pub trait QuadSource {
     /// What the source computes on: the device its quads are keyed on. Don't give this a default: a GPU source that
     /// forgot it would be keyed as the CPU and serve its quads to a CPU view.
     fn device(&self) -> Device;
+    /// What marches the quads, for a march beside the planner's on the same device ([`crate::dispatch::measure`]); `None`
+    /// where it has no backend a thread may call.
+    fn backend(&self) -> Option<std::sync::Arc<dyn crate::field::FieldBackend>> {
+        None
+    }
     /// The time a frame may spend on the source's work, `None` for best effort: a source that marches on the calling
     /// thread spends about this a poll; one on worker threads ignores it.
     fn set_frame_budget(&mut self, _budget: Option<std::time::Duration>) {}
@@ -541,6 +546,25 @@ pub fn plan_ranked(
         });
     }
     plan
+}
+
+/// Whether the quad of `key` is of a picture the view has left for `now`'s, any key asked for now: another plane, `N` or
+/// source. The key is the epoch.
+// The plan is unclear here; chose the key over a counter of epochs, because an undo makes an earlier plane the view's
+// again and its quads are then the ones wanted.
+pub fn superseded(key: &QuadKey, now: &QuadKey) -> bool {
+    key.n != now.n || key.source != now.source || key.sim != now.sim
+}
+
+/// The cost a delivered quad is kept at: its own, or none where the view has left its picture ([`superseded`]), so that
+/// it is the first the cache lets go. It is never drawn there: a cell is drawn from its own key or an ancestor's, which
+/// share the plane.
+pub fn kept_cost(key: &QuadKey, now: Option<&QuadKey>, cost: Cost) -> Cost {
+    if now.is_some_and(|now| superseded(key, now)) {
+        Cost::default()
+    } else {
+        cost
+    }
 }
 
 /// Whether the job of `job` marches toward the key `asked` wants: the same quad and copy at an earlier landing. Its

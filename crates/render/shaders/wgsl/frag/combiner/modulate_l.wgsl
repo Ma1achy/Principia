@@ -4,6 +4,7 @@
 // @about The lightness scales the colour's own OKLab L; hue and chroma stay.
 // @maps colour · lightness
 // @glyph dropdown
+// @picture text "L×"
 fn combine(ctx: Ctx) -> vec3<f32> {
     let rgb = ctx.inputs[0].xyz;
     if (ctx.input_count < 2u) { return rgb; }

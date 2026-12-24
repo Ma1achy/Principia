@@ -404,6 +404,8 @@ pub struct Draft {
     pub gpu_refused: Option<String>,
     /// What the quads' source marched over the last frame and keeps between landings; `None` where there is no source.
     pub marched: Option<engine::quadtree::planner::MarchCount>,
+    /// What the quads hold against their budget; `None` where there is no source.
+    pub memory: Option<crate::side::MemoryReading>,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
     /// Recompute was pressed since the app last took it: the engine side computes the field again.
@@ -443,6 +445,7 @@ impl Default for Draft {
             gpu: false,
             gpu_refused: None,
             marched: None,
+            memory: None,
             progress: None,
             recompute: false,
             cancel: false,
@@ -1112,6 +1115,12 @@ pub fn show(
             if draft.resolve.checkerboard != Checkerboard::Off {
                 ui.label(checker_line(&m));
             }
+        }
+        for (name, value) in draft.memory.iter().flat_map(|m| m.rows()) {
+            ui.horizontal(|ui| {
+                label(ui, name);
+                ui.label(value);
+            });
         }
     });
     section(ui, keys, ACTIONS, "Recompute", |ui, keys| {

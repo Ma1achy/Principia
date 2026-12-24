@@ -891,6 +891,72 @@ fn a_view_at_rest_refines_to_the_texel_target_or_the_budget() {
     });
 }
 
+/// Pass criterion, written before the run: a view of the quad of level 20 about (0.37, 0.61) of the zero view, on a 48
+/// px figure of quads of 16 texels, whose texels would be a pixel at level 22, settles with every quad held; zoomed in
+/// to level 26, where f32 has no more starts to give, it settles on quads no deeper than level 24 (the samples of a 64
+/// texel quad at level 22, the first at the floor there), texels larger than a pixel and none asked for below; every
+/// leaf there that is a whole quad stops as the f32 floor. Control: the same zoom about (0.5003, 0.5004), where `v`
+/// has starts left at level 28.
+fn check_f32_floor(at: [f64; 2]) {
+    let mut side = refining_side(48);
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(SimField::Z0([0.0; 8])),
+        no_history: false,
+    });
+    let plane = side.engine().snapshot().sim.plane;
+    let look = |side: &mut RealSide, level: i32| {
+        let [a, b] = at.map(|x| 2.0 * x - 1.0);
+        let s = engine::quadtree::pow2(-level);
+        for edit in [
+            SimField::Z0(core::array::from_fn(|k| {
+                plane.z0[k] + a * plane.q1[k] + b * plane.q2[k]
+            })),
+            SimField::Basis {
+                q1: plane.q1.map(|x| s * x),
+                q2: plane.q2.map(|x| s * x),
+            },
+        ] {
+            side.engine().set_field(SetField {
+                edit: Edit::Sim(edit),
+                no_history: false,
+            });
+        }
+        // The zoom is a gesture, and only the view held still past the debounce is asked for in full.
+        for hold in [0.0, 1.0] {
+            side.set_planner(PlannerControls {
+                time: f64::from(level) + hold,
+                refine: true,
+                ..controls(false)
+            });
+            frame(side);
+        }
+        settle_refinement(side)
+    };
+    frame(&mut side);
+    let near = look(&mut side, 20);
+    assert!(near.settled() && near.texel_px <= 1.0, "{near:?}");
+    let deep = look(&mut side, 26);
+    assert!(deep.settled(), "{deep:?}");
+    assert!(
+        deep.level <= 24 && deep.texel_px > 1.0,
+        "quads under the f32 floor: {deep:?}"
+    );
+    let quads = side.quad_overlay().expect("the tree").quads;
+    assert!(quads.iter().all(|q| q
+        .leaf
+        .is_some_and(|l| l.decision == engine::quadtree::adaptive::Decision::F32Floor)));
+}
+
+#[test]
+fn a_zoom_past_the_f32_floor_asks_for_no_quads_under_it() {
+    check_f32_floor([0.37, 0.61]);
+    rejects_with(
+        "a point with starts left along one axis",
+        "quads under the f32 floor",
+        || check_f32_floor([0.5003, 0.5004]),
+    );
+}
+
 /// The level a 48 px view at rest settles at, the Run window's `MAX_REL_DEPTH` set to `max_rel_depth`.
 fn settled_level(max_rel_depth: u32) -> i32 {
     let mut side = refining_side(48);
@@ -1064,12 +1130,15 @@ fn a_held_side_has_nothing_to_wait_for_and_the_capture_is_let_through() {
 /// last; then the playhead moved to a landing none of the view's quads is held at.
 fn among_dear_quads(pins_view: bool) -> RealSide {
     use engine::contract::keys::SimKey;
-    use engine::quadtree::cache::{quad_bytes, Cost, QuadCache};
-    let (mut side, _) = nine(false);
+    use engine::quadtree::cache::{quad_bytes, Cost};
+    let (side, _) = nine(false);
+    let least = (1..)
+        .find(|quads| engine::memory::budget::leaves_within(quads * quad_bytes(N), N, 1) >= 9)
+        .expect("a cache that holds the view");
+    let mut side = side.with_cache_of(least * quad_bytes(N));
     if !pins_view {
         side = side.pinning_only_draws();
     }
-    *side.cache_mut() = QuadCache::with_budget(12 * quad_bytes(N));
     settle(&mut side);
     assert!(side.at_playhead(), "the view starts complete");
     assert_eq!(side.cache_mut().len(), 9, "the view's quads");
@@ -1079,7 +1148,7 @@ fn among_dear_quads(pins_view: bool) -> RealSide {
         let body = cache.peek(&key).expect("its body").clone();
         (key, body)
     };
-    // The stand-in's quads hold no records, so more than twelve of them fill the budget.
+    // The stand-in's quads hold no records, so more than `least` of them fill the budget.
     let quads = cache.budget() / (cache.bytes() / cache.len());
     for i in 0..quads {
         let mut dear = key.clone();
@@ -1099,6 +1168,10 @@ fn among_dear_quads(pins_view: bool) -> RealSide {
 
 fn check_a_view_completes_among_dear_quads(pins_view: bool) {
     let mut side = among_dear_quads(pins_view);
+    if !pins_view {
+        // A reclaim makes room for the whole view, pinned or not.
+        side = side.with_memory_fault(crate::side::memory::MemoryFault::EvictionsUnread);
+    }
     for _ in 0..200 {
         frame(&mut side);
     }
@@ -1110,13 +1183,13 @@ fn check_a_view_completes_among_dear_quads(pins_view: bool) {
 
 /// Pass criteria, written before the run: with the budget full of quads of 1000 ms and more that no view shows, a view
 /// whose own quads are free to compute (the stand-in's) moves its playhead and is complete at the new landing, with
-/// nothing in flight, within 200 frames. Control: the side pinning only the quads it draws, whose picture is still
-/// waiting for its quads at frame 200.
+/// nothing in flight, within 200 frames. Control: the side pinning only the quads it draws and reclaiming nothing when
+/// an insert evicts, whose picture is still waiting for its quads at frame 200.
 #[test]
 fn a_views_quads_are_not_evicted_by_dear_ones_nobody_shows() {
     check_a_view_completes_among_dear_quads(true);
     rejects_with(
-        "pins on the quads drawn alone",
+        "pins on the quads drawn alone and no reclaim",
         "the view's quads evict each other",
         || check_a_view_completes_among_dear_quads(false),
     );

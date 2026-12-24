@@ -200,6 +200,9 @@ pub fn dash_spans(length: f64, pattern: &[f64], phase: f64) -> Vec<Span> {
     spans
 }
 
+/// The sides of a round cap's circle; a round join takes its share of them.
+const ROUND: usize = 16;
+
 impl Mesh {
     fn vertex(&mut self, p: Pt) -> u32 {
         self.vertices.push(p);
@@ -212,7 +215,7 @@ impl Mesh {
     }
 
     fn disc(&mut self, c: Pt, r: f64) {
-        let n = 16;
+        let n = ROUND;
         for k in 0..n {
             let (a0, a1) = (
                 core::f64::consts::TAU * k as f64 / n as f64,
@@ -223,6 +226,26 @@ impl Mesh {
                 [c[0] + r * libm::cos(a0), c[1] + r * libm::sin(a0)],
                 [c[0] + r * libm::cos(a1), c[1] + r * libm::sin(a1)],
             );
+        }
+    }
+
+    /// The gap a turn by `turn` leaves on the outer side of the path at `c`, filled round; `right` is half the width to the
+    /// right of the way in. Don't draw a whole disc: it paints the line twice, so one that is partly clear comes out too
+    /// solid, and a contour turns at every vertex, which made discs most of what the figure sent the GPU each frame.
+    fn wedge(&mut self, c: Pt, right: Pt, turn: f64) {
+        let side = if turn > 0.0 { 1.0 } else { -1.0 };
+        let from = [right[0] * side, right[1] * side];
+        let n = libm::ceil(turn.abs() * ROUND as f64 / core::f64::consts::TAU).max(1.0) as usize;
+        let at = |k: usize| {
+            let a = turn * k as f64 / n as f64;
+            let (sin, cos) = (libm::sin(a), libm::cos(a));
+            [
+                c[0] + from[0] * cos - from[1] * sin,
+                c[1] + from[0] * sin + from[1] * cos,
+            ]
+        };
+        for k in 0..n {
+            self.tri(c, at(k), at(k + 1));
         }
     }
 
@@ -302,11 +325,13 @@ pub fn stroke_path(points: &[Pt], width: f64, cap: Cap, join: Join) -> Mesh {
     for i in 1..p.len() - 1 {
         let (d0, d1) = (dirs[i - 1], dirs[i]);
         let cross = d0[0] * d1[1] - d0[1] * d1[0];
-        if cross.abs() < 1e-12 {
+        let dot = d0[0] * d1[0] + d0[1] * d1[1];
+        // Don't skip a path that turns straight back: its end is open.
+        if cross.abs() < 1e-12 && dot > 0.0 {
             continue;
         }
         match join {
-            Join::Round => mesh.disc(p[i], h),
+            Join::Round => mesh.wedge(p[i], [d0[1] * h, -d0[0] * h], libm::atan2(cross, dot)),
             Join::Bevel | Join::Miter => {
                 // The outer side of the turn: the side the path turns away from.
                 let s = if cross > 0.0 { -1.0 } else { 1.0 };
@@ -438,4 +463,123 @@ mod tests {
         expected = "the pattern restarts",
         dashes_continuous(true)
     );
+
+    /// Whether `m` covers `q`.
+    fn covers(m: &Mesh, q: Pt) -> bool {
+        m.triangles.iter().any(|t| {
+            let [a, b, c] = t.map(|k| m.vertices[k as usize]);
+            let side = |a: Pt, b: Pt| (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]);
+            let s = [side(a, b), side(b, c), side(c, a)];
+            s.iter().all(|x| *x >= 0.0) || s.iter().all(|x| *x <= 0.0)
+        })
+    }
+
+    /// `points` stroked with a whole disc at every inner point.
+    fn with_discs(points: &[Pt], width: f64) -> Mesh {
+        let mut mesh = Mesh::default();
+        for pair in points.windows(2) {
+            mesh.append(&stroke_path(pair, width, Cap::Butt, Join::Round));
+        }
+        for p in &points[1..points.len() - 1] {
+            mesh.disc(*p, width / 2.0);
+        }
+        mesh
+    }
+
+    /// A path of 60 segments `length` long, each turned by up to `turn` from the last.
+    fn wandering(length: f64, turn: f64) -> Vec<Pt> {
+        let (mut p, mut a) = (vec![[0.0, 0.0]], 0.0);
+        for k in 1..=60 {
+            a += turn * libm::sin(f64::from(k * k) * 0.7);
+            let [x, y] = *p.last().unwrap();
+            p.push([x + length * libm::cos(a), y + length * libm::sin(a)]);
+        }
+        p
+    }
+
+    /// The pixels `a` covers the centre of, and those one of `a` and `b` does and the other does not. A pixel
+    /// just past a flat end is left out: a disc one point in from the end sticks out there.
+    fn pixels(points: &[Pt], a: &Mesh, b: &Mesh) -> [usize; 2] {
+        let bounds = |k: usize| {
+            let of = |f: fn(f64, f64) -> f64| points.iter().map(|p| p[k]).reduce(f).unwrap();
+            of(f64::min) as i32 - 4..of(f64::max) as i32 + 4
+        };
+        let past = |q: Pt, end: Pt, inner: Pt| {
+            let (out, to) = (sub(end, inner), sub(q, end));
+            len(to) < 4.0 && out[0] * to[0] + out[1] * to[1] > 0.0
+        };
+        let n = points.len();
+        let mut count = [0; 2];
+        for i in bounds(0) {
+            for j in bounds(1) {
+                let q = [f64::from(i) + 0.5, f64::from(j) + 0.5];
+                let near = |p: &Pt| len(sub(*p, q)) < 4.0;
+                if !points.iter().any(near)
+                    || past(q, points[0], points[1])
+                    || past(q, points[n - 1], points[n - 2])
+                {
+                    continue;
+                }
+                let covered = [covers(a, q), covers(b, q)];
+                count[0] += usize::from(covered[0]);
+                count[1] += usize::from(covered[0] != covered[1]);
+            }
+        }
+        count
+    }
+
+    // Pass criteria, written before the run: a path that bends as a contour does (segments of 1 to 4 px, turns to 0.3), 1.5
+    // and 3.5 px wide, covers the pixels a disc at every point does; it takes at most 9 vertices a point; and a path that
+    // turns straight back, or nearly, is round at the turn, within the circle's flat sides.
+    fn check_round_joins(stroke: &dyn Fn(&[Pt], f64) -> Mesh) {
+        for width in [1.5, 3.5] {
+            for (length, turn) in [(1.0, 0.1), (2.0, 0.05), (2.0, 0.3), (4.0, 0.3)] {
+                let points = wandering(length, turn);
+                let drawn = stroke(&points, width);
+                let [covered, other] = pixels(&points, &with_discs(&points, width), &drawn);
+                assert!(covered > 40);
+                assert_eq!(other, 0, "other pixels: {length} {turn} {width}");
+                assert!(
+                    drawn.vertices.len() <= 9 * points.len(),
+                    "too many vertices"
+                );
+            }
+            for off in [0.0, 1e-13, 1e-3, -1e-3] {
+                let drawn = stroke(&[[0.0, 0.0], [10.0, 0.0], [0.0, off]], width);
+                for k in -7..=7 {
+                    let a = f64::from(k) * 0.2;
+                    let r = 0.97 * width / 2.0;
+                    let q = [10.0 + r * libm::cos(a), r * libm::sin(a)];
+                    assert!(covers(&drawn, q), "a hole at a turn back: {off:e} {a}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn round_joins() {
+        check_round_joins(&|p, w| stroke_path(p, w, Cap::Butt, Join::Round));
+    }
+
+    mod round_joins_flat {
+        use super::*;
+
+        negative_control!(
+            round_joins,
+            "bevelled joins",
+            expected = "a hole at a turn back",
+            check_round_joins(&|p, w| stroke_path(p, w, Cap::Butt, Join::Bevel))
+        );
+    }
+
+    mod round_joins_discs {
+        use super::*;
+
+        negative_control!(
+            round_joins,
+            "a disc at every point",
+            expected = "too many vertices",
+            check_round_joins(&with_discs)
+        );
+    }
 }

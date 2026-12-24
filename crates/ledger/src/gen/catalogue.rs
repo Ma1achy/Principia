@@ -350,16 +350,13 @@ pub fn reductions(words: &[Word], entries: &[Entry]) -> Vec<Reduction> {
             let helper = dircos(&r)?;
             let name = format!("{}_dircos", e.name);
             let mut text = format!(
-                "The 'as direction-cosines' view of the vector field `{field}` (gui_state_contract §4; \
-                 dd_generation_root §3.8), beside its '‖·‖ as scalar' view, `{DIR}/{field}.wgsl`. A colour occupant, it \
-                 reads the field through `SimState.{field}` and draws `{helper}`, render contract Part 5's rendering \
-                 of its direction cosines (REQ-TOOL-157).",
+                "The direction cosines of `{field}`, drawn by `{helper}`. Its length is `{DIR}/{field}.wgsl`.",
                 field = e.name
             );
             if helper == "dbg_dircos6" {
                 let _ = write!(
                     text,
-                    " Channel `j` is body `j`'s share; its legend reads {} (R-449).",
+                    " Channel `j` is body `j`'s share: {}.",
                     body_channels()
                 );
             }
@@ -390,11 +387,8 @@ pub fn reductions(words: &[Word], entries: &[Entry]) -> Vec<Reduction> {
         .collect();
     if masses.len() == MASSES.len() {
         let text = format!(
-            "The `ICDescriptor` masses `m0 m1 m2` as one ternary colour (debug_tooling_plan §E; render contract \
-             Part 5): `dbg_ternary`, the masses as linear RGB scaled by `1/max(mᵢ)`, so equal masses draw white \
-             and each vertex its primary (REQ-TOOL-154); its legend reads {} (R-449). A colour occupant, it reads the \
-             masses through `ICDescriptor.m0`, `ICDescriptor.m1` and `ICDescriptor.m2`; it certifies the decoder, \
-             independent of any integration.",
+            "The masses `m0 m1 m2` as linear RGB scaled by `1/max(mᵢ)`, so equal masses draw white and each vertex its \
+             primary: {}. They are the decoder's own, whatever the integration does.",
             body_channels()
         );
         out.push(Reduction {
@@ -516,9 +510,8 @@ pub fn numeric_wgsl(e: &Entry, r: &Read, n: &NumericView) -> String {
         header(
             e,
             r,
-            "Its colouring is the numeric template (`ledger::gen::numeric`; render_gui_spec §10.1, RQ-231): the stored \
-             sentinel's or unset value's line where the field has one, the non-finite guard (R-436), and the ramp, with \
-             `RANGE_AUTO` and `u_range` its uniforms."
+            "It is on the ramp of its scale: a stored sentinel or unset value has its own line, and a value that is not \
+             finite draws the hatch. `u_range` is the range measured, used while `RANGE_AUTO` is on."
         ),
         n.header(),
         n.colour(&as_f32)
@@ -652,18 +645,12 @@ pub fn drift_wgsl(e: &Entry, r: &Read, floor: &str, range: f64) -> String {
         "!dbg_drift_non_finite(ctx.sample.E_0) && "
     };
     let colouring = format!(
-        "Its colouring is the drift view (render contract Part 5; R-379, R-381): the drift on its ramp by its \
-         compaction, `COMPACTION` 0 `symlog`, the default, at `dbg_sentinel`'s place of `sign(x)·ln(1 + |x|/{floor})`, \
-         1 `lin`, `range_norm` over the fixed, clamped `[−LIN_R, LIN_R]`, and 2 `log`, which shows `|drift|`, the \
-         magnitude, at `dbg_log`'s place, unsigned; `symlog` and `lin` on the `diverging(c−, c0, c+)` ramp, or viridis \
-         under the palette swap, `PALETTE` 1, and `log` on viridis always; a failed sample (`sim_failed`, \
-         `decode_failed`) hatched, its reference and state being failed-state values (payload §1), and a non-finite \
-         reference or drift hatched, tested on its bits first (R-436); under `symlog` a \
-         drift within the neutral band, the rounding's own scale {scale}, is drawn as 0 (`dbg_drift_shown`, R-652, \
-         R-928). Over it the suspect \
-         styling of the drift suspect predicates read from the stored latches, the energy's from the regularised \
-         drift's `dE_reg_max` (R-605): rows for `SUSPECT_ENERGY`, columns for \
-         `SUSPECT_LZ`. `LIN_R`'s default is the constants register's (REQ-TOOL-150)."
+        "`COMPACTION` places the drift on its ramp: 0 symlog, `sign(x)·ln(1 + |x|/{floor})`; 1 lin, over the fixed \
+         `[−LIN_R, LIN_R]`, clamped; 2 log, the magnitude alone, always on Viridis. `PALETTE` 1 swaps the diverging ramp \
+         for Viridis. Under symlog a drift within the rounding's own scale, {scale}, is drawn as 0. A failed sample draws \
+         the hatch, as its stored state is not the run's; so does a drift or a reference that is not finite, tested on \
+         its bits first because fast-math may fold the comparison. Over it, rows mark a suspect energy \
+         (`SUSPECT_ENERGY`, read from the regularised drift's `dE_reg_max`) and columns a suspect `L_z` (`SUSPECT_LZ`)."
     );
     format!(
         "{}{uniforms}const HANDLES_VALIDITY: bool = true;\nfn colour(ctx: Ctx) -> vec3<f32> {{\n    \
@@ -810,11 +797,8 @@ fn union_wgsl(words: &[Word], entries: &[Entry], e: &Entry, r: &Read) -> Option<
         })
         .collect();
     let colouring = format!(
-        "Its colouring is the union's, keyed by `{UNION_KEY}` (debug_tooling_plan §B; dd_colouring §3.7; \
-         `ledger::gen::catalogue::detail_segments`, the legend's data): each state's palette segment is four classes \
-         of `dbg_cat(·, {n}u)`, one per code, each code with its legend's key, the name a person reads (R-449; \
-         `ledger::display`): {}. Every other state, bounded, running and the reserved codes, has no \
-         `detail` and draws blank, black, class {} (payload §2).",
+        "Its codes mean what `{UNION_KEY}` says, so each such state has four classes of `dbg_cat(·, {n}u)`: {}. Every \
+         other state has no `detail` and draws black, class {}.",
         segments.join("; "),
         no_detail()
     );
@@ -867,13 +851,10 @@ fn placeholder_wgsl(e: &Entry, r: &Read) -> String {
         Read::Word { .. } => format!("return {};", ramp(e, &value, "u32")),
     };
     let colouring = if e.name == UNION_KEY {
-        "Its colouring is the six-colour `dbg_cat` palette, one colour per state, not the outcome palette (R-115; \
-         debug_tooling_plan §B)."
-            .to_owned()
+        "One colour of the six of `dbg_cat` per state, not the outcome palette.".to_owned()
     } else if e.name == WORD_GATED {
-        "The colouring is a placeholder (`ledger::gen::catalogue`), gated on the word: the field has no in-band \
-         \"none\" code and is meaningful where `sd_last_symbol_valid(fgw_length_raw(word))` holds, so the empty \
-         word and a truncated word draw the hatch (payload §2, §6; applied per R-369)."
+        "The field has no code for \"none\": it means something only for a nonempty word that is not truncated, so any \
+         other draws the hatch."
             .to_owned()
     } else if e.name == PAIR_FIELD {
         let keys: Vec<String> = dmin_pair_legend()
@@ -881,12 +862,11 @@ fn placeholder_wgsl(e: &Entry, r: &Read) -> String {
             .map(|(code, key)| format!("{code} = {key}"))
             .collect();
         format!(
-            "The colouring is a placeholder (`ledger::gen::catalogue`). Its legend names each pair id by the pair's \
-             two bodies, 1-based, smaller first, never by the id (R-449; `ledger::display`): {}.",
+            "Each code is a pair, named by its two bodies: {}.",
             keys.join(", ")
         )
     } else {
-        "The colouring is a placeholder (`ledger::gen::catalogue`).".to_owned()
+        String::new()
     };
     format!(
         "{}const HANDLES_VALIDITY: bool = true;\nfn colour(ctx: Ctx) -> vec3<f32> {{\n    {body}\n}}\n",
@@ -936,21 +916,18 @@ fn header(e: &Entry, r: &Read, colouring: &str) -> String {
         })
         .collect();
     let reduction = if is_vector(e) {
-        " For a vector field it is the '‖·‖ as scalar' reduction; its 'as direction-cosines' view is \
-         `<field>_dircos.wgsl` in `crates/render/frag/debug/reductions/` (gui_state_contract §4)."
+        "It draws the vector's length; its direction cosines are `<field>_dircos.wgsl`."
     } else {
         ""
     };
     let text = format!(
-        "The debug view of `{name}` (render contract Part 6; debug_tooling_plan §B–E): {location}, {ty}, scale {scale}, \
-         range {range}. A colour occupant, `present(unpack(ctx))` (gui_state_contract §3), it reads the field \
-         through {acc}; its test, `{test}` in `{TESTS_PATH}`, reads it through their Rust twins. {colouring}{reduction}",
+        "The payload field `{name}`, read through {acc}: {location}, {ty}, scale {scale}, range {range}. \
+         {colouring}{reduction}",
         name = e.name,
         range = e.range,
         acc = accessors.join(" and "),
-        test = test_name(e.name),
     );
-    generated_comment(&text)
+    generated_comment(text.trim_end())
         + &declared(
             e.name,
             "Debug · payload fields",

@@ -1,9 +1,5 @@
-// The word inspector's reduced length (render contract Part 5, "Live-state & array inspection"; Part 6, word views;
-// payload §3, §5): `fgw_reduced_length`, the net reduced branch-cut crossings, on the viridis ramp over [0, 76]
-// (`FGW_CAPACITY`). Invalid-styled when truncated (R-72; REQ-TOOL-156): where `fgw_reduced_length_valid` is false, a
-// failed validity predicate as R-245 reads one, the view draws `debug_invalid(frag_xy)`, the hatch, never 127; the raw
-// `length` view still shows 127 as its literal value (R-136). The predicate is the validity lane's for the word
-// (`render::bind::validity_over`).
+// The net reduced branch-cut crossings on Viridis over [0, 76] (`FGW_CAPACITY`). Where the word is truncated the length
+// is not known, so the hatch is drawn, never 127, the code stored for it.
 // @name reduced_length
 // @group Debug · word
 // @about The net reduced branch-cut crossings.

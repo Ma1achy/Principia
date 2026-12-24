@@ -1,0 +1,8 @@
+{
+  "view": "welford_slope",
+  "description": "The same march with the co-moment's time deviation taken from the mean that already holds the new landing.",
+  "grid": 8,
+  "horizon": 10.0,
+  "broken": "time_from_the_new_mean",
+  "expected": "fail"
+}

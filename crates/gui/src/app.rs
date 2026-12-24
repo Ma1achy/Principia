@@ -179,6 +179,8 @@ pub struct App<S: EngineSide> {
     pub precision_hosts: fn(engine::inspector::gpu_trace::Host) -> bool,
     /// The Stain editor's own state.
     pub stain: stain::Scratch,
+    /// The stain's problems and notes the console was last told.
+    stain_said: Vec<String>,
     /// The Measure tool: its region and count.
     pub dimension: crate::dimension::Tool,
     /// What the engine says of the selected node's controls.
@@ -311,6 +313,7 @@ impl<S: EngineSide> App<S> {
             trajectory: Default::default(),
             precision_hosts: engine::inspector::gpu_trace::runs_for,
             stain: Default::default(),
+            stain_said: Vec::new(),
             dimension: Default::default(),
             standings: Default::default(),
             shaders: Shaders::default(),
@@ -439,33 +442,52 @@ impl<S: EngineSide> App<S> {
 
     /// Logs `message` to the console as the app's notice, shown as the footer's latest message.
     pub(crate) fn log_info(&mut self, message: String) {
-        let at = crate::clock::time::SystemTime::now()
-            .duration_since(crate::clock::time::UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-        let entry = LogEntry {
-            severity: Severity::Info,
-            at,
-            source: Source::App,
-            message,
-        };
-        self.console.push(entry.clone());
-        self.latest = Some(entry);
+        self.say(Severity::Info, Source::App, message);
     }
 
     /// Logs `message` to the console as the app's warning, counted in the footer.
     pub(crate) fn log_warning(&mut self, message: String) {
+        self.say(Severity::Warn, Source::App, message);
+    }
+
+    /// Logs `message`, info or a warning, to the console.
+    fn say(&mut self, severity: Severity, source: Source, message: String) {
         let at = crate::clock::time::SystemTime::now()
             .duration_since(crate::clock::time::UNIX_EPOCH)
             .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
         let entry = LogEntry {
-            severity: Severity::Warn,
+            severity,
             at,
-            source: Source::App,
+            source,
             message,
         };
         self.console.push(entry.clone());
         self.latest = Some(entry);
-        self.counts.warnings = self.counts.warnings.saturating_add(1);
+        if severity == Severity::Warn {
+            self.counts.warnings = self.counts.warnings.saturating_add(1);
+        }
+    }
+
+    /// Carries out the console's command `typed`, its answer read down from it.
+    fn command(&mut self, typed: &str) {
+        match typed {
+            "" => return,
+            "clear" => {
+                self.console.clear();
+                self.latest = None;
+                self.counts = Counts::default();
+                return;
+            }
+            "frame" => self.stain.canvas.look = Some(stain::canvas::Look::All),
+            _ => {}
+        }
+        let content = self.side.stain_content();
+        let answer = stain::status::answer(typed, &self.snapshot.render.stain_graph, content);
+        // The log is newest first, so what is said last is read first.
+        for line in answer.into_iter().rev() {
+            self.say(Severity::Info, Source::Stain, line);
+        }
+        self.say(Severity::Info, Source::Stain, format!("› {typed}"));
     }
 
     /// The engine side.
@@ -891,6 +913,7 @@ impl<S: EngineSide> App<S> {
         self.collect_png_note();
         if self.is_open(Window::Measure) {
             self.dimension.follow(&self.snapshot.sim);
+            self.dimension.backend = self.side.measure_backend();
             if self.dimension.run() {
                 ctx.request_repaint();
             }
@@ -1244,12 +1267,15 @@ impl<S: EngineSide> App<S> {
         match self.view.mode {
             Mode::Explore => self.explore(ui, &layout, focused.clone(), &mut out, &mut edits),
             Mode::Stain => {
+                let free = self.footer(ui, &layout, &mut actions);
+                self.log_problems(content.as_ref());
                 self.stain_page(
                     ui,
-                    &layout,
+                    (&layout, free),
                     content.as_ref(),
                     focused.clone(),
                     &mut stain_out,
+                    &mut actions,
                 );
                 self.send_hover(None);
             }
@@ -1273,19 +1299,9 @@ impl<S: EngineSide> App<S> {
         }
         let recompile = stain_out.recompile
             || (stain_edited && self.stain.auto_recompile && self.hold.is_none());
-        explore::footer::show(
-            ui,
-            layout.footer,
-            &explore::footer::Footer {
-                counts: self.counts,
-                latest: self.latest.as_ref(),
-                memory: self.snapshot.frame.live_memory,
-                is_mock: self.side.is_mock(),
-                console_open: self.console_open,
-            },
-            &mut self.keyboard,
-            &mut actions,
-        );
+        if self.view.mode == Mode::Explore {
+            self.footer(ui, &layout, &mut actions);
+        }
         // And the footer's click.
         self.open_asked_console(&ctx, &mut actions);
         let (closed, held) =
@@ -1324,6 +1340,8 @@ impl<S: EngineSide> App<S> {
         if self.view.mode == Mode::Explore {
             self.paint_figure(&ctx, &layout, true);
             self.paint_reticle(&ctx, &layout);
+        } else {
+            self.follow_preview(&ctx, &layout);
         }
         // A click on a text field starts typing in it, on every page and in every window (R-456).
         self.keyboard
@@ -2191,10 +2209,11 @@ impl<S: EngineSide> App<S> {
     fn stain_page(
         &mut self,
         ui: &mut egui::Ui,
-        layout: &Layout,
+        (layout, free): (&Layout, egui::Rect),
         content: Option<&stain::Content>,
         focused: Option<String>,
         out: &mut stain::Out,
+        actions: &mut Actions,
     ) {
         let page = stain::Page {
             graph: &self.snapshot.render.stain_graph,
@@ -2217,9 +2236,51 @@ impl<S: EngineSide> App<S> {
             &mut clicked,
             out,
         );
+        keys.keyboard.place(stain::STATUS, free);
+        stain::status::show(
+            ui,
+            free,
+            page.graph,
+            content,
+            self.stain.auto_recompile,
+            &mut keys,
+            &mut clicked,
+        );
         for id in clicked {
+            if windows::opened_by(id).is_some() {
+                actions.open.push(id);
+            }
             stain::activate(id, &mut self.stain, page.graph, content, out);
         }
+    }
+
+    /// Draws the footer; the room in it left free, which is the stain's status line's in Stain mode.
+    fn footer(&mut self, ui: &mut egui::Ui, layout: &Layout, actions: &mut Actions) -> egui::Rect {
+        let latest = self.latest.as_ref();
+        let footer = explore::footer::Footer {
+            counts: self.counts,
+            latest: latest.filter(|_| self.view.mode == Mode::Explore),
+            memory: self.snapshot.frame.live_memory,
+            is_mock: self.side.is_mock(),
+            console_open: self.console_open,
+        };
+        explore::footer::show(ui, layout.footer, &footer, &mut self.keyboard, actions)
+    }
+
+    /// Logs each problem and note of the stain as it appears. While it compiles its problems are not known, so one that
+    /// is there again after is not a new one.
+    fn log_problems(&mut self, content: Option<&stain::Content>) {
+        let Some(c) = content.filter(|c| !c.compiling) else {
+            return;
+        };
+        let now = [(Severity::Warn, &c.problems), (Severity::Info, &c.notes)];
+        let told = std::mem::take(&mut self.stain_said);
+        for (severity, lines) in now {
+            for line in lines.iter().filter(|l| !told.contains(l)) {
+                self.say(severity, Source::Stain, line.clone());
+            }
+        }
+        self.stain_said = c.problems.iter().chain(&c.notes).cloned().collect();
     }
 
     /// The focused scope while a focus that moved is still to be scrolled to: for [`windows::SCROLL_FRAMES`] frames
@@ -2517,6 +2578,7 @@ impl<S: EngineSide> App<S> {
                         let view = windows::console::View {
                             entries: &self.console,
                             counts: self.counts,
+                            commands: self.view.mode == Mode::Stain,
                         };
                         let shown = windows::console::show(ui, keys, &mut w.console, &view);
                         acts.console.extend(shown);
@@ -2557,6 +2619,12 @@ impl<S: EngineSide> App<S> {
                     // in the click's frame, as Esc does (R-463). egui gives a second pass no input to act on twice.
                     ctx.request_discard("the console closed by its ×");
                 }
+                windows::console::Act::Node(id) => {
+                    self.view.mode = Mode::Stain;
+                    self.stain.view = stain::View::Graph;
+                    self.stain.canvas.look = Some(stain::canvas::Look::Node(id));
+                }
+                windows::console::Act::Command(typed) => self.command(typed.trim()),
                 windows::console::Act::Focus(id) => self.keyboard.focus_by_click(
                     ctx,
                     self.view.mode,
@@ -2887,22 +2955,9 @@ impl<S: EngineSide> App<S> {
         }
     }
 
-    /// Draws the figure through the engine side's figure canvas, above the regions' frames, so nothing of theirs
-    /// reaches it. The canvas draws over the whole window, the field at the default layout's placement, and is clipped
-    /// to the figure's rect as it stands: the canvas with the egui layer `shown`, else the window (R-406). So over the
-    /// canvas the two states draw the same pixels, and a splitter that resizes the canvas re-frames the figure, never
-    /// moving or scaling the field (R-462 J4). The engine side is told the span shown first, to compute only what it
-    /// does not hold, then the figure's view with its background (R-467 D2). Hidden in Fit, the field is at the view's
-    /// square and clipped to it, the window's clear colour around it (R-468 E2); present mode is hidden too (E6).
-    fn paint_figure(&mut self, ctx: &egui::Context, layout: &Layout, shown: bool) {
-        // Set where the export can be taken, below: a failed or missing figure must not hold the playhead for an export
-        // it cannot take.
-        self.figure_shown = false;
-        #[cfg(test)]
-        if self.shown_on_failure {
-            self.figure_shown = shown;
-        }
-        let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
+    /// Tells the engine side what is drawn, so it computes what of it it does not hold: `drawn`'s span, at the Run
+    /// window's settings.
+    fn follow_figure(&mut self, ctx: &egui::Context, drawn: &crate::layout::Drawn, shown: bool) {
         self.side.fit(drawn.fit);
         // The add-ons are read from the snapshot here too, not only while the Run window is drawn: an undo or a loaded
         // view with the window closed still sets `E`.
@@ -2924,6 +2979,49 @@ impl<S: EngineSide> App<S> {
         });
         self.side.show_span(drawn.span);
         self.windows.run.marched = self.side.marched();
+        self.windows.run.memory = self.side.memory();
+    }
+
+    /// Asks for the field the Stain page's preview shows, at the preview's own size, and marks it while it is computed.
+    fn follow_preview(&mut self, ctx: &egui::Context, layout: &Layout) {
+        let Some(rect) = self.stain.preview else {
+            return;
+        };
+        let ppp = ctx.pixels_per_point();
+        let mut drawn = layout.drawn(true, self.view.f3_fill, ppp);
+        self.follow_figure(ctx, &drawn, true);
+        drawn.clip = rect;
+        let [r, g, b, _] = clear_colour(&ctx.global_style().visuals).to_array();
+        let view = crate::side::FigureView::of_drawn(layout, &drawn, ppp, [r, g, b]);
+        self.side.figure_view(view);
+        if let Some(why) = self.side.failure() {
+            crate::loading::finished(ctx, "preview");
+            show_failure(ctx, "preview failure", rect, why);
+        } else if self.side.computing() {
+            let fraction = crate::loading::fraction(self.side.progress());
+            crate::loading::show(ctx, rect, "preview", "Field", fraction);
+        } else {
+            crate::loading::finished(ctx, "preview");
+        }
+    }
+
+    /// Draws the figure through the engine side's figure canvas, above the regions' frames, so nothing of theirs
+    /// reaches it. The canvas draws over the whole window, the field at the default layout's placement, and is clipped
+    /// to the figure's rect as it stands: the canvas with the egui layer `shown`, else the window. So over the
+    /// canvas the two states draw the same pixels, and a splitter that resizes the canvas re-frames the figure, never
+    /// moving or scaling the field. The engine side is told the span shown first, to compute only what it
+    /// does not hold, then the figure's view with its background. Hidden in Fit, the field is at the view's
+    /// square and clipped to it, the window's clear colour around it; present mode is hidden too.
+    fn paint_figure(&mut self, ctx: &egui::Context, layout: &Layout, shown: bool) {
+        // Set where the export can be taken, below: a failed or missing figure must not hold the playhead for an export
+        // it cannot take.
+        self.figure_shown = false;
+        #[cfg(test)]
+        if self.shown_on_failure {
+            self.figure_shown = shown;
+        }
+        let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
+        self.follow_figure(ctx, &drawn, shown);
         let background = clear_colour(&ctx.global_style().visuals).to_array();
         let [r, g, b, _] = background;
         let view =
@@ -2932,16 +3030,7 @@ impl<S: EngineSide> App<S> {
         if let Some(why) = self.side.failure() {
             // A job that failed is over: the next one's delay starts afresh.
             crate::loading::finished(ctx, "figure");
-            // The message stands where the picture would, and the settings around it stay live: no canvas, and an area
-            // that takes no input.
-            egui::Area::new(Id::new("figure failure"))
-                .order(Order::Middle)
-                .interactable(false)
-                .pivot(egui::Align2::CENTER_CENTER)
-                .fixed_pos(drawn.clip.center())
-                .show(ctx, |ui| {
-                    ui.colored_label(ctx.global_style().visuals.error_fg_color, why);
-                });
+            show_failure(ctx, "figure failure", drawn.clip, why);
             return;
         }
         // The job in hand, on the figure it computes: the mark, and the bar where the job knows how far it is. Not while
@@ -3129,6 +3218,19 @@ pub(crate) struct FigureCallback {
 pub(crate) struct PngSlot {
     pub(crate) job: Option<PngJob>,
     note: Option<String>,
+}
+
+/// Shows `why` where the picture would stand, in `rect`: the settings around it stay live, so no canvas, and an area
+/// that takes no input.
+fn show_failure(ctx: &egui::Context, id: &str, rect: egui::Rect, why: String) {
+    egui::Area::new(Id::new(id))
+        .order(Order::Middle)
+        .interactable(false)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .fixed_pos(rect.center())
+        .show(ctx, |ui| {
+            ui.colored_label(ctx.global_style().visuals.error_fg_color, why);
+        });
 }
 
 /// F3's fill as loads set it, kept beside the engine's history, which holds only `SimConfig` and `RenderState`: each

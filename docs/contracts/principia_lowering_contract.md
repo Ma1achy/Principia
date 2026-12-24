@@ -88,7 +88,7 @@ The central tension: bake too much → variant explosion and compile stalls; uni
 | **Integrator occupant** | **BAKED** | never branch per-step on occupant; profiles differ structurally |
 | **Tier co-computations** (FTLE shadow) | **BAKED** | it adds per-thread *state* (each sample's tangent vector) — present-but-unused state costs registers/occupancy even when branched off |
 | **Ensemble copy** (`copy_index`) | **UNIFORM** | not a baked variant: each copy is the same kernel dispatched again, with `copy_index` as a uniform (R-102, R-89) — no per-thread state added |
-| **Decode mode** (full vs linearised) | **UNIFORM** (per-quad flag) | the branch is workgroup-uniform (whole quad shares the mode) → free on GPU; halves the variant set; matches the `QuadRequest.flags` design (scheduler contract Part 5). *Promotion path documented:* if the dead full-decode path measurably hurts deep-quad occupancy via register pressure, it becomes a baked variant — a one-line key change under the assembler. (Note: a workgroup-uniform two-path branch is **not** a runtime axis-kind interpreter; axiom 4 is untouched) |
+| **Decode mode** (full vs linearised) | **not dispatched** | the CPU forms every start, from the quad's patch or the exact decode, and the two are the same bits (deep-zoom note §2) |
 | Kernel bring-up mode (the one kernel debug mode — `principia_colour_composition.md` Appendix A; R-75) | **BAKED** (pre-built SPIR-V; pipeline created on demand — no runtime source compile, Part 4) | different code entirely (writes a known pattern instead of physics), but debugging is not gesture-critical → async pipeline creation on first use. UV / DECODE / ROUNDTRIP are fragment presets (colour_composition §6), not kernel variants |
 | Wrapper config (`T, Δ_sync, η, dt_step, N_max, r_*, eps_*, n_renorm`) | **UNIFORM** (`SimUniforms`) | sim-key *values*, not code. The `N_sub` threshold table is generated from them on the host, per sim key, and travels in `SimUniforms` as exact f32 bit patterns, read by constant index (integrator dd §3.3). (`n_renorm` is the Benettin renorm interval, in landings; integrator dd §6) |
 | Chart params (`z₀, q₁, q₂`, slice values, curve tangent `γ'(ν₀)`, invariant targets) | **UNIFORM** | **navigation is uniform edits** — the entire Part-4 navigation contract depends on this; no gesture ever compiles |
@@ -115,19 +115,15 @@ This fixes the record's content, not its word order or packing, which are set wh
 
 **`SimState` is a separate buffer.** The record is the sample's starting state, never its running one: the march updates each sample's `SimState` in place, with no double-buffering (REQ-SCHED-012), and a re-boot from `t = 0` starts again from the record (R-565, bitwise; R-935 under RQ-761).
 
-**Where a record is formed: on the CPU, in f64, narrowed once** (R-926 item 5; R-989). Every record is formed on the CPU in f64 and narrowed once to f32; the GPU reads only finished records.
+**Where a record is formed: on the CPU, in f64, narrowed once.** Every record is formed on the CPU in f64 and narrowed once to f32; the GPU reads only finished records.
 
 - **An exact sample's** record is its own f64 evaluation of the chart, narrowed once.
-- **A patched sample's** record, past R-90's switch on a quad R-990's check admits, is its `x₀ + J_D·δ` expanded in f64 and narrowed once (RQ-797 Q1 (a)), the correctly rounded value of its f64 sum. It carries the quad centre's descriptor, tag and branch words, which are right on every patched quad, since a quad whose samples could differ from the centre's in tag, branch or sheet fails R-990's check and is exact per sample. No `x₀` or `J_D` is uploaded for the integrator; collapse and `AT_F32_FLOOR` are read on the CPU from the narrowed records, with nothing read back (R-142; scheduler contract Part 4).
-- **A tier-3 map's** sample (a map with no exact or implicit slopes, R-926 item 9) takes no one-cell patch: its record holds the sample's own f64 evaluation, narrowed once, as an exact record does (RQ-797 Q2 (i)). The CPU may form the sample's chart input quad-locally, the quad's centre plus the sample's offset, in f64, before the evaluation; the difference from the centre enters the CPU's evaluation, never the record or the GPU.
+- **A patched sample's** record is its quad's `x₀ + J_D·δ` expanded in f64 and narrowed once, its descriptor placed the same way. It is taken only where it is the exact sample's record bit for bit. No `x₀` or `J_D` is uploaded; `AT_F32_FLOOR` is read on the CPU from the starts, with nothing read back.
+- **A tier-3 map's** sample (a map with no exact or implicit slopes) takes no patch: its record holds the sample's own f64 evaluation, narrowed once.
 
-**Which quads take the patch** (R-990, RQ-798 (a″); REQ-DEC-063). Past R-90's switch a quad takes the one-cell patch only where this check admits it, and is exact per sample elsewhere, at any depth:
+**Which quads take the patch, and which of their samples.** From level 20 a quad has a patch where its chart has slopes, its footprint meets no site where the decode kinks, and its centre, four corners and four edge midpoints all decode to a system. Each stored number then has a bound: twice the patch's largest miss at those eight outer points, plus 8 f64 ulps of what the decode sums, the slice centre included. A sample is patched where every number plus and minus its bound narrows to one f32; every other sample is decoded, at any depth (`principia_deep_zoom.md` §2).
 
-- at its four corners and four edge midpoints, the exact f64 evaluation and the patch's f64 prediction differ, in every component, by at most 4/5 of the bound, the bound being half an f32 ulp of the component's own value, so that admitted records are within one f32 step of exact; and the two agree in tag, branch and sheet;
-- its footprint meets no site REQ-DEC-058 flags (REQ-CHART-129's per-footprint flag and REQ-CHART-130's `Seam` mask, extended to the switch's footprint test);
-- where a component crosses zero inside the quad, that component is compared at the f32 ulp of the quad's smallest value of that component, not at the checked points' own values, that value and how a crossing is detected being REQ-DEC-064's definition; and where a component's samples drop a binade below the checked points' without crossing zero, or the checked points themselves span two binades, that component is compared at the f32 ulp of the quad's smallest sample magnitude (R-1006, RQ-811 (b)), so that every admitted sample is within one f32 step of exact.
-
-**The forward table** (R-926 items 6 and 11; R-935 under RQ-758 and RQ-766). Each quad's forward table, window position to state, is built on the CPU, and no inverse is anywhere on that path. Above R-90's switch it has one exact node per sample; past it, on a quad R-990's check admits, it is one cell, the centre `x₀` and the slopes `J_D`, which is the linearised decoder, the slopes a tier-1 (exact, dual numbers) or tier-2 (implicit) map's, with central differences at R-633's step only their check. R-90's "adjacent samples give bitwise-identical ICs" compares the narrowed f32 records, the starting states the integrator reads. What the integrator receives from the table is the records formed from it (R-989).
+**The forward table.** Each quad's forward table, window position to state, is built on the CPU, and no inverse is anywhere on that path. It has one node per sample: past level 20 a node comes from the quad's one-cell patch, the centre `x₀` and the slopes `J_D`, where that is its exact decode's start bit for bit, and from the exact decode elsewhere (`principia_deep_zoom.md` §2). What the integrator receives from the table is the records formed from it.
 
 ### Fragment side
 
@@ -226,12 +222,7 @@ function resolve(vs: ViewState, sk: SimKey, rc: RenderConfig): Lowered {
 
   const dispatch = quadsFor(vs).map(quad => ({
     pipeline: pipelines.get(computeKey),           // pre-built monomorphised SPIR-V variant (Part 4)
-    quadUniforms: { c: quad.c, h: quad.h, x0: quad.x0, J: quad.J,
-                    T: quad.T, decodeMode: (quad.collapsed || quad.depth > SWITCH) ? LIN : FULL },
-                    // R-90: LIN once the full decoder's adjacent samples give bitwise-identical ICs
-                    //   (quad.collapsed), or past SWITCH = ℓ_switch = 20, an upper bound — whichever first
-                    // quad.collapsed: the per-quad flag set when the full decoder's adjacent samples give
-                    //   bitwise-identical ICs (R-90; scheduler Part 5, DECODE_MODE)
+    quadUniforms: { c: quad.c, h: quad.h, T: quad.T },   // the records carry the starts; no x₀, J_D or decode mode
     workgroups: samplesPerQuad(sk.tier),           // N×N per quad (memory-tiers §1)
   }));
 

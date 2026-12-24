@@ -1,10 +1,10 @@
-//! The canvas's code views as the capture shows them: Pipeline WGSL is the assembler's text for the graph and Node WGSL
-//! the selected node's own code, each drawn as it is, character for character. Pass criteria, fixed before the first
+//! The code as the capture shows it: Pipeline WGSL is the assembler's text for the graph and the Edit WGSL dialog the
+//! selected node's own code, each drawn as it is, character for character. Pass criteria, fixed before the first
 //! run:
 //! - The text a code view lays out is its text, byte for byte, tabs, trailing spaces and all; against a re-rendering of
 //!   it, its tabs spread to spaces.
 //! - The `pipeline_wgsl` step's capture shows the content's Pipeline WGSL, the assembler's for the mock's graph, and the
-//!   `node_wgsl` step's after `click_node` the colour node's own code; against the capture with no step, which shows
+//!   `edit_wgsl` step's after `click_node` the colour node's own code; against the capture with no step, which shows
 //!   neither.
 
 use std::sync::Arc;
@@ -67,7 +67,7 @@ fn the_pipeline_and_node_wgsl_scenarios_show_the_generated_code() {
         .expect("its code");
     let pipeline_view = shown(&canvas, &[Step::View(View::Pipeline)]);
     check_shows(&pipeline_view, &pipeline, "Pipeline WGSL");
-    let node_view = shown(&canvas, &[Step::ClickNode, Step::View(View::Node)]);
+    let node_view = shown(&canvas, &[Step::ClickNode, Step::EditWgsl]);
     check_shows(&node_view, &own, "the colour node's code");
     let graph_view = shown(&canvas, &[Step::ClickNode]);
     rejects("the graph view", || {

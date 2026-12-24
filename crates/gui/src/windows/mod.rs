@@ -156,7 +156,9 @@ pub fn opened_by(id: &str) -> Option<Window> {
         "run" => Some(Window::Run),
         "profiler" => Some(Window::Profiler),
         "export" => Some(Window::Export),
-        crate::explore::footer::FOOTER => Some(Window::Console),
+        crate::explore::footer::FOOTER | crate::stain::PROBLEMS | crate::stain::tools::CONSOLE => {
+            Some(Window::Console)
+        }
         _ => None,
     }
 }

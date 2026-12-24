@@ -51,13 +51,19 @@ pub struct Allowed {
 }
 
 /// The reads the product has, with the functions that lead to them.
-pub const ALLOWED: [Allowed; 14] = [
+pub const ALLOWED: [Allowed; 16] = [
+    Allowed {
+        path: "crates/engine/src/dispatch/readback.rs",
+        names: &["new", "whole", "read_after", "ready", "wait", "sections"],
+        purpose: Purpose::Snapshot,
+        why: "the one staging buffer the survey's reads go through: `ready` never waits, `wait` is a worker thread's",
+    },
     Allowed {
         path: "crates/engine/src/flat_grid.rs",
         names: &[
             "read",
-            "read_word",
             "states",
+            "states_and_words",
             "marks",
             "words",
             "reductions",
@@ -74,6 +80,7 @@ pub const ALLOWED: [Allowed; 14] = [
         path: "crates/engine/src/quadtree/gpu.rs",
         names: &[
             "run",
+            "marched",
             "field",
             "stored",
             "stored_until",
@@ -85,6 +92,14 @@ pub const ALLOWED: [Allowed; 14] = [
         ],
         purpose: Purpose::Snapshot,
         why: "a GPU quad's slot states and words, read once when its march has ended or its kept survey has settled at a landing, for the quad cache to keep as it keeps the CPU's; and a control's read of the kept survey's marks",
+    },
+    Allowed {
+        path: "crates/engine/src/field/kept.rs",
+        names: &["step"],
+        purpose: Purpose::Snapshot,
+        why: "a kept march stepped from the calling thread, by default its whole landing, so a device's reads as \
+              `to_checkered` does; the page, which alone steps one, marches on the CPU, and a GPU source there needs \
+              a read that never waits first",
     },
     Allowed {
         path: "crates/engine/src/decode_dispatch.rs",

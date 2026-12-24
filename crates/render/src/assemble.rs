@@ -340,7 +340,7 @@ pub mod grammar;
 pub mod matters;
 pub mod params;
 
-pub use declare::{code_text, key_text, Control, ControlLine, Described, Glyph};
+pub use declare::{code_text, key_text, Control, ControlLine, Described, Glyph, Pictogram};
 
 /// A uniform's type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1751,6 +1751,17 @@ fn source(
                 .map(|text| (text, stain.declarations[i].uniforms.as_slice()))
         });
     out.push_str(&projection(projecting)?);
+    out.push_str(&crate::colour::scalar_field::library(
+        live.iter()
+            .filter(|i| !dropped.nodes.contains(i))
+            .filter_map(|&i| stain.text(i)),
+    ));
+    let (lanes, set_sample) = crate::sample_lane::placed(
+        live.iter()
+            .filter(|&&i| !dropped.nodes.contains(&i))
+            .filter_map(|&i| stain.text(i)),
+    );
+    out.push_str(&lanes);
     let first = prelude::uniforms_binding();
     let mut uniforms = Vec::new();
     let mut standard_nodes: Vec<usize> = Vec::new();
@@ -1841,6 +1852,10 @@ fn source(
             });
             extra.push("uniforms");
         }
+        if calls_by_name(&text, &[UPSTREAM]) {
+            out.push_str(&upstream(stain, &live, i, dropped, &standard_nodes));
+            extra.push(UPSTREAM);
+        }
         let _ = writeln!(
             out,
             "\n// Node {i}: {}, {}.",
@@ -1863,12 +1878,11 @@ fn source(
             standard_nodes.push(i);
         }
     }
-    out.push_str(&shade(
-        stain,
-        &live,
-        arm.is_some(),
-        dropped,
-        &standard_nodes,
+    let walk = shade(stain, &live, arm.is_some(), dropped, &standard_nodes);
+    out.push_str(&walk.replacen(
+        SHADE_AT_BEGINS,
+        &format!("{SHADE_AT_BEGINS}{set_sample}"),
+        1,
     ));
     out.push_str(arm.unwrap_or(PRESENTATION_HOOK));
     Ok((out, uniforms))
@@ -1928,37 +1942,98 @@ fn label(occupant: &Occupant) -> String {
     }
 }
 
-/// `shade(ctx)`, which walks the live nodes in canonical order, each after the nodes that feed it, and returns what
-/// `OUT` reads: a colour as it is, a value as a grey, nothing as the flat mid-grey; with `shade_at` and `shade_sample`
-/// ([`shade_functions`]).
-fn shade(
+/// Whether the node text `text` calls one of the functions `names` and it is not its own.
+pub(crate) fn calls_by_name(text: &str, names: &[&str]) -> bool {
+    // The word is looked for before the text is lexed: most texts hold none.
+    let names: Vec<&str> = names.iter().copied().filter(|n| text.contains(n)).collect();
+    if names.is_empty() {
+        return false;
+    }
+    let toks = tokens(text).0;
+    let sig: Vec<&str> = toks
+        .iter()
+        .filter(|(t, ..)| !matches!(t, Tok::Comment | Tok::Space))
+        .map(|&(_, a, b)| &text[a..b])
+        .collect();
+    names.iter().any(|n| {
+        let called = sig.windows(2).any(|w| w[0] == *n && w[1] == "(");
+        called && !sig.windows(2).any(|w| w[0] == "fn" && w[1] == *n)
+    })
+}
+
+/// The function a node calls for what arrives at its first in-port at another context, `upstream(at) -> vec4<f32>`:
+/// how a derivative or an average reads its input beside the sample. The assembler writes one for each node that calls
+/// it ([`upstream`]).
+pub const UPSTREAM: &str = "upstream";
+
+/// Node `i`'s `upstream(at)`: the walk of the nodes behind its first in-port, run again on the context `at`, packed as
+/// an input is; the zero field where nothing is wired.
+// Don't give a node its inputs' values at a few fixed places instead: the node chooses where, by its own parameters.
+fn upstream(
     stain: &Stain,
     live: &[usize],
-    debug: bool,
+    i: usize,
     dropped: &Dropped,
     standard: &[usize],
 ) -> String {
-    let mut out = String::new();
-    let gone = |i: usize| dropped.nodes.contains(&i);
-    let type_of =
-        |i: usize| out_type(stain.nodes[i].kind, stain.shapes[i]).unwrap_or(PortType::Vec3);
-    // A node's value as a context input: a field as it is, a colour with a zero fourth lane, a value as a grey.
-    let pack = |j: usize| match type_of(j) {
+    let from = stain.nodes[i].inputs.first().copied().flatten();
+    let mut behind = BTreeSet::new();
+    let mut next: Vec<usize> = from.into_iter().collect();
+    while let Some(j) = next.pop() {
+        if behind.insert(j) {
+            next.extend(stain.nodes[j].inputs.iter().flatten());
+        }
+    }
+    let nodes: Vec<usize> = live
+        .iter()
+        .copied()
+        .filter(|j| behind.contains(j))
+        .collect();
+    // The walk's nodes set only the inputs they are wired; `at` still holds the caller's.
+    format!(
+        "\n// What arrives at node {i}'s first in-port at the context `at`.\n\
+         fn n{i}_{UPSTREAM}(at: Ctx) -> vec4<f32> {{\n    \
+         var ctx = at;\n    \
+         ctx.inputs = array<Field, {MAX_INPUTS}>();\n    \
+         ctx.input_count = 0u;\n\
+         {}    return {};\n}}\n",
+        walk(stain, &nodes, dropped, standard),
+        from.map_or_else(|| "vec4<f32>()".to_owned(), |j| packed(stain, j)),
+    )
+}
+
+/// The type on node `i`'s out-port.
+fn type_of(stain: &Stain, i: usize) -> PortType {
+    out_type(stain.nodes[i].kind, stain.shapes[i]).unwrap_or(PortType::Vec3)
+}
+
+/// Node `j`'s value `v<j>` as a context input: a field as it is, a colour with a zero fourth lane, a value as a grey.
+fn packed(stain: &Stain, j: usize) -> String {
+    match type_of(stain, j) {
         PortType::Field => format!("v{j}"),
         PortType::Vec3 => format!("vec4<f32>(v{j}, 0.0)"),
         PortType::F32 => format!("vec4<f32>(v{j}, v{j}, v{j}, 0.0)"),
-    };
-    let colour_of = |j: usize| match type_of(j) {
+    }
+}
+
+/// Node `j`'s value `v<j>` as a colour.
+fn coloured(stain: &Stain, j: usize) -> String {
+    match type_of(stain, j) {
         PortType::F32 => format!("vec3<f32>(v{j})"),
         _ => format!("v{j}"),
-    };
-    for &i in live {
+    }
+}
+
+/// The statements that give each of `nodes`, in order, its value `v<i>` from the context `ctx` and the values before it.
+fn walk(stain: &Stain, nodes: &[usize], dropped: &Dropped, standard: &[usize]) -> String {
+    let mut out = String::new();
+    for &i in nodes {
         let n = &stain.nodes[i];
         let shape = stain.shapes[i].unwrap_or(Shape::Colour);
-        if gone(i) {
+        if dropped.nodes.contains(&i) {
             // A dropped node is still named: what reads it provably does not read it into the picture, so its type's
             // zero stands in.
-            let zero = match type_of(i) {
+            let zero = match type_of(stain, i) {
                 PortType::Field => "vec4<f32>()",
                 PortType::Vec3 => "vec3<f32>()",
                 PortType::F32 => "0.0",
@@ -1977,7 +2052,7 @@ fn shade(
             .collect();
         for &(k, j) in &fields {
             if !dropped.inputs.contains(&(i, k)) {
-                let _ = writeln!(out, "    c{i}.inputs[{k}] = {};", pack(j));
+                let _ = writeln!(out, "    c{i}.inputs[{k}] = {};", packed(stain, j));
             }
         }
         if shape.variadic() {
@@ -1994,13 +2069,28 @@ fn shade(
                 .first()
                 .copied()
                 .flatten()
-                .map_or_else(|| "vec3<f32>()".to_owned(), colour_of);
+                .map_or_else(|| "vec3<f32>()".to_owned(), |j| coloured(stain, j));
             format!(", {j}")
         } else {
             String::new()
         };
         let _ = writeln!(out, "    let v{i} = {function}(c{i}{rgb});");
     }
+    out
+}
+
+/// `shade(ctx)`, which walks the live nodes in canonical order, each after the nodes that feed it, and returns what
+/// `OUT` reads: a colour as it is, a value as a grey, nothing as the flat mid-grey; with `shade_at` and `shade_sample`
+/// ([`shade_functions`]).
+fn shade(
+    stain: &Stain,
+    live: &[usize],
+    debug: bool,
+    dropped: &Dropped,
+    standard: &[usize],
+) -> String {
+    let mut out = walk(stain, live, dropped, standard);
+    let gone = |i: usize| dropped.nodes.contains(&i);
     let tail = stain.nodes[stain.out()].inputs.first().copied().flatten();
     match tail {
         Some(j) => {
@@ -2018,10 +2108,10 @@ fn shade(
                 let _ = writeln!(
                     out,
                     "    let shown = {};\n    let out = select(PRESENT_INVALID, shown, is_finite(shown.x) && is_finite(shown.y) && is_finite(shown.z));",
-                    colour_of(j)
+                    coloured(stain, j)
                 );
             } else {
-                let _ = writeln!(out, "    let out = {};", colour_of(j));
+                let _ = writeln!(out, "    let out = {};", coloured(stain, j));
             }
         }
         None => {
@@ -2035,12 +2125,15 @@ fn shade(
     shade_functions(&out, debug)
 }
 
+/// How `shade_at`'s body begins ([`shade_functions`]).
+const SHADE_AT_BEGINS: &str = "    var ctx: Ctx;\n";
+
 /// `shade(ctx)` with the body `walk`, the statements that leave the graph's colour in `out`, a graph's walk ([`shade`])
 /// or the fallback's one statement ([`fallback`]); `shade_at`, which reads sample `i` into a context with its screen,
 /// quad, tile and validity lanes and shades it; and `shade_sample`, the same with the screen, quad and tile lanes
 /// absent (the absence NaN) and the validity lane unclassified, no sample forbidden, for a pass that places no quad
 /// (REQ-COL-102). With `debug`, `shade_at` returns the debug view's arm over the walk's colour,
-/// `debug_view(ctx.validity.forbidden, ctx.sample, ctx.frag_xy, shade(ctx))` (REQ-COL-109).
+/// `debug_view(ctx.validity.forbidden, ctx.sample, ctx.frag_xy, shade(ctx))`.
 fn shade_functions(walk: &str, debug: bool) -> String {
     let mut out = String::from(
         "\n// The generated walk of the graph, in backbone order (render contract Part 2): sources → colour / brightness \

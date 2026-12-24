@@ -1,31 +1,15 @@
-// The outcome state's canonical default palette (colour_composition §1.4; R-77, R-444 to R-447; REQ-COL-002,
-// REQ-COL-101, REQ-COL-103, REQ-COL-108), a built-in occupant of the `colour` slot. The outcome view shows physical
-// outcomes only, in nine classes (R-444), read from `state` and the `detail` union alone (payload §2): a collision's
-// colour is its pair's, an escape's its body's (0-based inside, R-22), `detail = 3` the triple collision's or the triple
-// ejection's. `t_end_step` is not read: a collision at `t_end_step == 0` draws its pair's or the triple collision's
-// colour (R-445). Black, bounded / nothing yet, means nothing has happened yet (R-446): `bounded`, `running`,
-// `sim_failed` of every `detail` and a reserved `state` code all draw it, never the "not yet" stipple or the hatch,
-// which stay the debug views' and every other field's. It is a presentation view and draws no hatch (R-467): its first
-// test is the sample's chart classification, `ctx.validity.forbidden` (REQ-COL-102; colour_composition §3's validity
-// lane), the chart's own and never the payload's `decode_failed` detail; a sample the chart classifies as not a system
-// draws the canvas background, `canvas_background()`, the uniform its caller sets to the colour its window is cleared
-// to, blank, never a palette colour (R-467, R-470); and a `decode_failed` sample of every `detail` and tag draws it
-// too, as a pixel that is not a system (R-511).
+// One flat colour per outcome class, nine in all, read from `state` and `detail`: a collision takes its pair's colour,
+// an escape its body's, and `detail = 3` the triple collision's or the triple ejection's. `bounded`, `running`, every
+// `sim_failed` and a reserved `state` are all "bounded / nothing yet". A sample that is not a system, outside the chart
+// (`ctx.validity.forbidden`) or `decode_failed`, draws the canvas background and never the hatch, which belongs to the
+// debug views.
 //
-// Each class's swatch is a node param, so editing one changes only its class and recompiles nothing (REQ-COL-002;
-// lowering Part 3): a linear RGB colour, the colour slot's space (render contract Part 2), as a field ramp's
-// `INVALID_COLOUR` is, its default each channel the f32 nearest the sRGB decode of the 8-bit code given beside it. The
-// fragment returns it unchanged, so a swatch renders the same bits on every backend. Two named sets (R-447;
-// REQ-COL-103): the sRGB palette, the default, and the OKLab-uniform variant, each class at its own OKLab hue at L =
-// 0.72 and C = 0.123, bounded staying #141418; each set's swatches are params of their own, so editing one leaves the
-// other unchanged, and `swatch_set` selects the set shown, 0 the sRGB palette, 1 the variant. The labels are R-449's
-// names as shown, 1-based. The CPU twin is `crates/render/src/colour/outcome.rs`.
+// The swatches are uniforms, so editing one recompiles nothing. They are linear RGB, each channel the f32 nearest the
+// sRGB decode of the code beside it, and are returned unchanged, so every backend draws the same bits. `swatch_set`
+// picks the set: 0 sRGB, 1 OKLab-uniform, each colour there at its own hue at L = 0.72 and C = 0.123. The CPU twin is
+// `crates/render/src/colour/outcome.rs`: change both.
 //
-// The categorical filter (colour_composition §1.4; REQ-COL-019): `class_mask` shows class k, its index in the sRGB
-// table's order, bounded / nothing yet 0 to triple ejection 8, where bit k is set, and mutes every other class by
-// `cat_mute` (`shaders/wgsl/lib/palette.wgsl`; REQ-COL-058); every bit set, the default, shows every class. A sample
-// with no class, one the chart classifies as not a system or a `decode_failed` sample, draws the canvas background
-// whatever the mask.
+// `class_mask` shows class k where bit k is set, in the order of the sRGB set, and mutes the others (`cat_mute`).
 //
 // The set shown: 0 the sRGB palette (the default), 1 the OKLab-uniform variant.
 // @name Outcome palette
@@ -35,7 +19,7 @@
 // @glyph swatches "sRGB palette"
 // @uniform swatch_set: u32 = 0 [0, 1]
 // @control swatch_set choice("sRGB palette", "OKLab-uniform") "Swatch set" order 0
-// The sRGB palette (R-444, R-445).
+// The sRGB palette.
 // bounded / nothing yet, black: #141418.
 // @uniform bounded: vec3<f32> = (0.00699541, 0.00699541, 0.009134059)
 // @control bounded colour "bounded / nothing yet" in "sRGB palette" order 2
@@ -63,7 +47,7 @@
 // triple ejection (an escape, detail = 3), purple: #611597.
 // @uniform triple_ejection: vec3<f32> = (0.11953843, 0.007499032, 0.30946892)
 // @control triple_ejection colour "triple ejection" in "sRGB palette" order 10
-// The OKLab-uniform variant (R-447), each chromatic class at OKLab L = 0.72, C = 0.123 and its hue.
+// The OKLab-uniform variant, each chromatic class at OKLab L = 0.72, C = 0.123 and its hue.
 // bounded / nothing yet: #141418.
 // @uniform oklab_bounded: vec3<f32> = (0.00699541, 0.00699541, 0.009134059)
 // @control oklab_bounded colour "bounded / nothing yet" in "OKLab-uniform" order 11
@@ -130,8 +114,8 @@ fn outcome_swatch(ctx: Ctx) -> vec3<f32> {
     return select(uniforms.bounded, uniforms.oklab_bounded, v);
 }
 
-// The sample's class, its index in the sRGB table's order (R-448's rank), or -1 for a sample with no class: one the
-// chart classifies as not a system, or a `decode_failed` sample (R-467, R-511).
+// The sample's class, its index in the sRGB table's order, or -1 for a sample with no class: one the
+// chart classifies as not a system, or a `decode_failed` sample.
 fn outcome_class(ctx: Ctx) -> i32 {
     let classed = !ctx.validity.forbidden && ctx.sample.state != STATE_DECODE_FAILED;
     if (!classed) {

@@ -32,7 +32,8 @@ use kernel::chart::Latent;
 const N: usize = 16;
 const HORIZON: f64 = 20.0;
 const WORKERS: usize = 4;
-const PER_FRAME: usize = 256;
+/// A paced frame's work: 256 samples of the horizon's 160 landings and one each.
+const PER_FRAME: u64 = 256 * 161;
 
 /// The app's zero view at the horizon.
 fn zero_view() -> SimConfig {

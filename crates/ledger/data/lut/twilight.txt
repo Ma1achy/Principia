@@ -1,6 +1,8 @@
-# matplotlib's published `twilight` colour map table, transcribed verbatim (R-122): `_twilight_data` in
+# matplotlib's published `twilight` colour map table, transcribed verbatim: `_twilight_data` in
 # lib/matplotlib/_cm_listed.py, matplotlib 3.8.0 (https://github.com/matplotlib/matplotlib, tag v3.8.0;
 # the file's SHA-256 86980cc7b6e3c49c799e5d4f6d0bda0835011d07fc9e3691accda231a05e64e3).
+# Licence: matplotlib's own (LICENSE, PSF-based). The author's repository, https://github.com/bastibe/twilight, states
+# none, so this table is not CC0, public domain, CC BY or CC BY-SA.
 # 510 stops, in order; each line one stop's sRGB-encoded red, green and blue in [0, 1], as the source writes them.
 0.88575015840754434 0.85000924943067835 0.8879736506427196
 0.88378520195539056 0.85072940540310626 0.88723222096949894

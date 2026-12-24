@@ -12,6 +12,7 @@
 // @about A field's value through a curve and a gradient, with every kind of setting the editor draws.
 // @maps its field [lin, 0 to 1]
 // @glyph swatches "Tints"
+// @picture lines "0,0 0.5,0.7 1,1"
 // @mode 14
 // @symbol t
 // @unit bands
@@ -70,5 +71,9 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     let tint = mix(uniforms.cool, uniforms.warm, 0.5 + 0.5 * cos(uniforms.hue));
     let keep = vec3<f32>(f32(uniforms.mask & 1u), f32((uniforms.mask >> 1u) & 1u), f32((uniforms.mask >> 2u) & 1u));
     let pick = uniforms.sites.items[0u].xyz * f32(uniforms.sites.count) * f32(uniforms.picture);
-    return (ramp * tint + pick + mix(uniforms.first, uniforms.second, 0.0)) * keep + 0.0 * uniforms.measured.x;
+    var opposite = ctx;
+    opposite.sample.n = -ctx.sample.n;
+    let pattern = nhat_harmonic(5u, ctx.sample.n) * noise_octaves(ctx.sample.n, 4.0) * upstream(opposite).x;
+    let landmark = site_physics(vec3<f32>(ctx.ic.m0, ctx.ic.m1, ctx.ic.m2), 0u);
+    return (ramp * tint + 0.1 * pattern * landmark + pick + mix(uniforms.first, uniforms.second, 0.0)) * keep + 0.0 * uniforms.measured.x;
 }

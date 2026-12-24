@@ -107,7 +107,7 @@ expected to stress; the measurement decides.
 | `cold-start` | launch to the first presented frame, and to settled, on the default chart | shader compile and pipeline creation (separately), first frame, time to settled | budget |
 | `settle-<chart>` | a static view settling, one per chart in the set below | time to converge; `sea_fraction` recorded, since the cost is a property of the field | eps / budget |
 | `pan-nearfield` | a fixed pan across Burrau near-field | `frame_ms` during motion, frac over 41.7 ms, churn | budget |
-| `zoom-ladder` | zoom in by powers of two to depth 44 and back, on an O(1) chart coordinate | frame time per depth; the f32 → linearised switch; the deep-zoom floor | budget / cap |
+| `zoom-ladder` | zoom in by powers of two to depth 44 and back, on an O(1) chart coordinate | frame time per depth; the switch to patched starts; the f32 floor | budget / cap |
 | `playhead-march` | fixed view, playhead 0 → `T_horizon` at normal speed | per-frame integration cost under lockstep | budget |
 | `scrub` | fixed view, jumps back and forth across the playhead | re-reduction cost of a playhead change (`reproj`) | budget |
 | `tilt-drag` | a two-angle tilt drag (re-integrates every frame) | worst case for the cache | budget / cap |

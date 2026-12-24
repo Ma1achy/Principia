@@ -1306,7 +1306,7 @@
   - TASK-M5-04
 - id: TASK-M6-08
   milestone: C6
-  title: 'The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform'
+  title: 'The decoder switchover and AT_F32_FLOOR: which starts come from a patch, and where f32 runs out'
   depends_on:
   - TASK-M6-01
   - TASK-M6-02
@@ -1440,6 +1440,7 @@
   - TASK-M5-23
 - id: TASK-M7-07
   milestone: C7
+  status: done
   title: The seamless LUT sphere and analytic Cubehelix
   depends_on:
   - TASK-M7-78
@@ -1447,6 +1448,7 @@
 - id: TASK-M7-09
   milestone: C7
   title: ScalarField sources, derived operators and the physics site generators
+  status: done
   depends_on:
   - TASK-M7-78
   - TASK-M7-06
@@ -1766,6 +1768,7 @@
   - TASK-M8-66
 - id: TASK-M7-50
   milestone: C7
+  status: done
   title: 'Replace-L''s keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default'
   depends_on:
   - TASK-M7-48
@@ -1887,9 +1890,15 @@
 - id: TASK-M7-72
   milestone: C7
   title: Contours of any registered primitive
+  status: done
   depends_on:
   - TASK-M2-66
   - TASK-M7-43
+- id: TASK-M7-94
+  milestone: C7
+  title: The figure's lines kept in a GPU buffer, sent again only when they change
+  depends_on:
+  - TASK-M7-72
 - id: TASK-M7-73
   milestone: C7
   title: The five table debug views
@@ -2279,6 +2288,7 @@
 - id: TASK-M8-59
   milestone: C8
   title: 'Listen, 2: the voices, the 39 instruments and makeVoice, strikes on the trajectory''s beats, the events and the effects'
+  status: done
   depends_on:
   - TASK-M8-12
   - TASK-M8-38

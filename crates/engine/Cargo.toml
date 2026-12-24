@@ -93,6 +93,12 @@ dx12 = ["wgpu/dx12", "dep:windows"]
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", optional = true, default-features = false, features = ["Win32_Graphics_Direct3D_Dxc", "Win32_System_LibraryLoader"] }
 
+# The memory free on the desktop's three systems (`memory::device`): one reading each, from the system's own call.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+
 # The browser's clock: `std::time::Instant` and `SystemTime` panic on wasm32-unknown-unknown, and web-time is their stand-in there.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-time = "1"
+# `navigator.deviceMemory`, read by name (`memory::device`): web-sys has no binding to it.
+js-sys = "0.3"

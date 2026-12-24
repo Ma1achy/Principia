@@ -38,6 +38,7 @@ pub const DECLARATIONS: &[Row] = &[
     row("about", "// @about <text>", "One sentence on what the node does."),
     row("maps", "// @maps <input> [<scale>]", "What the node's input means and its scale, written into the editor's \"maps … → …\" line."),
     row("glyph", "// @glyph <glyph>", "The state glyph drawn under the title."),
+    row("picture", "// @picture <picture>", "The small picture beside the node's name in a list and on a dropdown's face; without one, its glyph's."),
     row("mode", "// @mode <n>", "Makes a map one of the map modes, the `n`th of them: a map in one mode goes to another when it is given what it does not take."),
     row("control", "// @control <uniform> <control> \"<label>\" [clauses]", "How one uniform is edited; at most one line a uniform."),
     row("id", "// @id <id>", "The node's identity: one to eight segments of `a`–`z`, `A`–`Z`, `0`–`9`, `_` and `-` joined by `/`, never a path."),
@@ -77,6 +78,26 @@ pub const GLYPHS: &[Row] = &[
     row("ramp", "ramp", "A ramp from full to dark, what a brightness does."),
     row("gradient", "gradient", "The first gradient control's stops."),
     row("none", "none", "Nothing."),
+];
+
+/// The pictures a `@picture` line names.
+pub const PICTURES: &[Row] = &[
+    row("text", "text \"<text>\"", "One to four characters."),
+    row(
+        "steps",
+        "steps \"<#rrggbb> …\"",
+        "Flat colours side by side, sRGB.",
+    ),
+    row(
+        "gradient",
+        "gradient \"<#rrggbb> …\"",
+        "Colours run into each other, evenly spaced, sRGB.",
+    ),
+    row(
+        "lines",
+        "lines \"<x>,<y> <x>,<y> … | …\"",
+        "Lines through points of the unit square, y up.",
+    ),
 ];
 
 /// The clauses a `@control` line takes after its label, each once, in any order.
@@ -178,6 +199,26 @@ pub const READ_SIDE: &[Row] = &[
         "lut<N>_at(l, x)",
         "The lut `l` at `x` in `[0, 1]`.",
     ),
+    row(
+        "upstream",
+        "upstream(ctx)",
+        "What arrives at the first input were the sample `ctx`: change `ctx.sample.n` to read it beside the sample's direction.",
+    ),
+    row(
+        "nhat_harmonic",
+        "nhat_harmonic(k, n)",
+        "The `k`th real spherical harmonic at the direction `n`, from ℓ = 1, m = −1 to ℓ = 3, m = 3, over its largest magnitude.",
+    ),
+    row(
+        "noise_octaves",
+        "noise_octaves(n, f)",
+        "Noise in `[0, 1)` at the direction `n`, finer for a larger `f`.",
+    ),
+    row(
+        "site_physics",
+        "site_physics(m, i)",
+        "A landmark's direction at the masses `m`: `i` 0 to 2 the collision of bodies 2–3, 1–3 and 1–2, 3 to 5 Euler's with body 1, 2 and 3 between, 6 and 7 Lagrange's.",
+    ),
 ];
 
 /// The declaration words [`super::declare`] reads, in table order.
@@ -216,6 +257,7 @@ pub fn tables() -> Vec<Table> {
         t("Control clauses", "After the label, each at most once, in any order.", CONTROL_CLAUSES),
         t("Formats", "For a `format` clause.", FORMATS),
         t("Glyphs", "For a `@glyph` line.", GLYPHS),
+        t("Pictures", "For a `@picture` line.", PICTURES),
         t("Port clauses", "After a `@port` line's label, each at most once.", PORT_CLAUSES),
         t("Subtypes", "For an `accepts` clause.", SUBTYPES),
         t("Uniform types", "Beyond numbers and short vectors; each takes no range.", UNIFORM_TYPES),

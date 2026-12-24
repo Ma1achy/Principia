@@ -10,6 +10,11 @@
 //! the GPU's quad differs from the CPU's only by the survey's arithmetic on the device (speed-first, f32, its own
 //! compiler), never by the layout or the bookkeeping.
 //!
+//! **Nothing waits on the frame's thread.** The source is the march's own ([`Threaded`]): a job is submitted, polled and
+//! cancelled without touching the device, and its worker reads the device back without holding it
+//! ([`crate::dispatch::readback`]). A job is delivered unless it was cancelled, whatever plane it is of: which jobs the
+//! view has left behind is the planner's to say ([`super::planner::superseded`]).
+//!
 //! **Two runs of the survey.** [`OnGpu`] dispatches it on a device in rounds of the register's chunk, each ended at a
 //! landing, so no dispatch trips a driver's watchdog and a cancelled quad stops at the next round. [`OnCpu`] runs the
 //! same lane functions on the host ([`crate::flat_grid::cpu_rounds`]): what the GPU's kernel computes, without a GPU,
@@ -25,6 +30,7 @@ use kernel::driver::failure::failed_shadow;
 use kernel::driver::ticks::Ticks;
 use kernel::payload::{sd_detail, sd_state};
 use kernel::stage::survey::{load_state, record_words, state_words, store_state};
+use ledger::constants::GPU_JOBS_IN_FLIGHT;
 
 use super::device::{Device, Gpu, ModuleHash};
 use super::march::Threaded;
@@ -32,11 +38,10 @@ use crate::checkerboard::Checker;
 use crate::compute::ComputeError;
 use crate::contract::sim_config::{EscapeRule, Integrator, SimConfig};
 use crate::field::kept::check_landing;
-use crate::field::record::narrow_descriptor;
 use crate::field::{
     Cancel, Field, FieldBackend, FieldError, Kept, Marcher, Outcome, Record, Stored,
 };
-use crate::first_slice::{narrow, uniforms_for, MarchKey};
+use crate::first_slice::{uniforms_for, MarchKey};
 use crate::flat_grid::{
     cpu_rounds, cpu_rounds_on, survey_uniforms, Chunk, CpuSurvey, FlatGrid, Index, Slots, Survey,
     SurveyModes,
@@ -152,6 +157,19 @@ fn pipeline(e: ComputeError) -> FieldError {
     FieldError::Pipeline(e.0)
 }
 
+/// Every slot of `survey` as its last round left it.
+fn marched(
+    survey: &Survey,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+) -> Result<Marched, FieldError> {
+    let (states, words) = survey
+        .states_and_words(device, queue)
+        .map_err(|e| FieldError::Readback(e.0))?;
+    let words = words.ok_or_else(|| FieldError::Readback("the survey kept no words".into()))?;
+    Ok(Marched { states, words })
+}
+
 impl SurveyRun for OnGpu {
     fn run(
         &self,
@@ -182,14 +200,7 @@ impl SurveyRun for OnGpu {
         if stopped {
             return Ok(None);
         }
-        let states = survey
-            .states(&self.device, &self.queue)
-            .map_err(|e| FieldError::Readback(e.0))?;
-        let words = survey
-            .words(&self.device, &self.queue)
-            .map_err(|e| FieldError::Readback(e.0))?
-            .ok_or_else(|| FieldError::Readback("the survey kept no words".into()))?;
-        Ok(Some(Marched { states, words }))
+        marched(&survey, &self.device, &self.queue).map(Some)
     }
 
     fn keep(
@@ -250,16 +261,7 @@ impl KeptRun for KeptOnGpu {
         if stopped {
             return Ok(None);
         }
-        let states = self
-            .survey
-            .states(&self.device, &self.queue)
-            .map_err(|e| FieldError::Readback(e.0))?;
-        let words = self
-            .survey
-            .words(&self.device, &self.queue)
-            .map_err(|e| FieldError::Readback(e.0))?
-            .ok_or_else(|| FieldError::Readback("the survey kept no words".into()))?;
-        Ok(Some(Marched { states, words }))
+        marched(&self.survey, &self.device, &self.queue).map(Some)
     }
 
     fn bytes(&self) -> usize {
@@ -511,15 +513,7 @@ impl<R: SurveyRun> SurveyField<R> {
         let key = uniforms_for(sim)?;
         let n = marcher.len();
         let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;
-        let decoded = pool.map(n, |i| {
-            marcher.decoded(i).map(|d| {
-                (
-                    narrow(&d.ic),
-                    d.degenerate,
-                    narrow_descriptor(&d.descriptor),
-                )
-            })
-        })?;
+        let decoded = pool.map(n, |i| marcher.start(i, 0))?;
         let mut slots = Slots::with_capacity(flat_grid_of(n).samples());
         for (ic, degenerate, _) in &decoded {
             slots.push(ic, *degenerate, key.radius, marcher.top());
@@ -784,15 +778,7 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         };
         let n = marcher.len();
         let pool = crate::pool::shared().map_err(|e| FieldError::Pool(e.0))?;
-        let decoded = pool.map(n, |i| {
-            marcher.decoded(i).map(|d| {
-                (
-                    narrow(&d.ic),
-                    d.degenerate,
-                    narrow_descriptor(&d.descriptor),
-                )
-            })
-        })?;
+        let decoded = pool.map(n, |i| marcher.start(i, 0))?;
         if cancel.is_set() {
             return Ok(None);
         }
@@ -864,10 +850,12 @@ pub(crate) fn pad(slots: &mut Slots, count: usize) {
     }
 }
 
-/// The quad source over `field`, keyed on `device`: one worker, as the device runs one survey at a time and a second
-/// would only queue behind it.
+/// The quad source over `field`, keyed on `device`: the register's number of quads marched at once, a worker each, the
+/// rest waiting off the device, where a cancel costs nothing. While one quad's round is read back the others' are on
+/// the device.
 pub fn gpu_source<R: SurveyRun + 'static>(field: SurveyField<R>, device: Device) -> Threaded {
-    Threaded::keyed(Arc::new(field), 1, device)
+    let in_flight = GPU_JOBS_IN_FLIGHT.number() as usize;
+    Threaded::keyed(Arc::new(field), in_flight, device)
 }
 
 /// Where `cargo xtask build-kernel` writes the survey's modules: `PRIN_SPIRV_DIR` where set, else this workspace's
@@ -970,5 +958,8 @@ pub fn open_source(
     Ok(gpu_source(SurveyField::new(run), identity))
 }
 
+#[cfg(test)]
+#[path = "gpu/tests/queue.rs"]
+mod queue_tests;
 #[cfg(test)]
 mod tests;

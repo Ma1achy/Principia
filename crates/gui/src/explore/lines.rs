@@ -15,7 +15,7 @@ use engine::render::colour::space::linear_to_srgb;
 use engine::render::lines::axes::{
     build as build_axes, major_values, AxesDrawing, Preset, Scale, TickText,
 };
-use engine::render::lines::contour::{extract, level_range, levels, Grid};
+use engine::render::lines::contour::{extract, set_levels, Grid};
 use engine::render::lines::draw::{build, Drawing, Request, Text};
 use engine::render::lines::expr::Expr;
 use engine::render::lines::ink::{to_linear, Func, Linear};
@@ -115,6 +115,8 @@ pub enum Act {
     All,
     /// Show or hide contour set `i`.
     Set(usize),
+    /// Draw or drop the contours of this registered primitive.
+    Primitive(&'static str),
     /// The axes' setting.
     Axes(Preset),
     /// Show or hide the free-fall plane's landmarks.
@@ -167,6 +169,29 @@ pub fn default_sets() -> Vec<ContourSet> {
     ]
 }
 
+/// The registered primitive `name` as an expression names it.
+fn primitive_expr(name: &str) -> String {
+    format!("[{name}]")
+}
+
+/// The contours of the registered primitive `name`: five lines, each labelled with the name.
+pub fn primitive_set(name: &str) -> ContourSet {
+    let mut line = LineRef::named(SCREEN_CONTOUR);
+    let mut label = Library::default().styles[SCREEN_CONTOUR].label.clone();
+    label.prefix = format!("{name} ");
+    line.overrides.label = Some(label);
+    ContourSet {
+        name: name.to_owned(),
+        visible: true,
+        expr: primitive_expr(name),
+        read_at: ReadAt::StartingState,
+        levels: Levels::Middle(5),
+        log_spacing: false,
+        follow_view: false,
+        line,
+    }
+}
+
 /// The energy set as one of the mock-up's ink and label boards draws it: `plain` (white, no outline, no halo),
 /// `outline` (outline and halo), `smart` (the outline and halo in smart ink), with its labels `on` the line or
 /// `above` it. The names are the board images'.
@@ -200,8 +225,9 @@ pub fn energy_variant(name: &str) -> Option<ContourSet> {
 }
 
 impl LinesState {
-    /// The state a capture asks for: `lines` is `none` (no contour set, no landmarks, no equator), or one of [`energy_variant`]'s names for the energy set
-    /// alone; `axes` is `off` or a [`Preset`]'s name. Nothing given is the app's own start.
+    /// The state a capture asks for: `lines` is `none` (no contour set, no landmarks, no equator), or one of
+    /// [`energy_variant`]'s names for the energy set alone, or a registered primitive's in brackets, `[Q]`; `axes` is
+    /// `off` or a [`Preset`]'s name. Nothing given is the app's own start.
     pub fn from_flags(lines: Option<&str>, axes: Option<&str>) -> Result<Self, String> {
         let mut state = Self::default();
         match lines {
@@ -212,10 +238,15 @@ impl LinesState {
                 state.landmarks = false;
                 state.equator = false;
             }
+            Some(name) if name.starts_with('[') => {
+                let known = engine::contours::primitives().find(|p| primitive_expr(p) == name);
+                let known = known.ok_or_else(|| format!("--lines: no primitive {name}"))?;
+                state.sets = vec![primitive_set(known)];
+            }
             Some(name) => {
                 state.sets = vec![energy_variant(name).ok_or_else(|| {
                     format!(
-                        "--lines is none, plain, outline, smart, lab-on or lab-above, not `{name}`"
+                        "--lines is none, plain, outline, smart, lab-on, lab-above or a [primitive], not `{name}`"
                     )
                 })?];
             }
@@ -289,15 +320,42 @@ impl LinesState {
         self.contours.borrow().busy()
     }
 
+    /// Where the contours of the registered primitive `name` are among the sets, if they are drawn.
+    fn primitive_at(&self, name: &str) -> Option<usize> {
+        let expr = primitive_expr(name);
+        self.sets.iter().position(|s| s.expr == expr)
+    }
+
+    /// Whether the contours of the registered primitive `name` are drawn.
+    pub fn draws_primitive(&self, name: &str) -> bool {
+        self.primitive_at(name).is_some()
+    }
+
+    /// The contour sets that are no primitive's, each with its place among all of them.
+    pub fn own_sets(&self) -> impl Iterator<Item = (usize, &ContourSet)> {
+        let primitive = |s: &ContourSet| s.expr == primitive_expr(&s.name);
+        self.sets
+            .iter()
+            .enumerate()
+            .filter(move |(_, s)| !primitive(s))
+    }
+
     /// Applies what the menu asked for.
     pub fn apply(&mut self, act: &Act) {
         match act {
             Act::All => self.visible = !self.visible,
-            Act::Set(i) => {
-                if let Some(s) = self.sets.get_mut(*i) {
-                    s.visible = !s.visible;
-                }
+            // Don't flip a primitive's set: the menu draws no row here for it, and its own would stay ticked, no lines
+            // drawn.
+            Act::Set(i) if self.own_sets().any(|(k, _)| k == *i) => {
+                self.sets[*i].visible = !self.sets[*i].visible;
             }
+            Act::Set(_) => {}
+            Act::Primitive(name) => match self.primitive_at(name) {
+                Some(i) => {
+                    self.sets.remove(i);
+                }
+                None => self.sets.push(primitive_set(name)),
+            },
             Act::Axes(p) => self.set_axes(*p),
             Act::Landmarks => self.landmarks = !self.landmarks,
             Act::Equator => self.equator = !self.equator,
@@ -428,7 +486,7 @@ pub(crate) fn extract_sets(
             let Some(range) = grid.range() else {
                 return Vec::new();
             };
-            levels(&set.levels, set.log_spacing, level_range(set, held, range))
+            set_levels(set, &grid, range, held)
                 .into_iter()
                 .flat_map(|level| {
                     extract(&grid, level)
@@ -883,6 +941,22 @@ mod tests {
         let default = LinesState::from_flags(None, None).expect("no flag");
         assert!(default.landmarks && default.equator);
         assert!(std::panic::catch_unwind(|| check_none(&LinesState::default())).is_err());
+    }
+
+    // Pass criteria, written before the run: `--lines [name]` draws that primitive's contours alone, for every registered
+    // primitive; a name the registry does not hold is refused. Control: the check fails for another primitive's name.
+    #[test]
+    fn lines_takes_a_primitive_in_brackets() {
+        let check = |flag: &str, name: &str| {
+            let state = LinesState::from_flags(Some(flag), None).expect("a known flag");
+            assert_eq!(state.sets.len(), 1);
+            assert!(state.draws_primitive(name), "{flag} does not draw {name}");
+        };
+        for name in engine::contours::primitives() {
+            check(&format!("[{name}]"), name);
+        }
+        assert!(LinesState::from_flags(Some("[nothing]"), None).is_err());
+        assert!(std::panic::catch_unwind(|| check("[Q]", "tidal ratio")).is_err());
     }
 
     const CLIP: Rect = Rect {
