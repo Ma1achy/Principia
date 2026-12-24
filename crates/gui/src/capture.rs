@@ -1412,7 +1412,7 @@ pub struct Args {
     /// The edits the real engine's key takes after the preset, in order: `--chart <json>` (the chart group, so a tilt or
     /// a mapping) and `--links <json>`.
     pub edits: Vec<engine::contract::set_field::SimField>,
-    /// The production stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
+    /// The stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
     pub stain: Option<String>,
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
     /// state at `T` or at its end; none keeps the capture's own.

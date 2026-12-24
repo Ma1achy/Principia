@@ -321,8 +321,9 @@ fn invariant_gradient_refusals() {
     );
     let config = gate::config(&root(), NAME).expect("gate.json");
     assert_eq!(
-        config.threshold.value, 256.0,
-        "the threshold, REQ-VAL-112's provisional proposal"
+        config.threshold.value,
+        ledger::constants::INVARIANT_GRADIENT_TOL_EPS.number(),
+        "the threshold is the cross-check's tolerance, the register's"
     );
     assert_eq!(
         (

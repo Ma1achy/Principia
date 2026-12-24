@@ -8,12 +8,14 @@
 //! `validation::roundtrip_preset::golden`, TASK-M2-26) on the backend `PRIN_GPU_BACKEND` names (R-206) into an
 //! `Rgba32Float` target and writes the float image (`golden_scene::MAGIC`'s format) to stdout. `golden_harness --list`
 //! prints the scenes, `m1-numeric`'s, then `debug-views`'s, then the structural ones, then the shape sphere's, then the
-//! DECODE preset's, then the ROUNDTRIP preset's.
+//! debug checks' (`validation::check_scene`), then the DECODE preset's, then the ROUNDTRIP preset's.
 
 use std::io::Write as _;
 use std::process::ExitCode;
 
-use validation::{decode_preset, golden_scene, roundtrip_preset, shape_scene, structural_scene};
+use validation::{
+    check_scene, decode_preset, golden_scene, roundtrip_preset, shape_scene, structural_scene,
+};
 
 /// A scene of either kind.
 enum Scene {
@@ -38,6 +40,9 @@ fn run(args: &[&str]) -> Result<(), String> {
             for name in shape_scene::NAMES {
                 println!("{name}");
             }
+            for name in check_scene::NAMES {
+                println!("{name}");
+            }
             for chart in render::presets::DecodeChart::ALL {
                 println!("{}", decode_preset::golden_name(chart));
             }
@@ -52,6 +57,8 @@ fn run(args: &[&str]) -> Result<(), String> {
                 Scene::Structural(structural_scene::scene(name)?)
             } else if shape_scene::NAMES.contains(name) {
                 Scene::Field(shape_scene::scene(name)?.scene)
+            } else if check_scene::NAMES.contains(name) {
+                Scene::Field(check_scene::scene(name)?)
             } else if let Some(chart) = decode_preset::golden_chart(name) {
                 Scene::Decode(decode_preset::golden(chart)?)
             } else if let Some(chart) = roundtrip_preset::golden_chart(name) {

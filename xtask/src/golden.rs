@@ -88,12 +88,19 @@ pub struct Tolerance {
 /// exact tie to even; a value within an ulp of a tie can still land on the other side of it on a backend whose display
 /// shaders compile with fast-math (Metal via wgpu), so a golden near a tie keeps one reference per backend (R-296), as
 /// R-269's half-way fixture (`fixtures/golden/quantise/halfway`) does.
-pub const TOLERANCES: &[Tolerance] = &[Tolerance {
-    id: "REQ-VAL-138",
-    max_step: 0,
-    status: "confirmed by the human at the M0 gate (R-376), for every native backend against one reference, per \
-             backend where a case keeps one reference per backend (R-269, R-287, R-296)",
-}];
+pub const TOLERANCES: &[Tolerance] = &[
+    Tolerance {
+        id: "REQ-VAL-138",
+        max_step: 0,
+        status: "confirmed by the human at the M0 gate, for every native backend against one reference, per backend \
+                 where a case keeps one reference per backend",
+    },
+    Tolerance {
+        id: "exact",
+        max_step: 0,
+        status: "no channel of any pixel may differ, on any backend",
+    },
+];
 
 /// The backends a case may keep a reference for, by the name `PRIN_GPU_BACKEND` gives them.
 pub const BACKENDS: [&str; 2] = ["metal", "vulkan"];

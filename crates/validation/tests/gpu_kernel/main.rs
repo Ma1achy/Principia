@@ -9,6 +9,7 @@ pub mod agreement_preset_gpu;
 pub mod bringup;
 pub mod codegen_selftest;
 pub mod cross_backend_gpu;
+pub mod cross_checks_gpu;
 pub mod decode_f32_eps_gpu;
 pub mod f32_horizon_gpu;
 pub mod invariant_gradient_gpu;

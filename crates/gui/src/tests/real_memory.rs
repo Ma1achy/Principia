@@ -170,8 +170,9 @@ impl Seen {
         let start = std::time::Instant::now();
         frame(side);
         self.ms.push(start.elapsed().as_secs_f64() * 1e3);
-        assert_eq!(side.blank_cells(), Some(0), "a cell of the view is blank");
+        // Before the blank cells: a lost quad may be the one a cell is drawn from, and is then why it is blank.
         assert_eq!(side.pins_lost(), 0, "a quad the view pinned has left");
+        assert_eq!(side.blank_cells(), Some(0), "a cell of the view is blank");
         let m = side.memory().expect("a reading");
         assert!(
             m.cache <= m.shares.cache,

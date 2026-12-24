@@ -147,6 +147,8 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     m.insert("debug/generated/t_dmin_step", &["range", "time"]);
     m.insert("debug/generated/t_end_step", &["range", "time"]);
     m.insert("debug/accumulators/diffusion_slope", &["time"]);
+    m.insert("debug/checks/diffusion", &["time"]);
+    m.insert("debug/checks/word", &["word", "pure"]);
     m.insert("debug/accumulators/ftle_running", &["time"]);
     for id in [
         "s_ancestor_gap",

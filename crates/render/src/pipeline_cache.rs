@@ -412,13 +412,15 @@ impl CompiledStain {
         }))
     }
 
-    /// The bind group 2: the frame's block, and the target chart's decode uniform `projection` where the stain reads
-    /// Chart position's projection ([`crate::chart_position::binds`]).
+    /// The bind group 2: the frame's block, the target chart's decode uniform `projection` where the stain reads
+    /// Chart position's projection ([`crate::chart_position::binds`]), and the interval steps `steps` where it reads
+    /// them ([`crate::interval_steps::binds`]).
     pub fn frame_group(
         &self,
         device: &wgpu::Device,
         frame: &wgpu::Buffer,
         projection: &wgpu::Buffer,
+        steps: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
@@ -428,6 +430,12 @@ impl CompiledStain {
             entries.push(wgpu::BindGroupEntry {
                 binding: crate::chart_position::UNIFORM_BINDING,
                 resource: projection.as_entire_binding(),
+            });
+        }
+        if crate::interval_steps::binds(&self.source) {
+            entries.push(wgpu::BindGroupEntry {
+                binding: crate::interval_steps::BINDING,
+                resource: steps.as_entire_binding(),
             });
         }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -535,6 +543,9 @@ fn objects(
     let mut frame_entries = vec![uniform_entry(0)];
     if crate::chart_position::binds(source) {
         frame_entries.push(uniform_entry(crate::chart_position::UNIFORM_BINDING));
+    }
+    if crate::interval_steps::binds(source) {
+        frame_entries.push(buffer_entry(crate::interval_steps::BINDING, read_only));
     }
     let layout = |label: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

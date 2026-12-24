@@ -34,6 +34,7 @@
 //!
 //! [`QuadFrame`]: crate::synthetic::QuadFrame
 
+use crate::field::NO_STEPS;
 use kernel::payload::{
     fgw_pack, pack_budget_bits, pack_dE_reg, pack_packed_b, pack_times, set_coll_floor,
     set_dE_reg_max, set_d_min, set_d_min_unset, set_departed, set_detail, set_dmin_pair,
@@ -70,6 +71,8 @@ pub struct Synthetic {
     quad: Vec<[u32; QUAD_WORDS]>,
     /// Each sample's chart classification: forbidden where chart_decoder_contract Part 3 hatches its chart point.
     forbidden: Vec<bool>,
+    /// Each sample's steps in the interval that ends at its records' landing, [`NO_STEPS`] until set.
+    steps: Vec<u32>,
     counters: DminCounters,
 }
 
@@ -84,6 +87,8 @@ pub struct Bytes {
     pub quad_frame: Vec<u8>,
     /// The samples' chart classification, one bit per sample (`render::bind::chart_words`, `CHART_BINDING`).
     pub chart_forbidden: Vec<u8>,
+    /// The samples' interval steps, one u32 a sample (`render::interval_steps`).
+    pub steps: Vec<u8>,
 }
 
 impl Bytes {
@@ -96,6 +101,7 @@ impl Bytes {
             quad: &self.quad,
             quad_frame: &self.quad_frame,
             chart_forbidden: &self.chart_forbidden,
+            steps: &self.steps,
         }
     }
 }
@@ -153,6 +159,7 @@ impl Synthetic {
             ic: vec![ic; samples],
             quad: vec![quad; grid.quad_count() as usize],
             forbidden: vec![false; samples],
+            steps: vec![NO_STEPS; samples],
             counters: DminCounters::new(),
         }
     }
@@ -248,6 +255,20 @@ impl Synthetic {
         self.forbidden[i as usize]
     }
 
+    /// Sets sample `i`'s steps in the interval that ends at its records' landing (`crate::field::interval_steps`).
+    pub fn set_steps(&mut self, i: u32, steps: u32) -> &mut Self {
+        self.steps[i as usize] = steps;
+        self
+    }
+
+    /// Sample `i`'s stored record and its word and descriptor beside it, a march's as they stand.
+    pub fn set_record(&mut self, i: u32, record: &crate::field::Record) -> &mut Self {
+        self.simstate[i as usize] = record.sim;
+        self.word[i as usize] = record.word;
+        self.ic[i as usize] = record.ic;
+        self
+    }
+
     /// Sample `i`'s `ICDescriptor`, written in place.
     pub fn ic(&mut self, i: u32) -> &mut ICDescriptor {
         &mut self.ic[i as usize]
@@ -292,6 +313,7 @@ impl Synthetic {
             quad: Vec::new(),
             quad_frame: Vec::new(),
             chart_forbidden: le(render::bind::chart_words(&self.forbidden)),
+            steps: le(self.steps.clone()),
         };
         for s in &self.simstate {
             out.simstate

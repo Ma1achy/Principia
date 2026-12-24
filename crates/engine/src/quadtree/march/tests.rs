@@ -122,6 +122,14 @@ fn stored(body: &Body) -> &Stored {
     }
 }
 
+/// `s` without its interval steps, which a march from 0 does not count (`tests/interval_steps.rs` holds them).
+fn uncounted(s: &Stored) -> Stored {
+    Stored {
+        steps: None,
+        ..s.clone()
+    }
+}
+
 /// Polls until `n` deliveries are in hand, whatever order they come in.
 fn collect(source: &mut dyn QuadSource, n: usize) -> Vec<Delivery> {
     let end = Instant::now() + WAIT;
@@ -293,8 +301,8 @@ fn check_bits(backend: Arc<dyn FieldBackend>) {
             let delivery = of(&got, *job).expect("a job was not delivered");
             let body = delivery.result.as_ref().expect("the job failed");
             assert_eq!(
-                stored(body),
-                &direct(request),
+                uncounted(stored(body)),
+                direct(request),
                 "a delivery differs from the backend's own result"
             );
         }
@@ -1041,8 +1049,8 @@ fn check_copies(backend: Arc<dyn FieldBackend>) {
             let delivery = of(&got, *job).expect("a copy's job was not delivered");
             let body = delivery.result.as_ref().expect("a copy's job failed");
             assert_eq!(
-                stored(body),
-                &planes.copy(k),
+                uncounted(stored(body)),
+                planes.copy(k),
                 "copy {k}'s delivery is not the supersampled field's plane {k}"
             );
         }

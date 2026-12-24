@@ -732,6 +732,7 @@ impl FieldBackend for Backend {
             field: b.field,
             records: b.stored,
             read: b.read,
+            steps: None,
         })
     }
 
@@ -761,6 +762,7 @@ impl FieldBackend for Backend {
                 field: b.field,
                 records: b.stored,
                 read: b.read,
+                steps: None,
             }),
         )
     }

@@ -1751,6 +1751,12 @@ fn source(
                 .map(|text| (text, stain.declarations[i].uniforms.as_slice()))
         });
     out.push_str(&projection(projecting)?);
+    let steps = crate::interval_steps::block(
+        live.iter()
+            .filter(|&&i| !dropped.nodes.contains(&i))
+            .filter_map(|&i| stain.text(i)),
+    );
+    out.push_str(steps);
     let first = prelude::uniforms_binding();
     let mut uniforms = Vec::new();
     let mut standard_nodes: Vec<usize> = Vec::new();
@@ -1863,13 +1869,16 @@ fn source(
             standard_nodes.push(i);
         }
     }
-    out.push_str(&shade(
-        stain,
-        &live,
-        arm.is_some(),
-        dropped,
-        &standard_nodes,
-    ));
+    let walk = shade(stain, &live, arm.is_some(), dropped, &standard_nodes);
+    out.push_str(&if steps.is_empty() {
+        walk
+    } else {
+        walk.replacen(
+            SHADE_AT_BEGINS,
+            &format!("{SHADE_AT_BEGINS}{}", crate::interval_steps::SET_SAMPLE),
+            1,
+        )
+    });
     out.push_str(arm.unwrap_or(PRESENTATION_HOOK));
     Ok((out, uniforms))
 }
@@ -2034,6 +2043,9 @@ fn shade(
     }
     shade_functions(&out, debug)
 }
+
+/// How `shade_at`'s body begins ([`shade_functions`]).
+const SHADE_AT_BEGINS: &str = "    var ctx: Ctx;\n";
 
 /// `shade(ctx)` with the body `walk`, the statements that leave the graph's colour in `out`, a graph's walk ([`shade`])
 /// or the fallback's one statement ([`fallback`]); `shade_at`, which reads sample `i` into a context with its screen,

@@ -11,8 +11,8 @@
 //!   `crates/kernel/tests/mirror_step_bitwise.rs`). Every golden of the record against the same golden through the
 //!   decoder without its mirror step: its image hash (the record's against `BASELINES.md`'s row today), its chart's
 //!   parameters, its samples' chart points and IC words by their bits, and the sim key field by field. The pass
-//!   criterion, written before the first run: for every golden the record marks `beta_in_0_pi` that is not redefined
-//!   ([`REDEFINED`]), and for every golden that decodes no chart, nothing differs; and the sim key is the record's.
+//!   criterion, written before the first run: for every golden that is not redefined ([`REDEFINED`]) and that the
+//!   record marks `beta_in_0_pi` or that decodes no chart, nothing differs; and the sim key is the record's.
 //!   No tolerance. Every golden is measured and the whole table printed before the assertion; a golden outside the
 //!   condition (samples on both halves, or redefined) is printed and not asserted. `MIRROR_STEP_BASELINE_DIR` points
 //!   it at another copy of the record, for the measurement against a re-run of the baseline commit's own writer.
@@ -239,11 +239,13 @@ fn mirror_step_baseline_write_goldens() {
 
 /// The goldens redefined after the record was taken, regenerated, so not held to it; measured and printed all the same. The two
 /// latent ones: their plane runs along `z_β` (`q₁[1]`, `q₂[1]` nonzero), an affine plane in the new coordinates. The
-/// θ × K strip: its `θ` range runs to π/2, not π/4.
-const REDEFINED: [&str; 3] = [
+/// θ × K strip: its `θ` range runs to π/2, not π/4. The diffusion slope view, which decodes no chart: it fits the slope
+/// over landings `Δ_sync` apart, as the march samples it, not over ticks.
+const REDEFINED: [&str; 4] = [
     "decode-preset/latent",
     "roundtrip-preset/latent",
     "decode-preset/burrau_theta_k",
+    "debug-views/accumulators-diffusion_slope",
 ];
 
 /// The record: the committed baseline, or the copy `MIRROR_STEP_BASELINE_DIR` names.
@@ -320,8 +322,8 @@ fn golden_line(old: &Value, now: Option<&Value>) -> (String, bool) {
     let redefined = REDEFINED.contains(&name);
     let held = !redefined && in_half;
     let scope = match (decodes, redefined, in_half) {
-        (false, ..) => "decodes no chart",
         (_, true, _) => "redefined, not held",
+        (false, ..) => "decodes no chart",
         (_, false, true) => "β ∈ [0, π]",
         (_, false, false) => "both halves, not held",
     };
@@ -433,7 +435,7 @@ fn compare(record: &Value, now: &[Value]) -> (String, Vec<String>) {
             broken.push(line.clone());
         }
         // The goldens that decode no chart and keep their hash are counted, not listed one by one.
-        if !fails && old.get("pixels").is_none() {
+        if !fails && old.get("pixels").is_none() && !REDEFINED.contains(&name) {
             quiet += 1;
         } else {
             table += &format!("  {line}\n");
