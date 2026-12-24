@@ -249,6 +249,8 @@ impl Uniform {
                 .map(|(q, k)| self.quads[q].records[k])
                 .collect(),
             read: self.quads[0].read,
+            // The grid stands at the horizon alone, so no interval is counted.
+            steps: None,
         });
         self.quads.clear();
     }

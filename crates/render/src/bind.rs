@@ -104,6 +104,10 @@ pub const TABLE_BINDING: u32 = 4;
 /// drawn through the harness would bind two resources at one slot.
 pub const PROJECTION_BINDING: u32 = 5;
 
+/// The interval steps' binding, in the context's group, where the real stain pipeline binds it too
+/// ([`crate::interval_steps`]).
+pub const STEPS_BINDING: u32 = 6;
+
 /// The words [`CHART_BINDING`] holds for the samples' classification `forbidden`, in sample order: bit `i mod 32` of
 /// word `i / 32` set where `forbidden[i]`; at least one word, as a storage binding holds.
 pub fn chart_words(forbidden: &[bool]) -> Vec<u32> {
@@ -697,6 +701,8 @@ pub struct Payload<'a> {
     pub quad: &'a [u8],
     pub quad_frame: &'a [u8],
     pub chart_forbidden: &'a [u8],
+    /// The samples' interval steps, one u32 a sample ([`STEPS_BINDING`]).
+    pub steps: &'a [u8],
 }
 
 /// The three bind groups a harness draw reads, and their layouts, by group number, and the four buffers group 1 binds.
@@ -850,6 +856,7 @@ fn upload_tabled(
         &[0; crate::chart_position::UNIFORM_WORDS * 4],
         uniform.union(wgpu::BufferUsages::COPY_DST),
     );
+    let steps = buffer("interval steps", payload.steps, wgpu::BufferUsages::STORAGE);
     let table_block =
         table.map(|t| buffer("backwards table", &words(t), wgpu::BufferUsages::STORAGE));
     let read_only = wgpu::BufferBindingType::Storage { read_only: true };
@@ -878,6 +885,7 @@ fn upload_tabled(
                 entry(FRAME_BINDING, read_only),
                 entry(CHART_BINDING, read_only),
                 entry(PROJECTION_BINDING, wgpu::BufferBindingType::Uniform),
+                entry(STEPS_BINDING, read_only),
             ];
             if decode_block.is_some() {
                 entries.push(entry(DECODE_BINDING, wgpu::BufferBindingType::Uniform));
@@ -930,6 +938,10 @@ fn upload_tabled(
                 wgpu::BindGroupEntry {
                     binding: PROJECTION_BINDING,
                     resource: projection.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: STEPS_BINDING,
+                    resource: steps.as_entire_binding(),
                 },
             ];
             if let Some(d) = &decode_block {

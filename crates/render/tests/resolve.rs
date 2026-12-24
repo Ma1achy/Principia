@@ -77,6 +77,7 @@ fn records(b: &Bytes) -> Records<'_> {
         simstate: &b.simstate,
         word: &b.word,
         ic: &b.ic,
+        steps: None,
     }
 }
 
@@ -312,6 +313,7 @@ fn live(h: &GpuHarness, copies: &[Bytes], format: wgpu::TextureFormat, gamma: bo
             simstate: &simstate,
             word: &word,
             ic: &ic,
+            steps: None,
         },
         Tier::FULL,
         INPUTS,
