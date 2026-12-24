@@ -9,7 +9,7 @@
 use ledger::gen::numeric::float;
 
 use crate::colour::field_ramp::{Compaction, Lut, Polarity, Reads, GRADIENT_STOPS, RAMPS};
-use crate::colour::{palette, space, stain_lib};
+use crate::colour::{lut, palette, space, stain_lib};
 use crate::present::{self, Rgb};
 
 /// The ramps of the colour ramp node, in the order its `ramp` parameter counts them: the field ramp's
@@ -18,29 +18,14 @@ pub fn ramps() -> Vec<&'static str> {
     RAMPS.iter().copied().chain(TABLES.map(|t| t.0)).collect()
 }
 
-/// The ramps held as a few stops, 8-bit sRGB, evenly spaced, mixed in linear RGB: samples of the published tables. The
-/// `cubehelix`'s are computed ([`cubehelix`]).
+/// The ramps the node holds as a few stops, evenly spaced and mixed in linear RGB: samples of their published tables, or
+/// of the cubehelix's formula, taken from [`lut::colour`] where the entry is empty, else 8-bit sRGB stops written here.
 // The plan is unclear here; chose at most 8 stops each, because that is what the shader library's `gradient` takes, and
 // a 256-entry table a ramp would be written into every stain's code.
 const TABLES: [(&str, &[u32]); 7] = [
-    (
-        "inferno",
-        &[
-            0x000004, 0x320a5e, 0x781b6c, 0xbb3754, 0xec6824, 0xfbb41a, 0xfcffa4,
-        ],
-    ),
-    (
-        "plasma",
-        &[
-            0x0d0887, 0x5302a3, 0x8b0aa5, 0xb83289, 0xdb5c68, 0xf48849, 0xfebd2a, 0xf0f921,
-        ],
-    ),
-    (
-        "cividis",
-        &[
-            0x00204c, 0x213d6b, 0x555b6c, 0x7b7a77, 0xa59c74, 0xd3c064, 0xffe945,
-        ],
-    ),
+    ("inferno", &[]),
+    ("plasma", &[]),
+    ("cividis", &[]),
     (
         "turbo",
         &[
@@ -49,47 +34,27 @@ const TABLES: [(&str, &[u32]); 7] = [
     ),
     ("ice", &[0x04060f, 0x16305e, 0x2f6fa3, 0x6fb3cf, 0xd4f0f4]),
     ("cubehelix", &[]),
-    (
-        "principia",
-        &[
-            0x060423, 0x121455, 0x0c416e, 0x167882, 0x3ca594, 0x82b980, 0xd2aa3c, 0xf0940a,
-        ],
-    ),
+    ("principia", &[]),
 ];
-
-/// Green's cubehelix (2011) at `t`, encoded sRGB: start 0.5, −1.5 turns, hue 1, gamma 1.
-fn cubehelix(t: f64) -> Rgb {
-    let phi = std::f64::consts::TAU * (0.5 / 3.0 - 1.5 * t);
-    let a = 0.5 * t * (1.0 - t);
-    let (c, s) = (libm::cos(phi), libm::sin(phi));
-    [
-        t + a * (-0.14861 * c + 1.78277 * s),
-        t + a * (-0.29227 * c - 0.90649 * s),
-        t + a * 1.97294 * c,
-    ]
-    .map(|v| v.clamp(0.0, 1.0))
-}
 
 /// The table ramp `name`'s stops, `(offset, linear r, g, b)`.
 fn table(name: &str) -> Option<Vec<[f64; 4]>> {
     let (_, hex) = TABLES.iter().find(|t| t.0 == name)?;
-    let srgb: Vec<Rgb> = if hex.is_empty() {
+    let linear: Vec<Rgb> = if hex.is_empty() {
         (0..stain_lib::MAX)
-            .map(|i| cubehelix(i as f64 / (stain_lib::MAX - 1) as f64))
-            .collect()
+            .map(|i| lut::colour(name, i as f64 / (stain_lib::MAX - 1) as f64))
+            .collect::<Option<_>>()?
     } else {
         hex.iter()
-            .map(|h| [16, 8, 0].map(|s| f64::from((h >> s) & 0xff) / 255.0))
+            .map(|h| present::srgb8([16, 8, 0].map(|s| (h >> s) as u8)))
             .collect()
     };
-    let last = (srgb.len() - 1) as f64;
+    let last = (linear.len() - 1) as f64;
     Some(
-        srgb.into_iter()
+        linear
+            .into_iter()
             .enumerate()
-            .map(|(i, c)| {
-                let [r, g, b] = c.map(present::srgb_to_linear);
-                [i as f64 / last, r, g, b]
-            })
+            .map(|(i, [r, g, b])| [i as f64 / last, r, g, b])
             .collect(),
     )
 }

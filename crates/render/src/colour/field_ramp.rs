@@ -874,6 +874,7 @@ fn scalar(name: &str) -> Result<ScalarField, String> {
 /// whether `word` is one of them.
 pub fn knows(param: &str, word: &str) -> bool {
     super::site_blend::knows(param, word)
+        || super::lut_sphere::knows(param, word)
         || super::map_modes::knows(param, word)
         || matches!(
             (param, word),
@@ -886,6 +887,9 @@ pub fn knows(param: &str, word: &str) -> bool {
 /// The parameters the word `uniforms.<param>.<word>` reads: a parameter nothing reads can never matter.
 pub fn uses(param: &str, word: &str) -> &'static [&'static str] {
     if let Some(used) = super::site_blend::uses(param, word) {
+        return used;
+    }
+    if let Some(used) = super::lut_sphere::uses(param, word) {
         return used;
     }
     if let Some(used) = super::map_modes::uses(param, word) {
@@ -933,6 +937,9 @@ pub fn word(
 ) -> Result<Option<String>, String> {
     if let Some(site_blend) = super::site_blend::word(value, param, word) {
         return site_blend;
+    }
+    if let Some(sphere) = super::lut_sphere::word(value, param, word) {
+        return sphere;
     }
     if let Some(map) = super::map_modes::word(value, param, word) {
         return map;
