@@ -509,7 +509,9 @@ table.
   overlays are the way to read them per quad and the shaders the way to see them as a field. Not built: the per-quad
   metadata buffer behind those views, the visible-set and locked overlays, and the refinable and terminal states (M6)
 - A lint holds readbacks to an allow-list: reductions and the live snapshot, captures, and the pulls the user asks for as they land (TASK-M5-30)
-- The uniform echo view (TASK-M5-31)
+- The uniform echo view (TASK-M5-31). Built: `debug/checks/uniform_echo`, each uniform of the march, the `N_sub`
+  thresholds and the read side as its bits, red where the device holds another value than the CPU sent; the legend
+  gives the values
 - The quadtree past the square: roots tiling the plane, canonical addresses, neighbours across seams, poles and
   folds, scheduling by the union of images, the statistics unchanged (TASK-M8-56)
 - Deep zoom in repeats and far from the root, and seams between images with a shared edge (TASK-M8-57)

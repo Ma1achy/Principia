@@ -198,16 +198,20 @@ fn changed(k: usize) -> FrameInputs {
     i
 }
 
-/// Each value changed in turn, `bind` whether the change reaches the device, and the picture then checked against what
-/// `want(row, old, new)` says the changed row is; every other row and cell is as it was.
-fn each_changed(bind: bool, want: fn((u32, bool), (u32, bool)) -> (u32, bool), red: bool) {
+/// Each value changed in turn, `bind` whether the change reaches the device, and the picture then checked: the changed
+/// row is the old value in red where `red`, else the new one; every other row and cell is as it was.
+fn each_changed(bind: bool, red: bool) {
     let mut rig = Rig::new(1);
     let base = values();
     let before = bound(&base, &INPUTS);
     let check = |shown: Shown, row: usize, new: u32| {
         for (k, (got, old)) in shown.rows.iter().zip(&before.rows).enumerate() {
             let want = if k == row {
-                want(*old, (new, false))
+                if red {
+                    (old.0, true)
+                } else {
+                    (new, false)
+                }
             } else {
                 *old
             };
@@ -257,28 +261,28 @@ fn each_changed(bind: bool, want: fn((u32, bool), (u32, bool)) -> (u32, bool), r
 
 #[test]
 fn uniform_echo_rebinds() {
-    each_changed(true, |_, new| new, false);
+    each_changed(true, false);
 }
 
 negative_control!(
     uniform_echo_rebinds,
     "each change never bound",
     expected = "tick: 0 was changed",
-    each_changed(false, |_, new| new, false)
+    each_changed(false, false)
 );
 
 /// The read side's half needs the frame's uniforms left unwritten, which only a build with the controls can do.
 #[cfg(feature = "controls")]
 #[test]
 fn uniform_echo_unbound_is_red() {
-    each_changed(false, |old, _| (old.0, true), true);
+    each_changed(false, true);
 }
 
 negative_control!(
     uniform_echo_unbound_is_red,
     "each change bound",
     expected = "tick: 0 was changed",
-    each_changed(true, |old, _| (old.0, true), true)
+    each_changed(true, true)
 );
 
 /// The pixels of a picture of `copies` copies.

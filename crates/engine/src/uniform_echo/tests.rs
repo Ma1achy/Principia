@@ -26,6 +26,7 @@ use crate::flat_grid::{survey_uniforms, FlatGrid, Slots, Survey};
 use crate::quadtree::gpu::{pad, OnCpu, SurveyField};
 
 /// Where [`MARCH`]'s values sit among the survey uniform's 16 words.
+#[cfg(feature = "controls")]
 const AT: [usize; MARCH.len()] = [0, 1, 5, 12, 13, 14, 15, 2, 7, 6, 3];
 
 /// A key past `T = 65.535`, where the tick is not `dt_step`, that stops on an escape.
