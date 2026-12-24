@@ -955,7 +955,7 @@ impl Survey {
                 );
             }
             compact(&mut encoder);
-            let live = total.submit(queue, encoder).wait(device)?[0][0];
+            let live = total.read_after(queue, encoder).wait(device)?[0][0];
             round += 1;
             if live == 0 || !after_round(round, live) {
                 return Ok(round);
@@ -1002,7 +1002,7 @@ impl Survey {
         buffers.extend(self.words_on.then_some(&self.words));
         let encoder = device.create_command_encoder(&Default::default());
         let sections = Readback::whole(device, &buffers)
-            .submit(queue, encoder)
+            .read_after(queue, encoder)
             .wait(device)?;
         let mut sections = sections.into_iter();
         let states = sections
@@ -1169,7 +1169,7 @@ fn read(
 ) -> Result<Vec<u32>, ComputeError> {
     let encoder = device.create_command_encoder(&Default::default());
     let mut words = Readback::whole(device, &[b])
-        .submit(queue, encoder)
+        .read_after(queue, encoder)
         .wait(device)?;
     Ok(words.swap_remove(0))
 }

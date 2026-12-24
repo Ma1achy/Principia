@@ -1447,6 +1447,7 @@
 - id: TASK-M7-09
   milestone: C7
   title: ScalarField sources, derived operators and the physics site generators
+  status: done
   depends_on:
   - TASK-M7-78
   - TASK-M7-06
