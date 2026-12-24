@@ -39,9 +39,9 @@
 //! **What a class means.** `bounded` is the absence of an escape or a collision label by the horizon, not a proof the
 //! system is bound; `running` is a march whose step budget ran out, undecided.
 
+use kernel::chart::invariant::Invariant;
 /// The side ratios at the free-fall plane's point `(ξ, η)`: the side-ratio plane's coordinates of the same triangle.
 pub use kernel::chart::side_ratio::ratios_at;
-use kernel::chart::invariant::Invariant;
 use kernel::chart::suvakov_plane::bound_radius;
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, InvariantLE, MassSimplex, ShapeSphere,

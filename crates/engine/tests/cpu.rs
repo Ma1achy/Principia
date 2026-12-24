@@ -123,6 +123,7 @@ mod richer_params;
 mod rk45;
 mod scattering_chart;
 mod shape_divergence;
+mod side_ratio_plane;
 mod sim_uniforms;
 mod site_blend_presets;
 mod slope_tier_declared;

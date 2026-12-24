@@ -189,7 +189,14 @@ pub fn requests(
     let m = match sim.chart.id {
         ChartId::ThirdBody { masses } => masses,
         ChartId::SideRatio { masses } => {
-            return side_ratio_requests(library, sim, masses, (landmarks_on, equator_on), clip, span)
+            return side_ratio_requests(
+                library,
+                sim,
+                masses,
+                (landmarks_on, equator_on),
+                clip,
+                span,
+            )
         }
         _ => return suvakov_requests(library, sim, (landmarks_on, equator_on), clip, span),
     };
@@ -695,5 +702,88 @@ mod tests {
     fn a_marker_on_the_figures_edge_keeps_its_whole_name() {
         check_edge_labels(false);
         rejects("a label left on the edge", || check_edge_labels(true));
+    }
+
+    // Pass criteria, written before the run, for the side-ratio plane.
+    // - At equal masses its landmarks are, to 1e-9: Lagrange at the ratios (1, 1); body 2 on body 1 (r₂₃ = 0) at (0, 0);
+    //   Euler with body 2 in the middle at (1, ½), body 0 at (2, 2), body 1 at (½, 1). No mirror point, and no marker for
+    //   body 2 on body 0, whose ratios are infinite. Control: the two ratios swapped.
+    // - Every point of the collinear edge has one side the sum of the other two, to 1e-12 of it, and each side is the
+    //   longest on one branch. Control: a point beside the edge.
+    // - Over the preset's window each branch is a line that ends on the figure's edge or at a corner, one is labelled, and
+    //   with the toggles off nothing is drawn. Control: the free-fall plane, whose equator is labelled otherwise.
+    fn check_side_ratio_landmarks(swap: bool) {
+        let list = side_ratio_landmarks([1.0 / 3.0; 3]);
+        assert_eq!(list.len(), 5, "{list:?}");
+        for (name, want) in [
+            ("Lagrange +", [1.0, 1.0]),
+            ("body 1", [0.0, 0.0]),
+            ("Euler 2", [1.0, 0.5]),
+            ("Euler 0", [2.0, 2.0]),
+            ("Euler 1", [0.5, 1.0]),
+        ] {
+            let mut got = at(&list, name);
+            if swap {
+                got.reverse();
+            }
+            near(got, want, 1e-9);
+        }
+    }
+
+    #[test]
+    fn the_side_ratio_landmarks_are_the_known_triangles_at_equal_masses() {
+        check_side_ratio_landmarks(false);
+        rejects("the ratios swapped", || check_side_ratio_landmarks(true));
+    }
+
+    fn check_collinear(nudge: f64) {
+        for (branch, longest) in collinear_branches([0.0, 3.0], 64).iter().zip([1, 2, 0]) {
+            assert!(branch.len() > 60, "a branch of {} points", branch.len());
+            for [p, q] in branch.iter().filter(|p| p[0] > 0.0) {
+                let q = q + nudge;
+                // `[S₁, S₂, S₃]` over their common factor: 0-based `r₁₂, r₀₂, r₀₁`.
+                let s = [p * q, q, *p];
+                let gap = s.iter().sum::<f64>() - 2.0 * s[longest];
+                assert!(
+                    gap.abs() <= 1e-12 * s[longest].max(1.0),
+                    "({p}, {q}) misses the edge by {gap:e}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_collinear_edge_is_where_one_side_is_the_other_two() {
+        check_collinear(0.0);
+        rejects("a point beside the edge", || check_collinear(1e-6));
+    }
+
+    fn check_side_ratio_drawn(sim: &SimConfig) {
+        let edge = drawn(sim, (false, true));
+        let lines: Vec<_> = edge.iter().filter(|r| r.text.is_none()).collect();
+        assert!(!lines.is_empty(), "no collinear edge");
+        for line in lines {
+            for end in [line.line.points.first(), line.line.points.last()] {
+                let [x, y] = *end.expect("a point");
+                let gap = x.min(1000.0 - x).min(y).min(800.0 - y);
+                assert!(gap <= 1.0, "the edge stops inside the figure at ({x}, {y})");
+            }
+        }
+        let labels = edge
+            .iter()
+            .filter(|r| r.text.as_deref() == Some(COLLINEAR_LABEL))
+            .count();
+        assert_eq!(labels, 1, "the collinear edge's label");
+        assert!(drawn(sim, (false, false)).is_empty());
+        let l = marker_centre(&drawn(sim, (true, false)), "Lagrange +");
+        near(l, [500.0, 400.0], 1e-6);
+    }
+
+    #[test]
+    fn the_side_ratio_overlays_are_drawn_where_the_plane_puts_them() {
+        check_side_ratio_drawn(&Preset::SideRatio.sim());
+        rejects("the free-fall plane", || {
+            check_side_ratio_drawn(&Preset::FreeFall.sim())
+        });
     }
 }

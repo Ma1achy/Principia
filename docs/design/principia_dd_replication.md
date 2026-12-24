@@ -530,9 +530,8 @@ kept. TR-1, MK-1 and SL-1 are binary-plus-single scatterings, not hierarchical t
   split and SL-1's cut; f_col not built, TR-1's colouring "not scored: no f_col".
 - **Periodic-orbit continuation** (RQ-597 (b)): not built; LLL-1 "not scored: no continuation", the atlas's `li2021`
   rows OC-1's closures. The SJTU tables' values are checked first for a partial comparison, as a peek (§ 12.5).
-- **The side-ratio chart** (RQ-594) is not ruled here, and PA-1 still waits on it. *5 Nov 2026 (R-798, closing RQ-594 (a)):*
-  ruled: there is no side-ratio chart. PA-1 runs on ShapeSphere at rest through a tested remap (REQ-CHART-093), and a shape-chart
-  preset centred on the equilateral point shows the two side ratios in the Inspector (REQ-GUI-417), both TASK-M9-45.
+- **The side-ratio chart** is the registered chart `SideRatio`: every triangle at rest through a tested remap onto the
+  third-body plane, with a preset centred on the equilateral point. PA-1 runs on it.
 
 | Target | Requirement | L / T | Reproduces | Chart | Milestone | Compare | Tolerance | Task |
 |---|---|---|---|---|---|---|---|---|

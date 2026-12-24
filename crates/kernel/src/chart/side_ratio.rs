@@ -119,6 +119,14 @@ pub fn ratios_of<R: Real + Float>(ic: &Ic<R>) -> [R; 2] {
     [s1 / s2, s1 / s3]
 }
 
+/// The masses `m` over their sum. Don't take a held chart's masses as they stand: f32's ⅓ thrice is 1 + 3·10⁻⁸, and `C`, which
+/// reads a sum of 1, stretches the triangle by the excess, so the sides miss the ratios asked of them.
+#[inline]
+fn unit_masses<R: LinkReal + PayloadReal>(m: [R; 3]) -> Masses<R> {
+    let sum = m[0] + m[1] + m[2];
+    mass::from_masses([m[0] / sum, m[1] / sum, m[2] / sum])
+}
+
 /// The decode at the side ratios `(p, q)`: the rest state at [`plane_of`], through the one shared `C`.
 ///
 /// Where they are no triangle's, the tag says so, and the state is one fixed finite one below the axis, which no point of
@@ -156,8 +164,11 @@ impl<P: Copy> SideRatio<P> {
     {
         let w = <R as From<P>>::from;
         let [p, q] = self.point(u, v);
-        let m = [w(self.m[0]), w(self.m[1]), w(self.m[2])];
-        decode_at(&mass::from_masses(m), p, q)
+        decode_at(
+            &unit_masses([w(self.m[0]), w(self.m[1]), w(self.m[2])]),
+            p,
+            q,
+        )
     }
 
     fn decode_shift<R>(&self, u: R, v: R, s: &Shift<R>) -> Decoded<R>
@@ -170,9 +181,7 @@ impl<P: Copy> SideRatio<P> {
         let e1 = Real::exponential(shifted(R::zero(), 6, s));
         let e2 = Real::exponential(shifted(R::zero(), 7, s));
         let t = [w(self.m[0]), w(self.m[1]) * e1, w(self.m[2]) * e2];
-        let sum = t[0] + t[1] + t[2];
-        let m = [t[0] / sum, t[1] / sum, t[2] / sum];
-        decode_at(&mass::from_masses(m), p, q)
+        decode_at(&unit_masses(t), p, q)
     }
 }
 

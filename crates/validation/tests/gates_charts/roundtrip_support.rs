@@ -406,7 +406,7 @@ type Pin = (&'static str, [f64; 3], [[f64; 2]; 3], [[f64; 2]; 3]);
 /// `burrau_theta_k`, `burrau_theta_lz`, `invariant_le`, `invariant_lk`, `mixed_energy` and `mapped_invariant_lk` are
 /// now the expansion seed's, `vᵢ = (ω·J + λ)·rᵢ`; their masses, positions, `K` and `L_z` are unchanged, and the
 /// measurement was redone (`cargo xtask gate encode-eps-phys`, every input its expected outcome).
-const PINS: [Pin; 20] = [
+const PINS: [Pin; 21] = [
     (
         "latent",
         [0.6272664253929692, 0.21246580628066192, 0.16026776832636883],
@@ -670,6 +670,16 @@ const PINS: [Pin; 20] = [
             [-0.0952480143232933, -0.1904960286465866],
             [0.04762400716164665, 0.0952480143232933],
         ],
+    ),
+    (
+        "side_ratio",
+        [0.3333333333333333, 0.3333333333333333, 0.3333333333333333],
+        [
+            [-1.09547346467235, -0.35934723427711074],
+            [0.08669214468630104, -0.35934723427711074],
+            [1.0087813199860487, 0.7186944685542215],
+        ],
+        [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
     ),
 ];
 

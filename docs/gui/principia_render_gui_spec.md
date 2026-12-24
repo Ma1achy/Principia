@@ -210,7 +210,7 @@ RQ-522, its metric on `z`, which RQ-341's ruling, R-550, leaves open; *was:* "wa
 over contour labels; class edges are a Lines preset; a new contour set takes Screen contour, smart ink opt-in.
 In the keyboard tree the lines entries are Overlays ▾'s own, after its toggles; the contour-set editor and the style library are windows (§G5), their sections reached with
 Tab. A chart may add lines of its own to the menu: the free-fall plane lists its landmarks and its equator (`η = 0`)
-under their own heading, on that chart only. On the mock, which has no line system, the lines groups of Overlays ▾ are shown
+under their own heading, on that chart only, and the side-ratio plane its landmarks and its collinear edge. On the mock, which has no line system, the lines groups of Overlays ▾ are shown
 dimmed, their count 0, the tooltip saying the line system draws on the real engine.
 
 **Trace settings (R-538).** The **`Trace…`** window (§G5) holds every trace setting, the Trajectory panel's Trace
@@ -378,13 +378,15 @@ tilted is not yet defined: RQ-711, for TASK-M8-18. *7 Nov 2026 (R-820, RQ-711 (a
 saved triple `(z₀, q₁, q₂)` as its home view, so Home returns the chart that was saved. *8 Nov 2026 (R-888, RQ-711):* the
 saved view itself reads 1×, so on such a preset the zoom row reads × 1.00 at the saved view and zoom is relative to what
 was saved. *Was:* "the scale the zoom row reads against on such a preset is still to be named, and RQ-711 stays open for
-it." R-798's equilateral-point preset is the exception, its map and
-window being TASK-M9-45's (R-798). The zoom row reads `log₂(σ_h / σ)` and its magnification `σ_h / σ`, so it
+it." The equilateral preset (`outcome_side_ratio`) is on a chart of its own, so it has a map and a window
+in the place of the three values: the side-ratio plane at rest, `(p, q) = (r₂₃/r₁₃, r₂₃/r₁₂)` with bodies counted from 1, over
+`[0, 2]²`, the equilateral triangle `(1, 1)` at its centre, the masses equal until edited. A pixel whose three sides break the
+triangle inequality is no system and shows the canvas background. The zoom row reads `log₂(σ_h / σ)` and its magnification `σ_h / σ`, so it
 reads 0 and × 1.00 at the window whatever `σ_h` is; with no active preset there is no window, and the row reads
 `−log₂ σ` and `1 / σ`, `σ_h = 1` (applied per R-369). The depth readout stays absolute, `−log₂ σ` (§G2's depth readout):
 it counts the chart's own scale, which a preset's window does not change. On the mock's presets, choosing one keeps
-`σ` (applied per R-369), so the row then reads against the new preset's window; R-798's preset, which choosing centres
-and puts at rest, lands on its own window (TASK-M9-45). The values of each preset are §G7's. The
+`σ` (applied per R-369), so the row then reads against the new preset's window; the equilateral preset, which choosing centres
+and puts at rest, lands on its own window. The values of each preset are §G7's. The
 active preset is the one Chart names, tilted or not; with a basis edited out of every preset's frame there is none, and
 the resets and Home are dimmed. All three sections are read in the active preset's coordinates, its axes `e_a`, `e_b`
 and the six dimensions off them, tilted or not (applied per R-369, R-466 K2): Slice centre's values are `z₀`'s six
@@ -1586,8 +1588,8 @@ adds no chart type and no fifth axis kind (R-834). Its panels gain what each axi
 - **Each axis** is a registered primitive or a combination of primitives typed in the stain's expression syntax
   (`principia_lines.md` §4.1), with its warp (linear, power, log or its feasibility warp;
   `principia_chart_reference.md` § 6.3), its extension per edge (R-942) and what it holds fixed. "Physical quantity"
-  above is a registry entry under kind 2 or 3, and the side ratios are offered as a registered closed pair, an option
-  here and not a chart type (R-835). A combination with no registered inverse is offered through the general numerical
+  above is a registry entry under kind 2 or 3, and the side ratios are offered as a registered closed pair, on the
+  side-ratio plane. A combination with no registered inverse is offered through the general numerical
   solve on the CPU, its branch rule, seams and convergence per pixel shown (R-849).
 - **The chart** declares a pair map (affine by default; polar, log-polar or exponential, builder options built for no
   target, R-840) and its constraints: hold `E`, as today, and hold `L_z` (`L*`), off by default (R-836;
@@ -1732,7 +1734,7 @@ its HTML (`docs/gui/reference/ic_inspector.html`) is prior art.
 - **Readouts:** latent `z`, `α, β`, masses (each body's mass beside its number, e.g. "body 1 (m = 5/12)"),
   `E · L_z`, outcome, F₂ word, round-trip error, gauge error; plots of energy error `|ΔE/E|` and the pair separations
   against the one time. On an `(L_z, E)` chart with softening on, the softened energy is shown beside the Newtonian
-  energy the axis reads. On the equilateral-point preset, the readout shows the two side ratios. The frames:
+  energy the axis reads. The readout shows the two side ratios, `r₂₃/r₁₃ · r₂₃/r₁₂`, the equilateral preset's own coordinates. The frames:
   - `z`, `α, β`, the masses, `E`, `L_z` and everything else of the class are read off the canonical state `C(x)`
     (translate, boost, rotate `ρ̃` onto `+x`, scale to `I = 1`), so none of them moves under the four gauge buttons;
   - the round-trip error is the IC encoded to `z`, decoded and carried back through the gauge it was taken out of,

@@ -17,9 +17,12 @@
 //!   outcomes, a triangle and none, occur.
 //! - `side_ratio_windows`: a window's `(u, v)` reaches the ratio `centre + half·(2u − 1, 2v − 1)`, and a mass tilt moves
 //!   the masses and neither ratio (`kε`).
+//! - `side_ratio_held_masses`: the chart held at f32 at thirds, whose sum is 1 + 3·10⁻⁸, and at tenths, decodes at f64 to
+//!   masses that sum to 1 and to its own ratios, each within `kε`.
 //!
 //! Controls: two sides swapped; the small side held at the step before; the nearest triangle standing in for a refused
-//! point; the ratios inverted; the window's half-widths crossed.
+//! point; the ratios inverted; the window's half-widths crossed; the held masses taken as
+//! they stand.
 
 use kernel::chart::hidden::{Shift, Tiltable};
 use kernel::chart::side_ratio::{self, decode_at, is_triangle, plane_of, ratios_of, SideRatio};
@@ -353,4 +356,39 @@ negative_control!(
     "the window's half-widths crossed",
     expected = "the window places",
     windows(true)
+);
+
+fn held_masses(as_they_stand: bool) {
+    let t = tol::<f64>();
+    let third = 1.0f32 / 3.0;
+    for m in [[third; 3], [0.1, 0.6, 0.3]] {
+        let c = SideRatio {
+            m,
+            centre: [1.0f32; 2],
+            half: [1.0f32; 2],
+        };
+        for (u, v) in [(0.5, 0.5), (0.65, 0.4), (0.3, 0.375)] {
+            let [p, q] = c.point::<f64>(u, v);
+            let d = match as_they_stand {
+                true => decode_at(&mass::from_masses(m.map(f64::from)), p, q),
+                false => Chart::decode::<Defaults, f64>(&c, u, v),
+            };
+            let sum: f64 = d.ic.m.iter().sum();
+            assert!((sum - 1.0).abs() <= t, "the masses {m:?} sum to {sum}");
+            for (g, w) in ratios_of(&d.ic).into_iter().zip([p, q]) {
+                assert!((g - w).abs() <= t, "masses {m:?}: {g} for the ratio {w}");
+            }
+        }
+    }
+}
+
+#[test]
+fn side_ratio_held_masses() {
+    held_masses(false);
+}
+negative_control!(
+    side_ratio_held_masses,
+    "the held masses taken as they stand",
+    expected = "sum to",
+    held_masses(true)
 );

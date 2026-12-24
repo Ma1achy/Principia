@@ -1252,11 +1252,16 @@ angles:       η = 1/(cot γ₀ + cot γ₁)           ξ = −½ + η cot γ₀
 side ratios:  ξ = (a² − b²)/2                   η = √(a² − (ξ + ½)²)     a = r₀₂/r₀₁, b = r₁₂/r₀₁
 ```
 
-Whether they share one entry is V5. Each is `forward(inverse(x)) = x` (§ 12), and R-798's remap of PA-1's side
-ratios onto the shape sphere is this line followed by § 8.2's: one source, as REQ-CHART-093 asks. **R-798 keeps "There is
-no `SideRatio` chart"**, and R-835 (RQ-713 (a)) keeps both: the builder offers side ratios as a registered closed pair, an
-option in the builder and not a chart type, and the same closed form serves as PA-1's remap, one source. *Was:* "whether a
-side-ratio axis in the builder is one is **door** RQ-713, and PA-1's route is not touched either way."
+Whether they share one entry is V5. Each is `forward(inverse(x)) = x` (§ 12), and the remap of Parischewsky et al.'s side
+ratios onto the shape sphere is this line followed by § 8.2's, one source.
+
+**The side-ratio plane** (the registered chart `SideRatio`) is their own frame, `(p, q) = (S₁/S₂, S₁/S₃)` with `S_k` the side
+opposite body `k` counted from 1, so `a = q/p` and `b = q`. It is a chart and not only a pair of axes, because pixels off its
+domain, three lengths that close no triangle, have to be drawn as no system. Over the common factor `S₁/(pq)` the sides are
+`pq, q, p`, and the point is a triangle iff `p, q > 0` and the three gaps `p + q − pq`, `pq + q − p`, `pq + p − q` are not
+negative; a gap of 0 is a collinear start, in the domain. The height is taken from the gaps,
+`η = √((p + q − pq)(pq + q − p)(pq + p − q)(pq + p + q))/(2p²)`, because the difference of squares above loses it near the
+collinear edge. The sides don't tell a triangle from its mirror: the chart is the half `η ≥ 0`.
 
 ### 8.4 What the chart is: the domain
 
