@@ -183,6 +183,7 @@ mod tests {
     mod saved_latent_chart;
     mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
+    mod stain_colour_options;
     mod stain_key;
     mod stain_off_thread;
     mod stain_preview_field;

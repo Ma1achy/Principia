@@ -4,20 +4,38 @@
 
 use render::present::{self, Rgb};
 
-/// The §7.1 LUTs the prelude does not carry (and Magma, which it does since TASK-M1-13, read here from the same
-/// table), as published tables (R-16, R-122, R-139): each one's name, its data file
-/// under `tests/data/lut/` (each naming its source), and the scale that takes a component to [0, 1]. Their
-/// fingerprints are checked in `tests/prelude.rs`.
+/// The §7.1 LUTs the prelude does not carry, and Magma, as published tables: each one's name, its data file (each naming
+/// its source), and the scale that takes a component to [0, 1]. Their fingerprints are checked in `tests/prelude.rs`.
 pub const TABLES: [(&str, &str, f64); 7] = [
-    ("cividis", include_str!("../data/lut/cividis.txt"), 1.0),
-    ("plasma", include_str!("../data/lut/plasma.txt"), 1.0),
-    ("magma", include_str!("../data/lut/magma.txt"), 1.0),
-    ("inferno", include_str!("../data/lut/inferno.txt"), 1.0),
+    (
+        "cividis",
+        include_str!("../../../ledger/data/lut/cividis.txt"),
+        255.0,
+    ),
+    (
+        "plasma",
+        include_str!("../../../ledger/data/lut/plasma.txt"),
+        1.0,
+    ),
+    (
+        "magma",
+        include_str!("../../../ledger/data/lut/magma.txt"),
+        1.0,
+    ),
+    (
+        "inferno",
+        include_str!("../../../ledger/data/lut/inferno.txt"),
+        1.0,
+    ),
     ("turbo", include_str!("../data/lut/turbo.txt"), 1.0),
-    ("cool-warm", include_str!("../data/lut/coolwarm.txt"), 1.0),
+    (
+        "cool-warm",
+        include_str!("../../../ledger/data/lut/coolwarm.txt"),
+        1.0,
+    ),
     (
         "principia",
-        include_str!("../data/lut/principia.txt"),
+        include_str!("../../../ledger/data/lut/principia.txt"),
         255.0,
     ),
 ];

@@ -36,6 +36,7 @@ mod field_ramp_node;
 mod fragment_place_depth;
 mod fragment_table_route;
 mod graph_text;
+mod lut_sphere_gpu;
 mod map_modes;
 mod not_yet_style;
 mod numeric_views;

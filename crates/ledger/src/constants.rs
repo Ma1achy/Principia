@@ -2338,6 +2338,29 @@ pub const CHART_SLOT_TILE_LEFT: ConstantBuilder = proposed(
     "M7",
 );
 
+/// The calibration the colour-map sphere's two values are proposed under: dd_colouring §5 unit test 4.
+const LUT_SPHERE: &str = "dd_colouring unit test 4: the LUT sphere's blend";
+
+/// The colour-map sphere's default vMF sharpness, 4: the colour explorer's. The larger it is the nearer the equator is to
+/// the map and the harder the edge where a map that is not cyclic closes.
+pub const LUT_SPHERE_KAPPA: ConstantBuilder = proposed(
+    "lut_sphere_kappa",
+    4.0,
+    Admissibility::CanonicalUnits,
+    LUT_SPHERE,
+    "M7",
+);
+
+/// How far the colour-map sphere's equator may be from its map, an OKLab distance, at the default sharpness: 0.06. The
+/// largest over the offered maps is 0.050, cubehelix's, away from where the ring closes.
+pub const LUT_SPHERE_TOLERANCE: ConstantBuilder = proposed(
+    "lut_sphere_tolerance",
+    0.06,
+    Admissibility::CanonicalUnits,
+    LUT_SPHERE,
+    "M7",
+);
+
 /// The bound on a custom-stop ramp's OKLab `a` and `b`, each in `[−1, 1]` (colour_composition §9.4, "The custom-stop
 /// ramp"; R-72, REQ-COL-140): within it the OKLab→linear conversion's cubes stay at most 13.5 in magnitude, so the
 /// ramp's linear sRGB is finite, and every sRGB colour lies inside it. Admissible as expressed in canonical units: an
@@ -3165,6 +3188,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     CHART_SLOT_DISP_SPAN,
     CHART_SLOT_TILE_SAME,
     CHART_SLOT_TILE_LEFT,
+    LUT_SPHERE_KAPPA,
+    LUT_SPHERE_TOLERANCE,
     R_POLE,
     THETA_REF_STEPS,
     THETA_REF_NONE,

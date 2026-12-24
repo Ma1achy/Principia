@@ -52,6 +52,7 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
         "map/chazy_energy",
         "map/chazy_has_energy",
         "map/class_value",
+        "map/colour_map_sphere",
         "map/hue_wheel",
         "map/length_value",
         "map/lightness_of",
