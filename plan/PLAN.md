@@ -82,7 +82,7 @@ width computes only the new column. The canvas draws one picture, `grid::assembl
 texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a quad not yet computed. Cancel
 halts the queue until the grid moves; a quad whose pass failed is not asked for again until the view's key changes. The
 overlay draws every quad's border (by state: computed, from cache, computing, queued, failed), its address and the cache
-use. The browser build's stepped march runs the same planner, a share of samples a frame. Below the cover the side grows the adaptive tree
+use. The browser build's stepped march runs the same planner, a share of its frame's time. Below the cover the side grows the adaptive tree
 (`engine::quadtree::adaptive`): each resolved quad's `decide`, per 8 × 8 block of texels, keeps it, splits it or stops it.
 In view above the screen floor the camera splits (a trigger: every quad in view reaches one pixel a texel;
 `engine/examples/adaptive_measure.rs` measures it against the veto, the grain and the copies). At or below the floor, and
@@ -97,7 +97,9 @@ and labels a leaf a merge re-formed. The planner's queue is the persistent front
 (`engine::quadtree::frontier`): held across frames, bucketed by `P_complexity`, the camera's terms derived at query time,
 updated only when the tree is decided again and checked against the planner's from-scratch rank after every update; the
 quad lines read its size, its margin and the check. In play each quad copy of the live tree goes on from the landing before (`engine::quadtree::keep`), its march kept
-within a byte budget (its share of the memory cap, `KEPT_MARCH_BYTES`, 640 MiB, at most): past it the quads least useful to the view march from `t = 0` again.
+within a byte budget (its share of the memory cap, at most `KEPT_MARCH_BYTES`, 640 MiB; in the browser, whose march on
+its one thread keeps them by the same rule, at most `PAGE_KEPT_MARCH_BYTES`, 144 MiB): past it the quads least useful to
+the view march from `t = 0` again.
 Not built: the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
@@ -372,8 +374,8 @@ only integrates the starting systems the CPU hands it.
 - FTLE on the GPU: the f32 shadow form and the horizon map (TASK-M4-13)
 - Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14). Built: the views are
   locked Debug stains, `validation::cross_checks` follows every landing of a kept march on the CPU and on a device, and
-  `gate cross-check-tolerances` holds the two tolerances. The heatmap hatches under the checkerboard and in the browser's
-  stepped march, where no interval is counted, and counting stops each quad's first march to a landing once at the one
+  `gate cross-check-tolerances` holds the two tolerances. The heatmap hatches under the checkerboard, where no
+  interval is counted, and counting stops each quad's first march to a landing once at the one
   before, a readback not yet measured on a GPU; the winding view does not check the phase against the current shape's
   longitude, the word view cannot see a length out by leading `a`s, and the diffusion view sees only a co-moment no fit
   can reach: the marched checks hold the phase, the accumulators, and every word empty at landing 0

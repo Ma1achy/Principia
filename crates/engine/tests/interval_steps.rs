@@ -9,6 +9,8 @@
 //! - asked again after a cancel, the records `stored_at`'s too: a landing played to, a jump cancelled in either of its two
 //!   goes, a landing it already stood on, and one past a landing that was cancelled
 //!   (`interval_steps_survive_a_cancelled_landing`).
+//! - marched a share at a time ([`Kept::step`], the browser's), by a texel, by 37 of work and whole, and cut in and
+//!   between a jump's two goes (`interval_steps_survive_a_cut_in_either_go`).
 //!
 //! A jump's job reads as done only once it is delivered (`a_jump_is_not_done_before_its_delivery`): its first go marches
 //! every sample, and counted whole there it would show a finished quad with an interval still to march.
@@ -47,31 +49,60 @@ fn at(field: &dyn FieldBackend, sim: &SimConfig, k: u32) -> Stored {
         .expect("a march nothing cancelled")
 }
 
-fn check(field: &dyn FieldBackend, back: u32) {
+/// `kept` marched to landing `k`, whole in one call or by shares of `work`.
+fn reach(kept: &mut Counted, k: u32, checker: Option<Checker>, work: Option<u64>) -> Stored {
+    let cancel = Cancel::new();
+    let Some(work) = work else {
+        return kept
+            .to_checkered(Some(k), checker, &cancel)
+            .expect("the landing")
+            .expect("a march nothing cancelled");
+    };
+    for _ in 0..1000 {
+        let step = kept.step(Some(k), checker, work, &cancel);
+        if let Some(stored) = step.expect("a share").stored {
+            return stored;
+        }
+    }
+    panic!("landing {k} never came");
+}
+
+/// Holds the marches of `ASKED` by each of `works` to the marches from 0, each made once.
+fn check(field: &dyn FieldBackend, back: u32, works: &[Option<u64>]) {
     let sim = zero_view(10.0);
+    let truth: Vec<(Stored, Stored)> = ASKED
+        .iter()
+        .map(|&(k, _)| (at(field, &sim, k), at(field, &sim, k.saturating_sub(back))))
+        .collect();
+    for &work in works {
+        check_by(field, &sim, &truth, work);
+    }
+}
+
+fn check_by(
+    field: &dyn FieldBackend,
+    sim: &SimConfig,
+    truth: &[(Stored, Stored)],
+    work: Option<u64>,
+) {
     let mut kept = Counted::new(
         field
-            .kept(&sim, SIZE, 0)
+            .kept(sim, SIZE, 0)
             .expect("a backend that keeps its march")
             .expect("the kept march"),
     );
     let mut seen = 0;
-    for (k, checkered) in ASKED {
+    for ((k, checkered), (now, before)) in ASKED.into_iter().zip(truth) {
         let checker = checkered.then(|| Checker::at(QuadAddress::root(), SIZE, k));
-        let got = kept
-            .to_checkered(Some(k), checker, &Cancel::new())
-            .expect("the landing")
-            .expect("a march nothing cancelled");
+        let got = reach(&mut kept, k, checker, work);
         if checkered {
             assert_eq!(got.steps, None, "landing {k}, checkered, counts no steps");
             continue;
         }
-        let now = at(field, &sim, k);
         assert!(
             got.records == now.records && got.field == now.field && got.read == now.read,
             "landing {k}: counting changed the records"
         );
-        let before = at(field, &sim, k.saturating_sub(back));
         let want: Vec<u32> = now
             .records
             .iter()
@@ -86,15 +117,15 @@ fn check(field: &dyn FieldBackend, back: u32) {
 
 #[test]
 fn interval_steps_are_the_totals_difference() {
-    check(&Cpu, 1);
-    check(&SurveyField::new(OnCpu), 1);
+    check(&Cpu, 1, &[None, Some(1), Some(37), Some(u64::MAX)]);
+    check(&SurveyField::new(OnCpu), 1, &[None, Some(37)]);
 }
 
 negative_control!(
     interval_steps_are_the_totals_difference,
     "the total less the total two landings back",
     expected = "the steps",
-    check(&Cpu, 2)
+    check(&Cpu, 2, &[None])
 );
 
 /// A kept march whose `n`-th call from now is cancelled as it starts, `n` the count in `cancel_at`, 0 for none.
@@ -213,6 +244,60 @@ negative_control!(
     "the totals dropped at a cancelled landing",
     expected = "the steps after a cancel",
     check_cancelled(&Cpu, Counted::forgetting)
+);
+
+/// A jump from landing 1 to 9, a texel a share, cut early, in the middle and at each side of where its first go ends and
+/// its second (at share 64 and 128, a texel each) and asked again. Cut as the browser's source cuts a job: a share with the flag set.
+fn check_cut_in_a_jump(counted: fn(Box<dyn Kept>) -> Counted) {
+    let sim = zero_view(10.0);
+    let texels = SIZE[0] * SIZE[1];
+    let want: Vec<u32> = at(&Cpu, &sim, 9)
+        .records
+        .iter()
+        .zip(&at(&Cpu, &sim, 8).records)
+        .map(|(a, b)| a.sim.total_substeps - b.sim.total_substeps)
+        .collect();
+    let truth = at(&Cpu, &sim, 9);
+    for shares in [1, 33, texels - 1, texels, texels + 1, 97, 2 * texels - 1] {
+        let inner = Cpu
+            .kept(&sim, SIZE, 0)
+            .expect("a backend that keeps its march");
+        let mut kept = counted(inner.expect("the kept march"));
+        reach(&mut kept, 1, None, None);
+        let cancel = Cancel::new();
+        cancel.expect(texels as u64);
+        for _ in 0..shares {
+            let step = kept.step(Some(9), None, 1, &cancel).expect("a share");
+            assert!(step.stored.is_none(), "whole after {shares} shares");
+            let (done, total) = cancel.progress();
+            assert!(done < total, "a jump read as done before its delivery");
+        }
+        cancel.set();
+        let step = kept.step(Some(9), None, 1, &cancel).expect("the cut");
+        assert!(step.stored.is_none(), "a cut landing was given");
+        let got = reach(&mut kept, 9, None, Some(37));
+        assert!(
+            got.records == truth.records && got.field == truth.field && got.read == truth.read,
+            "cut after {shares} shares: the records changed"
+        );
+        assert_eq!(
+            got.steps.as_ref(),
+            Some(&want),
+            "cut after {shares} shares: the steps after a cut"
+        );
+    }
+}
+
+#[test]
+fn interval_steps_survive_a_cut_in_either_go() {
+    check_cut_in_a_jump(Counted::new);
+}
+
+negative_control!(
+    interval_steps_survive_a_cut_in_either_go,
+    "the totals dropped at a cancelled landing",
+    expected = "the steps after a cut",
+    check_cut_in_a_jump(Counted::forgetting)
 );
 
 /// A jump to landing 9 in two goes, by `jump`: some samples are counted, never all of them, until the job is delivered.

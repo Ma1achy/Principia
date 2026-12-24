@@ -71,8 +71,8 @@ pub use dispatch::{call_work, Batch, Dispatch, Lanes, Poll, SlotBuffers, CALL_WO
 
 pub use ensemble::Supersampled;
 pub use error::{check_steps, FieldError};
-pub(crate) use kept::check_landing;
-pub use kept::{CpuKept, Kept};
+pub(crate) use kept::{check_landing, stopped};
+pub use kept::{CpuKept, Kept, Step};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
 pub use record::{ColumnRefused, Record, RecordBytes, Stored, NO_STEPS};

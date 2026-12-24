@@ -12,7 +12,7 @@
 
 use std::sync::Mutex;
 
-use ledger::constants::{DISPATCH_CALL_WORK, DISPATCH_CHUNK_WORK};
+use ledger::constants::{DISPATCH_CALL_WORK, DISPATCH_CHUNK_WORK, LOCK_BOX_BYTES};
 
 use super::record::{NoTap, Sampled, Slot};
 use super::{Cancel, FieldError, Marcher, Outcome, Record};
@@ -136,6 +136,11 @@ impl SlotBuffers {
         cell.descriptor = Some(descriptor);
     }
 
+    /// Whether slot `j` is decoded and begun.
+    pub fn begun(&self, j: usize) -> bool {
+        !matches!(self.cell(j).slot, Slot::Unstarted)
+    }
+
     /// Asks slot `j`, begun, for the record on each landing of `rows` ([`Slot::want`]): the next [`Dispatch::advance`]
     /// marches it to them. Rows may be asked again once taken, further on.
     pub fn want(&self, j: usize, rows: &[u32]) -> Result<(), super::record::ColumnRefused> {
@@ -169,10 +174,16 @@ impl SlotBuffers {
             .collect()
     }
 
-    /// The bytes the slots hold: each cell and what its slot boxes.
+    /// The bytes the slots hold: each cell, what its slot boxes and what its lock does. Counting a cell locks it, so every
+    /// lock has its box.
     pub fn bytes(&self) -> usize {
+        let lock_box = if cfg!(target_vendor = "apple") {
+            LOCK_BOX_BYTES.number() as usize
+        } else {
+            0
+        };
         (0..self.len())
-            .map(|j| size_of::<Mutex<Cell>>() + self.cell(j).slot.boxed_bytes())
+            .map(|j| size_of::<Mutex<Cell>>() + lock_box + self.cell(j).slot.boxed_bytes())
             .sum()
     }
 
@@ -242,6 +253,33 @@ impl<'p> Lanes<'p> {
     }
 }
 
+/// Slot `j` of `slots` advanced by `substeps` counted steps on the calling thread, begun first where it has not begun:
+/// what every host lane does to its slot.
+pub fn advance_slot(
+    batch: &Batch<'_>,
+    slots: &SlotBuffers,
+    j: usize,
+    substeps: u32,
+) -> Result<(), FieldError> {
+    if batch.cancel.is_some_and(Cancel::is_set) {
+        return Ok(());
+    }
+    let mut cell = slots.cell(j);
+    if matches!(cell.slot, Slot::Unstarted) {
+        let n = slots.n;
+        let (slot, descriptor) = batch.marcher.begin(j % n, (j / n) as u32)?;
+        cell.slot = slot;
+        cell.descriptor = Some(descriptor);
+    }
+    let was = cell.slot.settled();
+    if cell.slot.go(substeps, &mut NoTap) && !was {
+        if let Some(cancel) = batch.cancel {
+            cancel.tick();
+        }
+    }
+    Ok(())
+}
+
 impl Dispatch for Lanes<'_> {
     fn advance(
         &self,
@@ -250,25 +288,7 @@ impl Dispatch for Lanes<'_> {
         substeps: u32,
     ) -> Result<Poll, FieldError> {
         check_work(substeps).map_err(|e| FieldError::Shape(e.0))?;
-        let n = slots.n;
-        let one = |j: usize| -> Result<(), FieldError> {
-            if batch.cancel.is_some_and(Cancel::is_set) {
-                return Ok(());
-            }
-            let mut cell = slots.cell(j);
-            if matches!(cell.slot, Slot::Unstarted) {
-                let (slot, descriptor) = batch.marcher.begin(j % n, (j / n) as u32)?;
-                cell.slot = slot;
-                cell.descriptor = Some(descriptor);
-            }
-            let was = cell.slot.settled();
-            if cell.slot.go(substeps, &mut NoTap) && !was {
-                if let Some(cancel) = batch.cancel {
-                    cancel.tick();
-                }
-            }
-            Ok(())
-        };
+        let one = |j: usize| advance_slot(batch, slots, j, substeps);
         match self.pool {
             Some(pool) => {
                 pool.map(slots.len(), one)?;

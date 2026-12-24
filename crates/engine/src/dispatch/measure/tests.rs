@@ -11,6 +11,8 @@
 //! - While the backend is held inside a quad, a poll and a cancel each return within [`PROMPT`], the grid says it has
 //!   not ended, and a cancelled one never finishes and asks for no quad after the one in hand. Control: the thread
 //!   joined where it is cancelled.
+//! - On the calling thread a poll marches the samples it is asked for: 16 samples take 16 polls of one. Control: two a
+//!   poll.
 //! - A quad the backend refuses, or one that comes back short of a sample, ends the grid with the reason and no
 //!   samples. Control: a backend that refuses nothing.
 
@@ -156,6 +158,29 @@ validation::negative_control!(
         });
         check_whole(vec![("shifted", threaded(CUT, Arc::new(shifted)))]);
     }
+);
+
+/// A grid on the calling thread marches the samples a poll asks for and no more: 16 of them take 16 polls of one.
+fn check_share(samples: usize) {
+    let mut grid = Uniform::stepped(&view(), SQUARE, Cut { across: 2, n: 2 });
+    let mut polls = 1;
+    while grid.poll(samples) {
+        polls += 1;
+    }
+    assert!(grid.finished().is_some(), "{:?}", grid.failure());
+    assert_eq!(polls, 16, "a poll marched another share");
+}
+
+#[test]
+fn a_stepped_grid_marches_the_samples_asked_for() {
+    check_share(1);
+}
+
+validation::negative_control!(
+    a_stepped_grid_marches_the_samples_asked_for,
+    "two samples a poll",
+    expected = "a poll marched another share",
+    check_share(2)
 );
 
 fn check_asked(cut: Cut, keys: fn(&SimConfig, &Quad) -> SimConfig) {

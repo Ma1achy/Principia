@@ -1,7 +1,8 @@
 //! Refined play on the real engine: the playhead goes forward one landing at a time, the view refined and settled at
 //! each. The side follows a source that keeps its marches, 16 texels a quad on a 24 px figure (`MAX_REL_DEPTH`
-//! 1: the root and level 1), one copy beside each quad, the horizon 8, `Δ_sync = 1/8`, landings 1 to 4; on the CPU's march, and on the GPU
-//! survey's lanes on the host, the backend the GPU source runs. Pass criteria, written before the first run:
+//! 1: the root and level 1), one copy beside each quad, the horizon 8, `Δ_sync = 1/8`; on the CPU's march, and on the GPU
+//! survey's lanes on the host, the backend the GPU source runs; each on worker threads, landings 1 to 4, and as the page
+//! runs it, paced on the calling thread, landings 1 and 2. Pass criteria, written before the first run:
 //!
 //! - **`refined_play_continues_each_quads_march`.** At every landing after the first, no march is begun for a quad copy
 //!   whose quad the live tree held before the playhead moved, and all ten quad copies (1 + 4 quads, 2 copies) went on
@@ -18,24 +19,24 @@ use engine::checkerboard::Checker;
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Horizon, SimConfig};
-use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Kept, Stored};
+use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Kept, Step, Stored};
 use engine::field_service::Body;
 use engine::quadtree::adaptive::Tree;
 use engine::quadtree::cache::QuadKey;
 use engine::quadtree::device::Device;
 use engine::quadtree::gpu::{OnCpu, SurveyField};
-use engine::quadtree::march::Threaded;
+use engine::quadtree::march::{Stepped, Threaded};
 use engine::quadtree::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
 use engine::quadtree::QuadAddress;
 
 use super::support::rejects_with;
 use crate::explore::time::playhead_edit;
 use crate::layout::Placement;
+use crate::real::paced::Paced;
 use crate::real::{start, RealCanvas};
 use crate::side::{EngineSide, FigureView, PlannerControls, RealSide};
 
 const N: usize = 16;
-const LANDINGS: u32 = 4;
 
 /// A kept march asked on to a landing: its quad's sim key, its copy and where it stood, `None` where it is begun.
 type Asked = (SimConfig, u32, Option<u32>);
@@ -51,8 +52,31 @@ struct Watched {
     inner: Box<dyn Kept>,
     quad: (SimConfig, u32),
     last: Option<Stored>,
+    /// The landing a [`Kept::step`] is part way through.
+    stepping: Option<Option<u32>>,
     stale: bool,
     asked: Arc<Mutex<Vec<Asked>>>,
+}
+
+impl Watched {
+    fn ask(&self) {
+        let (sim, copy) = self.quad.clone();
+        self.asked
+            .lock()
+            .expect("the record")
+            .push((sim, copy, self.inner.stands()));
+    }
+
+    fn give(&mut self, stored: Option<Stored>) -> Option<Stored> {
+        let before = std::mem::replace(&mut self.last, stored.clone());
+        match (stored, before) {
+            (Some(at), Some(before)) if self.stale => Some(Stored {
+                read: at.read,
+                ..before
+            }),
+            (stored, _) => stored,
+        }
+    }
 }
 
 impl Kept for Watched {
@@ -70,20 +94,27 @@ impl Kept for Watched {
         checker: Option<Checker>,
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
-        let (sim, copy) = self.quad.clone();
-        self.asked
-            .lock()
-            .expect("the record")
-            .push((sim, copy, self.inner.stands()));
+        self.ask();
         let stored = self.inner.to_checkered(landing, checker, cancel)?;
-        let before = std::mem::replace(&mut self.last, stored.clone());
-        Ok(match (stored, before) {
-            (Some(at), Some(before)) if self.stale => Some(Stored {
-                read: at.read,
-                ..before
-            }),
-            (stored, _) => stored,
-        })
+        Ok(self.give(stored))
+    }
+
+    fn step(
+        &mut self,
+        landing: Option<u32>,
+        checker: Option<Checker>,
+        work: u64,
+        cancel: &Cancel,
+    ) -> Result<Step, FieldError> {
+        if self.stepping.replace(landing) != Some(landing) {
+            self.ask();
+        }
+        let mut step = self.inner.step(landing, checker, work, cancel)?;
+        if step.stored.is_some() {
+            self.stepping = None;
+            step.stored = self.give(step.stored.take());
+        }
+        Ok(step)
     }
 
     fn texels(&self) -> &[u32] {
@@ -127,6 +158,7 @@ impl FieldBackend for Recorder {
                 inner,
                 quad: (sim.clone(), copy),
                 last: None,
+                stepping: None,
                 stale: self.stale,
                 asked: Arc::clone(&self.asked),
             }) as Box<dyn Kept>
@@ -137,13 +169,13 @@ impl FieldBackend for Recorder {
 /// `inner`, whose finished jobs are handed over once none is still marching: what the side cancels, and so which copies
 /// a quad is decided from, does not depend on which worker finishes first. Don't compare two sides' trees without it: the
 /// camera splits a quad when its copy 0 lands, and cancels its copy 1 where that is still marching.
-pub(super) struct InStep {
-    inner: Threaded,
+pub(super) struct InStep<S = Threaded> {
+    inner: S,
     held: Vec<Delivery>,
 }
 
-impl InStep {
-    pub(super) fn new(inner: Threaded) -> Self {
+impl<S: QuadSource> InStep<S> {
+    pub(super) fn new(inner: S) -> Self {
         Self {
             inner,
             held: Vec::new(),
@@ -151,7 +183,7 @@ impl InStep {
     }
 }
 
-impl QuadSource for InStep {
+impl<S: QuadSource> QuadSource for InStep<S> {
     fn submit(&mut self, request: &Request) -> JobId {
         self.inner.submit(request)
     }
@@ -187,18 +219,28 @@ impl QuadSource for InStep {
     }
 }
 
-/// Which backend marches.
+/// Which backend marches, on worker threads or paced on the calling thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum On {
     Cpu,
     Survey,
+    PagedCpu,
+    PagedSurvey,
 }
 
 impl On {
+    /// The landings played: on one thread the march from 0 of ten bodies a landing is most of the test's time.
+    fn landings(self) -> u32 {
+        match self {
+            On::Cpu | On::Survey => 4,
+            On::PagedCpu | On::PagedSurvey => 2,
+        }
+    }
+
     fn backend(self) -> Box<dyn FieldBackend> {
         match self {
-            On::Cpu => Box::new(Cpu),
-            On::Survey => Box::new(SurveyField::new(OnCpu)),
+            On::Cpu | On::PagedCpu => Box::new(Cpu),
+            On::Survey | On::PagedSurvey => Box::new(SurveyField::new(OnCpu)),
         }
     }
 }
@@ -248,8 +290,18 @@ fn play(on: On, arm: Arm) -> Vec<Landed> {
         stale: arm == Arm::Stale,
         asked: Arc::clone(&asked),
     };
-    let mut side = RealSide::with_canvas(sim, render, canvas)
-        .following(InStep::new(Threaded::with_workers(Arc::new(backend), 2)));
+    let side = RealSide::with_canvas(sim, render, canvas);
+    let backend = Arc::new(backend);
+    let mut side = match on {
+        On::Cpu | On::Survey => side.following(InStep::new(Threaded::with_workers(backend, 2))),
+        On::PagedCpu | On::PagedSurvey => {
+            let begun = Instant::now();
+            side.following(InStep::new(Paced::over(
+                Stepped::over(backend, Device::Cpu, 32),
+                move || begun.elapsed(),
+            )))
+        }
+    };
     if arm == Arm::AskedOnly {
         side = side.keeping_the_asked_only();
     }
@@ -279,7 +331,7 @@ fn play(on: On, arm: Arm) -> Vec<Landed> {
         edit: Edit::Sim(SimField::Horizon(Horizon::at(8.0))),
         no_history: false,
     });
-    (1..=LANDINGS)
+    (1..=on.landings())
         .map(|landing| {
             let before = side.live_tree().0;
             side.engine()
@@ -322,7 +374,7 @@ fn play(on: On, arm: Arm) -> Vec<Landed> {
 
 /// The shipped side's run and the asked-only side's, each played once.
 fn runs(on: On) -> &'static [Vec<Landed>; 2] {
-    static RUNS: [OnceLock<[Vec<Landed>; 2]>; 2] = [OnceLock::new(), OnceLock::new()];
+    static RUNS: [OnceLock<[Vec<Landed>; 2]>; 4] = [const { OnceLock::new() }; 4];
     RUNS[on as usize].get_or_init(|| [play(on, Arm::Shipped), play(on, Arm::AskedOnly)])
 }
 
@@ -406,6 +458,16 @@ fn refined_play_continues_each_quads_march_on_the_survey() {
     continues_on(On::Survey);
 }
 
+#[test]
+fn refined_play_continues_each_quads_march_on_the_page() {
+    continues_on(On::PagedCpu);
+}
+
+#[test]
+fn refined_play_continues_each_quads_march_on_the_page_by_the_survey() {
+    continues_on(On::PagedSurvey);
+}
+
 fn same_on(on: On) {
     let [shipped, asked_only] = runs(on);
     check_same(on, shipped, asked_only);
@@ -424,4 +486,14 @@ fn refined_play_gives_the_march_from_zeros_records_and_tree() {
 #[test]
 fn refined_play_gives_the_march_from_zeros_records_and_tree_on_the_survey() {
     same_on(On::Survey);
+}
+
+#[test]
+fn refined_play_gives_the_march_from_zeros_records_and_tree_on_the_page() {
+    same_on(On::PagedCpu);
+}
+
+#[test]
+fn refined_play_gives_the_march_from_zeros_records_and_tree_on_the_page_by_the_survey() {
+    same_on(On::PagedSurvey);
 }

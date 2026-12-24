@@ -7,21 +7,28 @@
 //!   pan claimed to start none.
 //! - The progress the side reports runs from nothing to the whole job: it never goes down within a job and passes
 //!   through a part of it. Control: a total of another size.
-//! - A job that starts on an idle source is paced afresh: a share calibrated on earlier, cheaper samples goes back to
-//!   the first share. Control: the share claimed to be the first before the job is submitted.
-//! - The share of samples a frame spends scales to the frame budget: a poll twice as slow as the budget halves the
-//!   share, one twice as quick doubles it, and no poll more than doubles it. Control: a share that ignores the time.
+//! - No poll passes the frame's budget by more than one step, whatever a landing costs: a clock that counts 20 µs a
+//!   landing marched, a quad gone on one landing a poll at a time and then begun again from 0 at landing 400, and every
+//!   poll takes at most the budget and one texel's march from 0 (8 ms); and a poll with work left spends the budget.
+//!   Control: a source that sizes one step on what the last cost, whose first poll of the march from 0 stalls.
+//! - What the planner tells the source to keep reaches the march, and what the march counts reaches the planner. Control:
+//!   a source that forwards neither.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::Horizon;
 use engine::field::{Cpu, Field, FieldBackend};
+use engine::quadtree::cache::{QuadKey, Source};
+use engine::quadtree::device::Device;
+use engine::quadtree::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
 use engine::quadtree::Quad;
 
-use super::support::rejects;
-use crate::real::paced::{next_share, Paced, FRAME_BUDGET};
+use super::support::{rejects, rejects_with};
+use crate::real::paced::{Paced, FRAME_BUDGET};
 use crate::real::start;
 
 const N: usize = 16;
@@ -162,54 +169,178 @@ fn real_stepped_progress_runs_from_nothing_to_the_whole_job() {
     rejects("a total of another size", || check_progress(16));
 }
 
-fn check_share(share: usize, took: Duration, want: usize) {
-    assert_eq!(next_share(share, took), want, "the share ignored the time");
+/// A landing's cost by the test's clock.
+const LANDING: Duration = Duration::from_micros(20);
+
+/// A source of one quad's 4 096 texels whose work advances a clock by [`LANDING`] a unit: a texel's march is never split,
+/// and a poll marches texels until `share` is spent, as [`engine::quadtree::march::Stepped`] does.
+struct Counted {
+    clock: Rc<Cell<Duration>>,
+    /// The landings each texel of a job marches, and the texels left, oldest job first.
+    jobs: Vec<(u64, u64)>,
+    /// The landings a texel of the next job marches.
+    landings: Rc<Cell<u64>>,
+    share: u64,
+    kept: Rc<Cell<usize>>,
+}
+
+const TEXELS: u64 = 4096;
+
+impl QuadSource for Counted {
+    fn submit(&mut self, _: &Request) -> JobId {
+        self.jobs.push((self.landings.get(), TEXELS));
+        JobId(0)
+    }
+    fn poll(&mut self, _: usize) -> Vec<Delivery> {
+        let mut spent = 0;
+        while let Some((landings, left)) = self.jobs.first_mut() {
+            if spent > 0 && spent >= self.share {
+                break;
+            }
+            spent += *landings;
+            self.clock
+                .set(self.clock.get() + LANDING * *landings as u32);
+            *left -= 1;
+            if *left == 0 {
+                self.jobs.remove(0);
+            }
+        }
+        Vec::new()
+    }
+    fn cancel(&mut self, _: JobId) {}
+    fn busy(&self) -> bool {
+        !self.jobs.is_empty()
+    }
+    fn progress(&self) -> Option<(u64, u64)> {
+        self.jobs.first().map(|j| (TEXELS - j.1, TEXELS))
+    }
+    fn device(&self) -> Device {
+        Device::Cpu
+    }
+    fn keep(&mut self, wanted: &[QuadKey]) {
+        self.kept.set(wanted.len());
+    }
+    fn marched(&mut self) -> MarchCount {
+        MarchCount {
+            kept: self.kept.get(),
+            ..MarchCount::default()
+        }
+    }
+}
+
+fn request() -> Request {
+    let sim = sim_at(4.0);
+    let quad = Quad::root(N);
+    Request {
+        quad,
+        sim: quad.sim(&sim),
+        key: QuadKey::from(&sim, &quad, Source::cpu()),
+        checker: None,
+    }
+}
+
+/// The page's source as `paced` makes it from a [`Counted`] and its clock: each poll's time over a job gone on by one
+/// landing and one begun again from 0 at landing 400.
+fn check_never_stalls(paced: impl Fn(Counted, Rc<Cell<Duration>>) -> Box<dyn QuadSource>) {
+    let clock = Rc::new(Cell::new(Duration::ZERO));
+    let landings = Rc::new(Cell::new(1));
+    let counted = Counted {
+        clock: Rc::clone(&clock),
+        jobs: Vec::new(),
+        landings: Rc::clone(&landings),
+        share: 32,
+        kept: Rc::default(),
+    };
+    let mut source = paced(counted, Rc::clone(&clock));
+    let most = FRAME_BUDGET + LANDING * 400;
+    for from_zero in [1, 400] {
+        landings.set(from_zero);
+        source.submit(&request());
+        while source.busy() {
+            let begun = clock.get();
+            source.poll(1);
+            let took = clock.get() - begun;
+            assert!(took <= most, "a poll of {took:?} stalls the page");
+            assert!(
+                !source.busy() || took >= FRAME_BUDGET,
+                "a poll of {took:?} left its budget unspent"
+            );
+        }
+    }
+}
+
+/// A source that marches as many texels a poll as the last poll's cost says fit the budget.
+struct Calibrated {
+    inner: Counted,
+    clock: Rc<Cell<Duration>>,
+    texels: u64,
+}
+
+impl QuadSource for Calibrated {
+    fn submit(&mut self, request: &Request) -> JobId {
+        self.inner.submit(request)
+    }
+    fn poll(&mut self, budget: usize) -> Vec<Delivery> {
+        let landings = self.inner.jobs.first().map_or(1, |j| j.0);
+        self.inner.share = self.texels * landings;
+        let begun = self.clock.get();
+        let out = self.inner.poll(budget);
+        let took = (self.clock.get() - begun).as_secs_f64();
+        self.texels = (self.texels as f64 * FRAME_BUDGET.as_secs_f64() / took).max(1.0) as u64;
+        out
+    }
+    fn cancel(&mut self, _: JobId) {}
+    fn busy(&self) -> bool {
+        self.inner.busy()
+    }
+    fn device(&self) -> Device {
+        self.inner.device()
+    }
 }
 
 #[test]
-fn real_stepped_the_share_scales_to_the_frame_budget() {
-    check_share(100, FRAME_BUDGET * 2, 50);
-    check_share(100, FRAME_BUDGET / 2, 200);
-    // A very quick poll grows the share by at most a factor.
-    check_share(100, Duration::from_nanos(1), 200);
-    // A share is never nothing.
-    check_share(1, FRAME_BUDGET * 100, 1);
-    rejects("a share that ignores the time", || {
-        check_share(100, FRAME_BUDGET * 2, 100)
-    });
-    assert_eq!(Paced::new().share(), crate::real::paced::FIRST_SHARE);
+fn real_stepped_no_poll_stalls_the_page() {
+    check_never_stalls(|inner, clock| Box::new(Paced::over(inner, move || clock.get())));
+    rejects_with(
+        "a step sized on the last one's cost",
+        "stalls the page",
+        || {
+            check_never_stalls(|inner, clock| {
+                Box::new(Calibrated {
+                    inner,
+                    clock,
+                    texels: 500,
+                })
+            })
+        },
+    );
 }
 
-/// A source paced on earlier work starts the next job on the first share.
-fn check_share_resets(claim_before_submit: bool) {
-    use crate::real::paced::FIRST_SHARE;
-    use engine::quadtree::cache::QuadKey;
-    use engine::quadtree::planner::{QuadSource, Request};
-
-    let sim = sim_at(4.0);
-    let quad = Quad::root(N);
-    let request = Request {
-        quad,
-        sim: quad.sim(&sim),
-        key: QuadKey::from(&sim, &quad, engine::quadtree::cache::Source::cpu()),
-        checker: None,
-    };
-    let mut paced = Paced::starting_at(1000);
-    if claim_before_submit {
-        assert_eq!(paced.share(), FIRST_SHARE, "the share is not the first");
-    }
-    paced.submit(&request);
+fn check_forwards(source: &mut dyn QuadSource) {
+    let key = request().key;
+    source.keep(&[key.clone(), key]);
     assert_eq!(
-        paced.share(),
-        FIRST_SHARE,
-        "a job on an idle source kept the old share"
+        source.marched().kept,
+        2,
+        "the keep did not reach the march, or its count did not come back"
     );
 }
 
 #[test]
-fn real_stepped_a_job_on_an_idle_source_is_paced_afresh() {
-    check_share_resets(false);
-    rejects("the share claimed to be the first before the job", || {
-        check_share_resets(true)
+fn real_stepped_the_keep_reaches_the_march() {
+    let counted = || Counted {
+        clock: Rc::default(),
+        jobs: Vec::new(),
+        landings: Rc::default(),
+        share: 1,
+        kept: Rc::default(),
+    };
+    check_forwards(&mut Paced::over(counted(), || Duration::ZERO));
+    rejects_with("a source that forwards neither", "did not reach", || {
+        check_forwards(&mut Calibrated {
+            inner: counted(),
+            clock: Rc::default(),
+            texels: 1,
+        })
     });
 }
