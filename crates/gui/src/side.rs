@@ -1332,6 +1332,8 @@ pub(crate) enum ClockFault {
     LatchUnread,
     /// The picture shown keeps its leases while the next landing comes in.
     OldLeases,
+    /// A picture with half its texels a landing behind is the landing's whole.
+    HalfUnread,
 }
 
 impl RealSide {
@@ -4098,6 +4100,9 @@ impl EngineSide for RealSide {
     /// Don't pass it at the first complete cover: the playhead would leave before any quad is refined, and play would
     /// draw the coarsest quads alone however fast the machine.
     ///
+    /// Nor at the checkered half, though every quad of it is held and the picture stands at the playhead: the half waiting
+    /// would then stand two landings behind it.
+    ///
     /// The plan is unclear here; chose to hold the playhead while the Stain page hides the figure, because no quad is
     /// asked for there.
     fn landing_whole(&self) -> bool {
@@ -4115,8 +4120,11 @@ impl EngineSide for RealSide {
             return false;
         }
         let done = !self.outstanding();
+        let whole = self.lag().is_none_or(|landings| landings == 0);
+        #[cfg(test)]
+        let whole = whole || self.clock_fault == Some(ClockFault::HalfUnread);
         self.halted
-            || (self.at_playhead() && (done || self.waited()))
+            || (self.at_playhead() && whole && (done || self.waited()))
             || (done && !self.failed.is_empty())
     }
 

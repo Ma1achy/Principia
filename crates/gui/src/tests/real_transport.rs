@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 use engine::checkerboard::Checker;
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::{Horizon, SimConfig};
+use engine::contract::sim_config::{Checkerboard, Horizon, SimConfig};
 use engine::contract::view_ui::Mode;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Kept, Stored};
 use engine::field_service::Body;
@@ -267,6 +267,46 @@ fn real_play_draws_every_landing() {
         "a side that never makes the clock wait",
         "the landings drawn",
         || check_every_landing(false, |s| s.misleading_the_clock(ClockFault::Unwaited)),
+    );
+}
+
+/// Play by the side's own clock, the checkerboard on: the clock never leaves a landing with a texel still behind it, and
+/// every landing is drawn. Halves are drawn on the way, or it would hold of a play with no checkerboard.
+fn check_left_whole(adapt: impl FnOnce(RealSide) -> RealSide) {
+    let mut sim = started(1.0);
+    sim.quality.checkerboard = Checkerboard::Permanent;
+    let mut rig = Rig::new(sim, adapt);
+    let (halves, left) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+    let drawn = rig.play(
+        false,
+        |r, _| {
+            let side = r.app.side();
+            if side.lag().is_some_and(|landings| landings > 0) {
+                halves.set(halves.get() + 1);
+                left.set(left.get() + usize::from(EngineSide::landing_whole(side)));
+            }
+        },
+        |r, _| r.settled() && !r.app.view.transport.playing,
+    );
+    eprintln!(
+        "{} frames drew a half, {} of them as the landing's whole; drawn {drawn:?}",
+        halves.get(),
+        left.get()
+    );
+    assert!(halves.get() > 0, "no half was drawn");
+    assert_eq!(left.get(), 0, "the clock may leave a landing half marched");
+    let mut want: Vec<Option<u32>> = (0..8).map(Some).collect();
+    want.push(None);
+    assert_eq!(drawn, want, "the landings drawn");
+}
+
+#[test]
+fn real_play_leaves_no_landing_half_marched() {
+    check_left_whole(|s| s);
+    rejects_with(
+        "a clock that takes the checkered half for the whole",
+        "half marched",
+        || check_left_whole(|s| s.misleading_the_clock(ClockFault::HalfUnread)),
     );
 }
 
@@ -629,12 +669,16 @@ fn check_latch(adapt: impl FnOnce(RealSide) -> RealSide) {
     sim.plane.q2 = axis(1).map(|q| q / 8.0);
     sim.escape.stop_on_escape = true;
     let mut rig = Rig::new(sim, adapt);
-    let ended = std::cell::RefCell::new(Vec::new());
+    let ended = std::cell::RefCell::new(Vec::<(Option<u32>, bool)>::new());
     let drawn = rig.play(
         true,
         |r, landing| {
-            if ended.borrow().last().map(|(l, _)| *l) != Some(landing) {
-                ended.borrow_mut().push((landing, r.latched()));
+            // As the clock leaves it: the first frame to draw a landing may draw half of it a landing behind.
+            let read = (landing, r.latched());
+            let mut ended = ended.borrow_mut();
+            match ended.last_mut() {
+                Some(last) if last.0 == landing => *last = read,
+                _ => ended.push(read),
             }
         },
         |_, drawn| back_at_zero(drawn),
