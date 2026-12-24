@@ -1942,8 +1942,9 @@ fn check_stopped(closed: bool, after: f64) {
     }
     listen.update(frame(&sim, source, after));
     let state = state_row(&listen, None);
+    let why = if closed { "closed" } else { "not running" };
     assert!(
-        listen.voices().next().is_none() && state == "silent: the output is closed",
+        listen.voices().next().is_none() && state == format!("silent: the output is {why}"),
         "an output that has gone is shown as {state:?}"
     );
 }

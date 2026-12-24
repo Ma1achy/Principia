@@ -520,7 +520,8 @@ impl Listen {
             _ if self.pending => "analysing".into(),
             _ if self.voices().next().is_some() => "sounding".into(),
             Some(why) => format!("silent: {why}"),
-            None if !self.calls => "silent: the output is closed".into(),
+            None if !matches!(self.output, Some(Ok(_))) => "silent: the output is closed".into(),
+            None if !self.calls => "silent: the output is not running".into(),
             None => "silent".into(),
         };
         rows.push(("State", state));

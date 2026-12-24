@@ -2881,9 +2881,14 @@ fn check_ending(run: &Run, ending: &sonify::Ending) {
 
 /// The run and its ending as Listen makes them.
 fn ended_at(sim: &SimConfig, at: [f64; 2]) -> (Run, sonify::Ending) {
+    ended_in(sim, at, u32::MAX)
+}
+
+/// The same, marched in slices of `by` steps.
+fn ended_in(sim: &SimConfig, at: [f64; 2], by: u32) -> (Run, sonify::Ending) {
     let start = start_at(sim, at).unwrap();
     let mut march = engine::hover::stepped::SteppedRun::new(&start, sim, None, 0.0).unwrap();
-    while !march.advance(u32::MAX) {}
+    while !march.advance(by) {}
     let marched = march.finish();
     (marched.run, marched.ending.unwrap())
 }
@@ -2923,21 +2928,29 @@ fn listen_ending() {
 }
 
 fn check_escape_time(at: impl Fn(&sonify::Ending, &Run) -> f64) {
-    let mut sim = key(100.0);
-    let (run, ending) = ended_at(&sim, ESCAPES);
-    sim.escape.stop_on_escape = true;
-    let (stopped, _) = ended_at(&sim, ESCAPES);
-    println!("escape at {}, stopped at {}", ending.t, stopped.t_end());
-    assert!(stopped.t_end() < run.t_end() - 1.0);
-    let off = (at(&ending, &run) - stopped.t_end()).abs();
-    assert!(
-        off < 1e-3,
-        "the escape is {off} from where the march stops on it"
-    );
+    let mut left = 0;
+    for i in 0..36 {
+        let start = [i % 6, i / 6].map(|x| (f64::from(x) + 0.5) / 6.0);
+        let mut sim = key(100.0);
+        let (run, ending) = ended_in(&sim, start, [u32::MAX, 97, 1000][i as usize % 3]);
+        if !matches!(ending.what(), Some(sonify::Ended::Escape(_))) {
+            continue;
+        }
+        sim.escape.stop_on_escape = true;
+        let (stopped, _) = ended_at(&sim, start);
+        if stopped.t_end() > run.t_end() - 1.0 {
+            continue;
+        }
+        let off = (at(&ending, &run) - stopped.t_end()).abs();
+        println!("start {i}: escape at {}, off by {off}", ending.t);
+        assert!(
+            off < 1e-3,
+            "the escape is {off} from where the march stops on it"
+        );
+        left += 1;
+    }
+    assert!(left >= 3, "only {left} starts leave before the end");
 }
-
-/// A start whose body 1 leaves.
-const ESCAPES: [f64; 2] = [0.5 / 6.0, 0.5 / 6.0];
 
 mod control_listen_ending_time {
     use super::*;
