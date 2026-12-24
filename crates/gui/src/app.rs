@@ -2956,6 +2956,7 @@ impl<S: EngineSide> App<S> {
         });
         self.side.show_span(drawn.span);
         self.windows.run.marched = self.side.marched();
+        self.windows.run.memory = self.side.memory();
         self.windows.run.checkerboard = crate::side::checkerboard();
     }
 
