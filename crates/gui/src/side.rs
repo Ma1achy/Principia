@@ -1120,6 +1120,9 @@ pub struct RealSide {
     precision: engine::deep::events::Events,
     /// An event began or ended and [`EngineSide::take_crossed`] has not told it.
     crossed: bool,
+    /// [`EngineSide::take_crossed`] tells of no event: a control's.
+    #[cfg(test)]
+    untold: bool,
     /// The planner asks for `E` copies as told, past those the picture resolves: a control's.
     #[cfg(test)]
     unclamped_copies: bool,
@@ -1343,6 +1346,8 @@ impl RealSide {
             precision: Default::default(),
             crossed: false,
             #[cfg(test)]
+            untold: false,
+            #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
             device_planes: usize::MAX,
@@ -1465,6 +1470,8 @@ impl RealSide {
             floors: Default::default(),
             precision: Default::default(),
             crossed: false,
+            #[cfg(test)]
+            untold: false,
             #[cfg(test)]
             unclamped_copies: false,
             #[cfg(test)]
@@ -2142,6 +2149,20 @@ impl RealSide {
     pub(crate) fn keeping_the_asked_only(mut self) -> Self {
         self.keeps_the_asked_only = true;
         self
+    }
+
+    /// The side telling the app of no precision event: a control's.
+    #[cfg(test)]
+    pub(crate) fn telling_no_crossing(mut self) -> Self {
+        self.untold = true;
+        self
+    }
+
+    /// The anchor, the quads' samples a side and the tree last drawn from: the tests'.
+    #[cfg(test)]
+    pub(crate) fn planned(&self) -> Option<(SimConfig, usize, adaptive::Tree)> {
+        let (anchor, w) = self.anchor.as_ref().zip(self.wanted.as_ref())?;
+        Some((anchor.clone(), w.n, w.tree.clone()))
     }
 
     /// The sim keys of the quads whose marches the live tree has a use for, and the tree last drawn from: the tests'.
@@ -3261,6 +3282,10 @@ impl EngineSide for RealSide {
     }
 
     fn take_crossed(&mut self) -> bool {
+        #[cfg(test)]
+        if self.untold {
+            return false;
+        }
         std::mem::take(&mut self.crossed)
     }
 

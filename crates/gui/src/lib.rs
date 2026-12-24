@@ -171,6 +171,7 @@ mod tests {
     mod real_navigation;
     mod real_planner;
     mod real_play;
+    mod real_precision;
     mod real_recompute;
     mod real_scrub;
     mod real_stain;

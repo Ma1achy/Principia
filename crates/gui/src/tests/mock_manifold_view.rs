@@ -15,7 +15,7 @@ use super::support::{focus, frame_texts, headless, mock_app, press, rejects};
 use crate::app::App;
 use crate::explore::manifold_view::centre::{offset_text, span};
 use crate::explore::manifold_view::depth::{
-    depth_text, digits_left, superscript, warning, NO_WARNING, QUAD_LEVEL,
+    depth_text, digits_left, superscript, warning, F32_FLOOR, NO_WARNING, QUAD_LEVEL,
 };
 use crate::explore::manifold_view::navigate::{
     figure_coords, magnification, pan, parse_magnification, wheel_octaves, zoom_by,
@@ -3267,9 +3267,9 @@ mod view_values {
     }
 
     fn warns(texts: &[(String, Rect)], panel: Rect) -> bool {
-        texts
-            .iter()
-            .any(|(t, r)| panel.contains_rect(*r) && t.contains("digits left"))
+        texts.iter().any(|(t, r)| {
+            panel.contains_rect(*r) && (t.contains("digits left") || t == super::F32_FLOOR)
+        })
     }
 
     #[test]
@@ -3284,7 +3284,7 @@ mod view_values {
             !warns(&real_texts, panel),
             "a warning with no event raised, from the depth alone"
         );
-        // The mock at the same depth raises DECODE_SWITCHOVER: the warning shows.
+        // The mock at the same depth raises both events: the warning shows.
         let mut rig = mock();
         let z0 = rig.snap().sim.plane.z0;
         let k = (-40.0f64).exp2();
