@@ -19,9 +19,9 @@
 //!   bound radius at the key's middle mass, every start at the collinear configuration with total momentum zero. The
 //!   preset opens at equal masses and [`suvakov_edit`] sets another middle mass and its window together.
 //!
-//! - [`Preset::SideRatio`], the side ratios `(r₂₃/r₁₃, r₂₃/r₁₂)` over `[0, 2]²`, the equilateral triangle at its centre, every
-//!   start released from rest at `I = 1`. The masses are the key's own, as the free-fall plane's; a pair of ratios that
-//!   closes no triangle is no system.
+//! - [`Preset::SideRatio`], the side ratios `(r₂₃/r₁₃, r₂₃/r₁₂)` over `[0, 2]²`, the equilateral triangle at its
+//!   centre, every start released from rest at `I = 1`. The masses are the key's own, as the free-fall plane's; a pair
+//!   of ratios that closes no triangle is no system.
 //!
 //! - [`Preset::BurrauThetaK`], [`Preset::BurrauThetaLz`] and [`Preset::BurrauThetaDeltaM`], the acute-angle Burrau
 //!   charts (chart_reference §4.5) over the register's full acute range, `θ` from the thinnest triangle of one leg
@@ -399,8 +399,9 @@ fn theta_range() -> [f32; 2] {
 }
 
 /// The edit that sets the masses in the ratio `ratio` on the side-ratio plane, where `sim` is on it, or puts `sim` on the
-/// free-fall plane at them, its window and every other field kept; `None` for a mass that is not positive and finite, or one that does not survive narrowing to f32
-/// (the field holds the chart at f32). Two spellings of one ratio (3:4:5, 6:8:10) are one key.
+/// free-fall plane at them, its window and every other field kept; `None` for a mass that is not positive and finite,
+/// or one that does not survive narrowing to f32 (the field holds the chart at f32). Two spellings of one ratio (3:4:5,
+/// 6:8:10) are one key.
 pub fn masses_edit(sim: &SimConfig, ratio: [f64; 3]) -> Option<SimField> {
     let id = match sim.chart.id {
         ChartId::SideRatio { .. } => ChartId::side_ratio(ratio)?,

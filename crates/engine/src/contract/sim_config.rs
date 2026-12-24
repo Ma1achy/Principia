@@ -102,8 +102,8 @@ pub struct Chart {
 /// to that chart alone, so a latent key cannot carry a mass simplex's shape or masses.
 ///
 /// Serialised `"latent"`, `{"invariant_le":{…}}`, `{"mass_simplex":{…}}`, `{"third_body":{"masses":[m₀,m₁,m₂]}}`,
-/// `{"side_ratio":{"masses":[m₀,m₁,m₂]}}`, `{"suvakov_plane":{"m3":m₃}}`, `{"burrau_theta_k":{…}}`, `{"burrau_theta_lz":{…}}`, `{"burrau_theta_delta_m":{…}}` or
-/// `{"shape_sphere":{…}}`.
+/// `{"side_ratio":{"masses":[m₀,m₁,m₂]}}`, `{"suvakov_plane":{"m3":m₃}}`, `{"burrau_theta_k":{…}}`,
+/// `{"burrau_theta_lz":{…}}`, `{"burrau_theta_delta_m":{…}}` or `{"shape_sphere":{…}}`.
 ///
 /// A curved chart (every one but the latent chart, whose tilt is its basis, and the three planes with no slice) holds its
 /// own tilt, `tilt`, `null` untilted: the field decodes it, so it is part of the key and of the quad cache's identity.

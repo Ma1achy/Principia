@@ -59,8 +59,9 @@ fn select<T: Copy>(c: bool, t: T, f: T) -> T {
 /// The triangle's three gaps, `[S₂ + S₃ − S₁, S₁ + S₂ − S₃, S₁ + S₃ − S₂]` over the common factor: each is 0 where one body
 /// lies between the other two.
 ///
-/// Don't write them all as sums with `pq`: at `p = 1`, `q > 1/ε` the first gap is exactly 1, and `(p + q) − pq` rounds it to
-/// 0, a collinear state in place of the collision. Near 0 it is the forms in `1 − p` that cancel, hence the choice by size.
+/// Don't write them all as sums with `pq`: at `p = 1`, `q > 1/ε` the first gap is exactly 1, and `(p + q) − pq` rounds
+/// it to 0, a collinear state in place of the collision. Near 0 it is the forms in `1 − p` that cancel, hence the
+/// choice by size.
 #[inline]
 pub fn gaps<R: Float>(p: R, q: R) -> [R; 3] {
     let one = R::one();
@@ -119,8 +120,8 @@ pub fn ratios_of<R: Real + Float>(ic: &Ic<R>) -> [R; 2] {
     [s1 / s2, s1 / s3]
 }
 
-/// The masses `m` over their sum. Don't take a held chart's masses as they stand: f32's ⅓ thrice is 1 + 3·10⁻⁸, and `C`, which
-/// reads a sum of 1, stretches the triangle by the excess, so the sides miss the ratios asked of them.
+/// The masses `m` over their sum. Don't take a held chart's masses as they stand: f32's ⅓ thrice is 1 + 3·10⁻⁸, and
+/// `C`, which reads a sum of 1, stretches the triangle by the excess, so the sides miss the ratios asked of them.
 #[inline]
 fn unit_masses<R: LinkReal + PayloadReal>(m: [R; 3]) -> Masses<R> {
     let sum = m[0] + m[1] + m[2];

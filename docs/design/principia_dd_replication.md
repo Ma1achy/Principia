@@ -492,7 +492,7 @@ Each waits, with its requirement in place and its RQ named, for what it needs. N
 |---|---|---|
 | a chart over the Šuvakov plane (its labelling ruled by R-630, closing RQ-582) | HU-1, HU-2, AT-D1, AT-D3, OC-4 on the plane | RQ-583 (was "RQ-583, RQ-582") |
 | a binary-plus-single chart | TR-1, MK-1, SL-1 | RQ-593 |
-| ShapeSphere at rest by a tested remap, no new chart type (R-798; *was:* "a side-ratio chart, or a remap onto ShapeSphere at rest") | PA-1 | ruled by R-798 (*was:* RQ-594) |
+| the side-ratio plane at rest, the registered chart `SideRatio` | PA-1 | nothing |
 | a syzygy-symbol field and a fixed-k velocity chart | TS-1, TS-2, V-7 | RQ-595 |
 | the N_scramble and f_col diagnostics | PA-1's split, SL-1, TR-1's colouring | RQ-596 |
 | periodic-orbit continuation | LLL-1 | RQ-597 |

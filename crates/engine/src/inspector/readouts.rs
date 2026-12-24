@@ -5,10 +5,10 @@
 //!
 //! - **The class readouts** ([`Class`]) are read off the canonical representative `C(x)` (the centre of mass at the
 //!   origin and at rest, `ρ̃` on `+x`, `I = 1`, `Σm = 1`): latent `z`, `α, β`, the masses, `E`, `L_z`, the pair
-//!   separations, the two side ratios, each body's distance from the centre of mass, the triangle's interior angles, `I`, each `|pᵢ|` and the
-//!   Jacobi momenta. Each of the four handles (translate, boost, rotate, scale) moves `x` along its class, and `C` takes
-//!   the class to one point, so none of these moves under any handle, scale-all included. Don't read `E`, `L_z`, a
-//!   separation or a `|pᵢ|` off the IC as built: scale-all moves each of them there.
+//!   separations, the two side ratios, each body's distance from the centre of mass, the triangle's interior angles,
+//!   `I`, each `|pᵢ|` and the Jacobi momenta. Each of the four handles (translate, boost, rotate, scale) moves `x`
+//!   along its class, and `C` takes the class to one point, so none of these moves under any handle, scale-all
+//!   included. Don't read `E`, `L_z`, a separation or a `|pᵢ|` off the IC as built: scale-all moves each of them there.
 //! - **The gauge readouts** ([`Gauge`]) are read off the IC as built, in its own frame: its size `√I`, its total
 //!   momentum `P`, the boost `v_com` the centre-of-mass frame removes, and the conditioning number `κ_C`. Each is the
 //!   gauge itself, or how well `C` can remove it, so each moves with its own handle by construction.

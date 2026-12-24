@@ -268,7 +268,8 @@ pub fn show(ui: &mut Ui, section: Rect, h: f32, clip: Rect, panel: &mut Panel<'_
 }
 
 /// The two rows an outcome preset's chart has where the latent chart has `q₁` and `q₂`: the held `L_z` (on the free-fall
-/// and the side-ratio planes, which hold none, the masses), and the escape criterion the field is read under, whole in its tooltip.
+/// and the side-ratio planes, which hold none, the masses), and the escape criterion the field is read under, whole in
+/// its tooltip.
 fn outcome_rows(ui: &mut Ui, section: Rect, h: f32, panel: &mut Panel<'_>) {
     let sim = panel.snapshot.sim.clone();
     let axis = matches!(sim.chart.id, ChartId::InvariantLe { .. });
@@ -293,8 +294,8 @@ fn outcome_rows(ui: &mut Ui, section: Rect, h: f32, panel: &mut Panel<'_>) {
         .on_hover_text(tooltip);
 }
 
-/// The masses of the free-fall and side-ratio planes: three typed values, a ratio, each a drag. A value that does not make a key (not
-/// positive, or too small for f32) is kept as typed and sent nowhere.
+/// The masses of the free-fall and side-ratio planes: three typed values, a ratio, each a drag. A value that does not
+/// make a key (not positive, or too small for f32) is kept as typed and sent nowhere.
 fn masses_row(held: &mut Ui, key: [f64; 3], sim: &SimConfig, panel: &mut Panel<'_>) {
     // The key is the truth: typed values that no longer normalise to it (an undo, a new preset) are replaced.
     let typed = match sim.chart.id {

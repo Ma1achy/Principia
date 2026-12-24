@@ -5,15 +5,15 @@
 //!   triangle, both happen at a quarter of the samples or more, and every sample that is a triangle starts with no
 //!   kinetic energy. Control: the triangles asked of the ratios with one inverted.
 //! - `side_ratio_plane_skip`: of the level-3 quads over `[−⅛, 9/8]²` of the window at 8 texels, those answered without a
-//!   march are exactly those with no texel that is a triangle, some are skipped, and some hold both. Control: a quad judged by its
-//!   first texel.
+//!   march are exactly those with no texel that is a triangle, some are skipped, and some hold both. Control: a quad
+//!   judged by its first texel.
 //! - `side_ratio_plane_swap`: the symmetry filter at 32 × 32 blanks exactly the triangles with `p > q`, each restored
-//!   from the sample mirrored in the diagonal; at masses whose bodies 2 and 3 differ it blanks nothing. Control: the unequal
-//!   masses asked for the blanks.
+//!   from the sample mirrored in the diagonal; at masses whose bodies 2 and 3 differ it blanks nothing. Control: the
+//!   unequal masses asked for the blanks.
 //! - `side_ratio_plane_morphs`: on a path from the latent start plane and one from the free-fall plane to this one, over a
 //!   16 × 16 lattice, the two ends are the two charts' own decodes bit for bit; between them (`s` = ¼, ½, ¾) a pixel is a
-//!   system exactly where both ends have one, at rest where both ends are, and never a state in place of no triangle; and the same on the way back. Control: the
-//!   tag dropped on its way into the path.
+//!   system exactly where both ends have one, at rest where both ends are, and never a state in place of no triangle;
+//!   and the same on the way back. Control: the tag dropped on its way into the path.
 
 use engine::chart_authoring::symmetry::{view_mask, View as MaskView};
 use engine::contract::sim_config::{ChartId, SimConfig};

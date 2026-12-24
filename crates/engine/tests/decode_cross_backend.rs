@@ -1008,8 +1008,9 @@ fn run_all(taint: Taint, energy: bool) -> Report {
         run::<SuvakovPlaneDefaults>(h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
     }
     {
-        // Triangles well inside the plane, two mass sets, and a window that holds none, every pixel tagged. No pixel is near
-        // the collinear edge, where the height is a square root of the gap and a last bit of the gap is not a last bit of it.
+        // Triangles well inside the plane, two mass sets, and a window that holds none, every pixel tagged. No pixel is
+        // near the collinear edge, where the height is a square root of the gap and a last bit of the gap is not a last
+        // bit of it.
         let t3 = 1.0 / 3.0;
         let planes: Vec<_> = [
             ([t3; 3], [1.0; 2], 0.25f32),

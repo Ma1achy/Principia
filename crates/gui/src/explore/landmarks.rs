@@ -17,8 +17,8 @@
 //! and at equal masses the three orbits printed in Šuvakov & Dmitrašinović 2013), each at its velocity `(p₁, p₂)` of the
 //! plane, and the quarter circle `|p| = r` that bounds the region of negative energy, on the same two toggles.
 //!
-//! **The side-ratio plane** ([`side_ratio_requests`]) shows the free-fall plane's landmarks at their own side ratios, and the
-//! collinear edge, which is the equator there, on the same two toggles.
+//! **The side-ratio plane** ([`side_ratio_requests`]) shows the free-fall plane's landmarks at their own side ratios,
+//! and the collinear edge, which is the equator there, on the same two toggles.
 
 use eframe::egui::Rect;
 use engine::contract::sim_config::{ChartId, SimConfig};

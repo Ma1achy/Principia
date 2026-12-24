@@ -114,8 +114,8 @@ impl Run {
 
     /// [`Run::at`], and how and when it ended.
     pub fn ended_at(sim: &SimConfig, at: [f64; 2]) -> Result<(Self, Ending), ComputeError> {
-        // The runs of the planes at rest and of the Šuvakov plane are not checked against their charts: refuse them rather than
-        // march an unverified start.
+        // The runs of the planes at rest and of the Šuvakov plane are not checked against their charts: refuse them
+        // rather than march an unverified start.
         if matches!(
             sim.chart.id,
             crate::contract::sim_config::ChartId::ThirdBody { .. }

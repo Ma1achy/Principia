@@ -1,9 +1,9 @@
 //! The Inspector's measurement panel (ic_inspector_scratchpad § "Measurement readouts", § "Degeneracy routing"): the
 //! IC's measurements as edited, in two groups by the frame each is read in.
 //!
-//! - **class · canonical frame**: the pair separations, the two side ratios, each body's distance from the centre of mass, the interior
-//!   angles, `α, β`, each `|pᵢ|`, the Jacobi momenta, `E`, `L_z` and `I`, read off the canonical representative, so
-//!   none moves under the four handles (`engine::inspector::readouts::Class`).
+//! - **class · canonical frame**: the pair separations, the two side ratios, each body's distance from the centre of
+//!   mass, the interior angles, `α, β`, each `|pᵢ|`, the Jacobi momenta, `E`, `L_z` and `I`, read off the canonical
+//!   representative, so none moves under the four handles (`engine::inspector::readouts::Class`).
 //! - **gauge · as built**: the size `R = √I`, the total momentum `P` and the boost `v_com`, which are the gauge, and
 //!   `κ_C`, how well canonicalisation removes it (`engine::inspector::readouts::Gauge`). Each moves with its own handle.
 //!

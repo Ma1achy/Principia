@@ -711,8 +711,8 @@ impl Frame for ChartFrame {
 }
 
 /// Whether the chart `sim` names declares symmetries for the filter: the free-fall plane, the side-ratio plane and the
-/// acute-angle Burrau charts. A declaring chart may still have no pair to show once ([`frame_of`] `None`, or a mask that blanks nothing):
-/// its toggle then reads "no duplicates in this chart" rather than vanishing.
+/// acute-angle Burrau charts. A declaring chart may still have no pair to show once ([`frame_of`] `None`, or a mask
+/// that blanks nothing): its toggle then reads "no duplicates in this chart" rather than vanishing.
 pub fn declares(sim: &crate::contract::sim_config::SimConfig) -> bool {
     use crate::contract::sim_config::ChartId;
     matches!(
@@ -736,8 +736,9 @@ pub fn opens_on(sim: &crate::contract::sim_config::SimConfig) -> bool {
 
 /// The frame and the declaration of the chart `sim` names, where the filter has one, its parameters narrowed to f32 and
 /// widened back as the field holds them, so the mask reads the decode the field computed: the free-fall plane at the
-/// key's masses under the mirror, the side-ratio plane under its diagonal swap, and the acute-angle Burrau charts under the leg swap. `None` on every other chart,
-/// on the free-fall plane and the δm strip under a held nonzero `L_z`, which have no twins, and on a tilted view.
+/// key's masses under the mirror, the side-ratio plane under its diagonal swap, and the acute-angle Burrau charts under
+/// the leg swap. `None` on every other chart, on the free-fall plane and the δm strip under a held nonzero `L_z`, which
+/// have no twins, and on a tilted view.
 pub fn frame_of(sim: &crate::contract::sim_config::SimConfig) -> Option<(ChartFrame, Declaration)> {
     use crate::contract::sim_config::ChartId;
     // A tilt adds a hidden offset that grows away from the pivot, so a pixel and its mirrored twin get different offsets

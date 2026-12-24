@@ -296,8 +296,8 @@ the chart; the kept trajectories are the Trajectory panel's tabs and `Trace…`'
   order (R-471 H10). *Was:* "With an energy-type axis (`E`, `L_z`, `K`)".
   On an `(L_z, E)` chart with softening on, the `E` axis is labelled as Newtonian energy, which is what it reads, so a
   pixel's start never depends on `ε` (R-791; `principia_chart_reference.md` §2.1).
-  A shape-chart preset centred on the equilateral (Lagrange) point, at rest, sits among the chart presets, no new chart type, so
-  that view is one click away (R-798).
+  A preset of the side-ratio plane centred on the equilateral (Lagrange) point, at rest, sits among the chart presets,
+  so that view is one click away.
   **Links (R-478):** one compact row, `Links: softmax·tanh (μ_max 5) · sigmoid · sigmoid (q_max 2)`, the masses, the
   configuration and the momenta, each by its link's display name with its tunable parameters' active values (the
   configuration one item while α and β use one link family, `α tanh / β sigmoid` when they differ), and a
@@ -385,7 +385,7 @@ triangle inequality is no system and shows the canvas background. The zoom row r
 reads 0 and × 1.00 at the window whatever `σ_h` is; with no active preset there is no window, and the row reads
 `−log₂ σ` and `1 / σ`, `σ_h = 1` (applied per R-369). The depth readout stays absolute, `−log₂ σ` (§G2's depth readout):
 it counts the chart's own scale, which a preset's window does not change. On the mock's presets, choosing one keeps
-`σ` (applied per R-369), so the row then reads against the new preset's window; the equilateral preset, which choosing centres
+`σ`, so the row then reads against the new preset's window; the equilateral preset, which choosing centres
 and puts at rest, lands on its own window. The values of each preset are §G7's. The
 active preset is the one Chart names, tilted or not; with a basis edited out of every preset's frame there is none, and
 the resets and Home are dimmed. All three sections are read in the active preset's coordinates, its axes `e_a`, `e_b`

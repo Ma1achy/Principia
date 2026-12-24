@@ -18,8 +18,8 @@ The replication suite's targets PA-1 run as engine tests (`principia_dd_replicat
 - `docs/notes/principia_validation_ground_truth_note.md` § "Chaos forbids pointwise comparison (exact vs structural)"
 
 ## Deliverables
-- The work on ShapeSphere at rest through the tested remap; N_scramble, defined first beside PA-1's row of `principia_dd_replication.md` § 5.12, both papers' words quoted, approved by the physics reviewer, then built.
-- `crates/validation/src/gates/side_ratio.rs`, reading TASK-M9-45's remap, `crates/kernel/src/chart/side_ratio.rs` (no new chart type); the calibration proposal.
+- The work on the side-ratio plane at rest (`SideRatio`); N_scramble, defined first beside PA-1's row of `principia_dd_replication.md` § 5.12, both papers' words quoted, approved by the physics reviewer, then built.
+- `crates/validation/src/gates/side_ratio.rs`, reading TASK-M9-45's remap, `crates/kernel/src/chart/side_ratio.rs` (the registered chart `SideRatio`); the calibration proposal.
 
 ## Acceptance tests
 - `cargo xtask gate replication --target PA-1` — on ShapeSphere at rest through the remap, the split by N_scramble as this task defines it; the maps reviewed by the physics reviewer; the split at the calibrated level; control: a map at the wrong side ratio range must misplace the regular region; the outcome recorded with its tier: PASS where the comparison above holds, otherwise EXPLAINED DIVERGENCE (with the measurement showing the mechanism) or UNEXPLAINED, never a merge condition; the control still has to fire.

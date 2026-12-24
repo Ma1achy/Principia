@@ -9,9 +9,9 @@
 //! - In the real app with the preset picked, the pointer on a pixel right of and below the centre and the Inspector opened,
 //!   the readout row and the measurements each show that pixel's two ratios to four decimals under
 //!   [`SIDE_RATIOS`](crate::windows::inspector::readouts::SIDE_RATIOS). Control: the ratios swapped.
-//! - Of a 24 × 24 lattice of points over the figure, every one whose surroundings (half a texel of the coarsest quad, 1/16 of
-//!   a ratio, each way) hold no triangle is the window's clear colour, and over nine tenths of those whose surroundings
-//!   are all triangles are not. Control: the same reading of the figure mirrored left to right.
+//! - Of a 24 × 24 lattice of points over the figure, every one whose surroundings (half a texel of the coarsest quad,
+//!   1/16 of a ratio, each way) hold no triangle is the window's clear colour, and over nine tenths of those whose
+//!   surroundings are all triangles are not. Control: the same reading of the figure mirrored left to right.
 //! - The masses row edits the key's masses and keeps the chart. Control: the free-fall plane's key.
 
 use std::sync::Arc;
@@ -240,7 +240,8 @@ fn surroundings([p, q]: [f64; 2]) -> Option<bool> {
 #[test]
 fn equilateral_preset_draws_no_triangle_as_the_canvas() {
     let (mut app, mut h, canvas) = app();
-    // The lines (contours, landmarks, the collinear edge) draw over a blank cell by design; off, the lattice reads the field.
+    // The lines (contours, landmarks, the collinear edge) draw over a blank cell by design; off, the lattice reads the
+    // field.
     app.lines.visible = false;
     app.lines.landmarks = false;
     app.lines.equator = false;

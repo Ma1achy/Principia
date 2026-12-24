@@ -7,7 +7,7 @@
 - **Size:** ~300 lines
 
 ## Goal
-Put PA-1's side ratios on the shape sphere at rest, and make the region around the equilateral (Lagrange) point one click away. A tested remap takes side ratios to shape coordinates, for TASK-M9-24 to run PA-1 on. A shape-chart preset centred on that point joins the chart presets, and the Inspector readout shows the two side ratios. No new chart type.
+Put PA-1's side ratios on the shape sphere at rest, and make the region around the equilateral (Lagrange) point one click away. A tested remap takes side ratios to shape coordinates, for TASK-M9-24 to run PA-1 on. A registered chart, `SideRatio`, draws the plane of the two ratios, three lengths that close no triangle being no system; its preset, centred on that point, joins the chart presets, and the Inspector readout shows the two side ratios.
 
 ## References
 - `docs/gui/principia_render_gui_spec.md` § "G8. Inspector — one IC, its trajectory, one timeline (`05_inspectors.png`)"
@@ -18,14 +18,14 @@ Put PA-1's side ratios on the shape sphere at rest, and make the region around t
 ## Deliverables
 - `crates/kernel/src/chart/side_ratio.rs` (new) — the tested remap of side ratios to shape coordinates, one source for TASK-M9-24 and the readout.
 - The preset, among the chart presets, at rest, with its base point, centre, map and window (the definition of a preset), the equilateral point at its centre pixel.
-- The Inspector readout's two side ratios on that preset, read from the remap across the engine's typed surface (`crates/engine/src/contract/`); `crates/gui` depends on `engine` alone and never on `validation`.
+- The Inspector readout's two side ratios, read from the remap across the engine's typed surface (`crates/engine/src/contract/`); `crates/gui` depends on `engine` alone and never on `validation`.
 - The written definitions below, each in `principia_render_gui_spec.md` § G2.
 
 ## Acceptance tests
 - `cargo test -p validation side_ratio_remap` — the remap's round trip, the equilateral point at the pole at equal masses and otherwise at § 3.4's computed `L±`, each decoded triangle's side ratios; control: two sides swapped fails.
-- `cargo test -p gui equilateral_preset` — the preset's centre at the centre pixel, at rest, on its stated map, no chart kind added, and the two side ratios against the remap, each with its negative control, one a preset with non-zero momenta.
+- `cargo test -p gui equilateral_preset` — the preset's centre at the centre pixel, at rest, on its chart, and the two side ratios against the remap, each with its negative control, one a preset with non-zero momenta.
 
 ## Notes
 - Written by this task, proposed in its PR: which pair of side ratios the readout shows, following PA-1's paper; which of the two mirror points the preset centres on; the preset's map; and its window.
-- The map (`principia_chart_reference.md` §§ 3.3, 3.4). The spherical map can't do it: at equal masses `L⁺` is the pole, on the top edge at any `θ`. The exponential map about `n0` has no poles in view. `ShapeMap::Exponential` is validation and tests only today, so the preset makes it reachable, and its centre is the sinc of TASK-M2-53.
+- The map is the chart's own, `(r₂₃/r₁₃, r₂₃/r₁₂)` over `[0, 2]²` (`principia_chart_composition.md` § 8.3), so a uniform grid is the paper's sample.
 - A build task, not a target: it is not scored, and TASK-M9-24, the target, depends on it.
