@@ -51,13 +51,19 @@ pub struct Allowed {
 }
 
 /// The reads the product has, with the functions that lead to them.
-pub const ALLOWED: [Allowed; 14] = [
+pub const ALLOWED: [Allowed; 15] = [
+    Allowed {
+        path: "crates/engine/src/dispatch/readback.rs",
+        names: &["new", "whole", "read_after", "ready", "wait", "sections"],
+        purpose: Purpose::Snapshot,
+        why: "the one staging buffer the survey's reads go through: `ready` never waits, `wait` is a worker thread's",
+    },
     Allowed {
         path: "crates/engine/src/flat_grid.rs",
         names: &[
             "read",
-            "read_word",
             "states",
+            "states_and_words",
             "marks",
             "words",
             "reductions",
@@ -74,6 +80,7 @@ pub const ALLOWED: [Allowed; 14] = [
         path: "crates/engine/src/quadtree/gpu.rs",
         names: &[
             "run",
+            "marched",
             "field",
             "stored",
             "stored_until",

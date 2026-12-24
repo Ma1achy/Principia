@@ -178,6 +178,8 @@ Presentation registry map/outcome_state: aebca83ac58295bc nodes [0] inputs [(1, 
 Debug registry map/outcome_state: 61bc642c24f1fbb2 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry map/value_ramp: c8bcb0cfe4372df7 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug registry map/value_ramp: 88f35e7515fbbb7c nodes [0] inputs [(1, 0)] uniforms [] fields []
+Presentation registry source/site_lagrange: b7f057e4923de2fb nodes [] inputs [] uniforms ["0.turn"] fields []
+Debug registry source/site_lagrange: 7ce831e1de293ba5 nodes [] inputs [] uniforms ["0.turn"] fields []
 Presentation ramp S colour: 1d57bfd3b5ef7e83 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug ramp S colour: 7cd20cefa4550aa4 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation ramp S value: 03fa72ed6a61b34a nodes [0] inputs [(1, 0), (2, 0)] uniforms [] fields []

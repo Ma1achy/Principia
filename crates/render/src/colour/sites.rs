@@ -2,7 +2,8 @@
 //! parameters only, computed here once on the CPU and written into the site-blend node's `sites` list, so the shader
 //! never builds one per pixel. The formulas are colour_composition §7.1's.
 //!
-//! The physics site generators, which depend on the decoded masses, are not here.
+//! The sites that move with the masses are not here: the shader finds them per pixel
+//! ([`scalar_field::physics`](super::scalar_field::physics)).
 
 use std::f64::consts::PI;
 

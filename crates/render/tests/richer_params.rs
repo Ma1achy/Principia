@@ -875,8 +875,9 @@ negative_control!(
 );
 
 /// Every shipped source that declares a port or a uniform of a richer type, with each one it declares.
-const RICHER: [(&str, &[&str]); 22] = [
+const RICHER: [(&str, &[&str]); 34] = [
     ("map/angle_value", &["port v"]),
+    ("map/azimuth", &["port n"]),
     (
         "map/chart_position_result",
         &["port field", "list sites", "list colours"],
@@ -886,20 +887,31 @@ const RICHER: [(&str, &[&str]); 22] = [
     ("map/chazy_has_energy", &["port q"]),
     ("map/chazy_status_map", &["port class"]),
     ("map/chazy_structure_map", &["port class"]),
+    ("map/checkers", &["port n"]),
     ("map/class_value", &["port k"]),
     ("map/colour_ramp", &["port x", "gradient colours"]),
     ("map/field_ramp", &["field field", "gradient colours"]),
     ("map/field_styles", &["field field"]),
+    ("map/harmonic", &["port n"]),
+    ("map/height", &["port n"]),
     ("map/hue_wheel", &["port v"]),
+    ("map/latitude_stripes", &["port n"]),
     ("map/length_value", &["port v"]),
+    ("map/longitude_stripes", &["port n"]),
+    ("map/nearness", &["port n", "port site"]),
+    ("map/noise", &["port n"]),
     ("map/palette", &["port k", "list colours"]),
     ("map/plane_blend", &["port v", "list sites", "list colours"]),
+    ("map/polar_angle", &["port n"]),
     ("map/site_blend", &["port n", "list sites", "list colours"]),
-    ("map/sphere_pattern", &["port n"]),
+    ("map/site_margin", &["port n"]),
+    ("map/stability", &["port n"]),
+    ("map/truchet", &["port n"]),
     ("map/two_channels", &["port v"]),
     ("map/value_bands", &["port x"]),
     ("map/value_curve", &["port x", "list points"]),
     ("map/value_ramp", &["field field"]),
+    ("map/waves", &["port n"]),
     ("source/field", &["field field"]),
 ];
 

@@ -501,6 +501,16 @@ fn relative(root: &Path, path: &Path) -> String {
         .join("/")
 }
 
+/// The blocks of the sample lanes `source` reads and `context` has not, as the assembler places them: a lane in a file of
+/// [`STAIN_DIR`] is in the view's context already.
+fn lane_blocks(context: &str, source: &str) -> String {
+    engine::render::sample_lane::Lane::ALL
+        .into_iter()
+        .filter(|lane| lane.reads(source) && !lane.binds(context))
+        .map(|lane| lane.block())
+        .collect()
+}
+
 /// [`lint`]'s reports for [`LIB_DIR`]: none when it does not exist.
 fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>, String> {
     let dir = root.join(LIB_DIR);
@@ -548,8 +558,9 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
         }) {
             view_context(root).and_then(|context| {
                 let context = format!(
-                    "{context}{}{}{}",
+                    "{context}{}{}{}{}",
                     projection(&source)?,
+                    engine::render::assemble::matters::upstream_alone(""),
                     lane_blocks(&context, &source),
                     uniform_block(&source)?
                 );
@@ -582,16 +593,6 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
         });
     }
     Ok(reports)
-}
-
-/// The blocks of the sample lanes `source` reads. Don't add one `context` holds: a block that is a file of [`STAIN_DIR`]
-/// is in it already, and WGSL refuses the second declaration.
-fn lane_blocks(context: &str, source: &str) -> String {
-    engine::render::sample_lane::Lane::ALL
-        .into_iter()
-        .filter(|l| l.reads(source) && !context.contains(l.block()))
-        .map(|l| l.block())
-        .collect()
 }
 
 /// The target chart's projection the assembler places before a node that calls it (`chart_position_place`), at the
