@@ -22,7 +22,8 @@
 //!   quad drawn is, byte for byte, the backend's march from 0, some jobs having begun from 0 and some gone on. Control: a
 //!   kept march that hides that it stands ahead and answers with the records it has.
 //! - **`real_play_hides_the_loading_mark`.** With refining on, a landing given no time to refine, so a job is in hand from
-//!   the first landing on, over 60 frames of play the loading mark is on none. Control: the same frames paused, after a
+//!   the first landing on, over 60 frames of play the loading mark is on none, on Explore's figure and on the Stain
+//!   page's preview. Control: the same frames paused, after a
 //!   scrub to 4 on a horizon of 8, where it is.
 //! - **`real_pause_holds_and_catches_up`.** Played to 0.25, paused, and the view moved by a quarter each way: on every
 //!   frame until the view has settled and for 10 frames after, the playhead stays; the figure ends at the paused
@@ -41,6 +42,7 @@ use engine::checkerboard::Checker;
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Horizon, SimConfig};
+use engine::contract::view_ui::Mode;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Kept, Stored};
 use engine::field_service::Body;
 use engine::frame::transport::latched;
@@ -530,9 +532,15 @@ fn real_loop_and_restart_begin_the_marches_again() {
     }
 }
 
-fn check_no_mark(playing: bool) {
+fn check_no_mark(mode: Mode, playing: bool) {
     let mut rig = Rig::new(started(8.0), |s| s.play_waiting(Duration::ZERO));
     rig.app.windows.run.refine = true;
+    rig.app.view.mode = mode;
+    let over = if mode == Mode::Stain {
+        "preview"
+    } else {
+        "figure"
+    };
     if playing {
         rig.app.view.transport.playing = true;
     } else {
@@ -543,8 +551,8 @@ fn check_no_mark(playing: bool) {
         rig.frame();
         computing += u32::from(rig.app.side().computing());
         assert!(
-            !crate::loading::shown(&rig.headless.ctx, "figure"),
-            "the loading mark is over the figure at frame {frame}"
+            !crate::loading::shown(&rig.headless.ctx, over),
+            "the loading mark is over the {over} at frame {frame}"
         );
     }
     eprintln!("computing on {computing} of 60 frames");
@@ -553,12 +561,13 @@ fn check_no_mark(playing: bool) {
 
 #[test]
 fn real_play_hides_the_loading_mark() {
-    check_no_mark(true);
-    rejects_with(
-        "a scrub, paused",
-        "the loading mark is over the figure",
-        || check_no_mark(false),
-    );
+    for (mode, over) in [
+        (Mode::Explore, "the loading mark is over the figure"),
+        (Mode::Stain, "the loading mark is over the preview"),
+    ] {
+        check_no_mark(mode, true);
+        rejects_with("a scrub, paused", over, || check_no_mark(mode, false));
+    }
 }
 
 fn check_pause(paused: bool) {

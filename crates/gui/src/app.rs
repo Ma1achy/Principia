@@ -2997,7 +2997,8 @@ impl<S: EngineSide> App<S> {
         if let Some(why) = self.side.failure() {
             crate::loading::finished(ctx, "preview");
             show_failure(ctx, "preview failure", rect, why);
-        } else if self.side.computing() {
+        } else if self.side.computing() && !self.view.transport.playing {
+            // Not while playing, as over the figure: a job is always in hand then.
             let fraction = crate::loading::fraction(self.side.progress());
             crate::loading::show(ctx, rect, "preview", "Field", fraction);
         } else {
