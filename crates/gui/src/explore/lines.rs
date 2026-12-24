@@ -633,6 +633,26 @@ fn measure_with(painter: &egui::Painter) -> impl Fn(&str, f64) -> [f64; 2] + '_ 
     }
 }
 
+/// The parts of `request` on the figure `clip` or within its size of it. A zoom draws the last view's contours in the
+/// new one until the field lands; don't build them whole: a jump of 20 octaves makes one 10⁸ px long, with a label every
+/// few hundred. The room round the figure keeps a line that ends just off it whole, so its dashes and labels stay.
+fn near(request: Request, clip: Rect) -> impl Iterator<Item = Request> {
+    let (low, high) = (clip.min - clip.size(), clip.max + clip.size());
+    let r = [low.x, low.y, high.x, high.y].map(f64::from);
+    let Request {
+        line,
+        style,
+        label,
+        text,
+    } = request;
+    line.within(r).into_iter().map(move |line| Request {
+        line,
+        style: style.clone(),
+        label,
+        text: text.clone(),
+    })
+}
+
 /// The grid and the contour sets over the figure `clip`, which shows `span` of the field: over `ground`, a set of the
 /// starting state on `plane`'s decode and one at the playhead from `scalars`. `grid` says whether the grid is on.
 pub fn paint_figure(
@@ -729,7 +749,7 @@ pub fn paint_figure(
         .iter()
         .any(|r| matches!(r.style.ink, Ink::Smart { .. }));
     let under = Under {
-        requests,
+        requests: requests.into_iter().flat_map(|r| near(r, clip)).collect(),
         clip,
         span,
         ground: reads_ground.then(|| ground.clone()),
@@ -1069,5 +1089,39 @@ mod tests {
         check_strokes(false, false);
         rejects("the strokes dropped", || check_strokes(true, false));
         rejects("the old strokes kept", || check_strokes(false, true));
+    }
+
+    /// Pass criterion: a line that runs a thousand figure widths either way is drawn over the figure with at most ten
+    /// labels, and one 10⁸ px long the same. Control: the line whole, which has a label every few hundred px.
+    fn check_far_line(reaches: &[f64], labels: &dyn Fn(&Scene) -> usize) {
+        for &reach in reaches {
+            let mut scene = scene(Ink::Fixed);
+            scene.line.line = Polyline::open(vec![[-reach, 80.0], [reach, 80.0]]);
+            let n = labels(&scene);
+            assert!((1..=10).contains(&n), "{n} labels at {reach} px");
+        }
+    }
+
+    #[test]
+    fn a_line_far_past_the_figure_is_built_near_it_only() {
+        use crate::tests::support::rejects_with;
+        let ctx = egui::Context::default();
+        check_far_line(&[2e5, 1e8], &|scene| {
+            let state = LinesState::default();
+            painted(&ctx, &state, scene);
+            let strokes = state.strokes.borrow();
+            strokes.as_ref().expect("strokes").labels.len()
+        });
+        rejects_with("the line whole", "labels at", || {
+            check_far_line(&[2e5], &|scene| {
+                build(
+                    std::slice::from_ref(&scene.line),
+                    &Func(|_| [0.0; 3]),
+                    &|text, size| [text.len() as f64 * size, size],
+                )
+                .labels
+                .len()
+            });
+        });
     }
 }

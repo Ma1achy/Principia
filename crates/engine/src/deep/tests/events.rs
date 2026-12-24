@@ -304,14 +304,16 @@ fn check_measured(between: fn(&mut Events)) {
 
 #[test]
 fn a_view_at_rest_is_measured_once() {
-    check_measured(|_| ());
+    check_measured(|_| {});
 }
 
 validation::negative_control!(
     a_view_at_rest_is_measured_once,
     "a check each frame must fail",
     expected = "a view at rest is measured again",
-    check_measured(|e| drop(e.clear()))
+    check_measured(|e| {
+        e.clear();
+    })
 );
 
 /// `z_α` by `z_μ1`, with `z₀` at `at` along each.

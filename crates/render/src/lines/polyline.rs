@@ -83,6 +83,33 @@ fn len(a: Pt) -> f64 {
     libm::hypot(a[0], a[1])
 }
 
+/// The part of the segment `a`..`b` inside the box `r`, an end inside it kept bit for bit; `None` where it misses.
+fn clipped(a: Pt, b: Pt, r: [f64; 4]) -> Option<[Pt; 2]> {
+    let d = sub(b, a);
+    let (mut from, mut to) = (0.0_f64, 1.0_f64);
+    for k in 0..2 {
+        let (low, high) = (r[k] - a[k], r[k + 2] - a[k]);
+        if d[k] == 0.0 {
+            if low > 0.0 || high < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let (p, q) = (low / d[k], high / d[k]);
+        from = from.max(p.min(q));
+        to = to.min(p.max(q));
+    }
+    // Written so that a point with no number is outside.
+    if !(from < to) {
+        return None;
+    }
+    let at = |s: f64| [a[0] + d[0] * s, a[1] + d[1] * s];
+    Some([
+        if from == 0.0 { a } else { at(from) },
+        if to == 1.0 { b } else { at(to) },
+    ])
+}
+
 impl Polyline {
     /// An open polyline through `points`.
     pub fn open(points: Vec<Pt>) -> Self {
@@ -98,6 +125,35 @@ impl Polyline {
             points: vec![[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]],
             closed: true,
         }
+    }
+
+    /// The parts of the line inside the box `[x0, y0, x1, y1]`, in order and open; the line itself where all of it is
+    /// inside. A closed line whose start is inside comes back with its last part running into its first.
+    pub fn within(self, r: [f64; 4]) -> Vec<Self> {
+        let inside = |p: &Pt| r[0] <= p[0] && p[0] <= r[2] && r[1] <= p[1] && p[1] <= r[3];
+        if self.points.iter().all(inside) {
+            return vec![self];
+        }
+        let v = self.vertices();
+        let mut parts: Vec<Vec<Pt>> = Vec::new();
+        let mut running = false;
+        for w in v.windows(2) {
+            let Some([from, to]) = clipped(w[0], w[1], r) else {
+                running = false;
+                continue;
+            };
+            match parts.last_mut() {
+                Some(part) if running && from == w[0] => part.push(to),
+                _ => parts.push(vec![from, to]),
+            }
+            running = to == w[1];
+        }
+        if self.closed && running && parts.len() > 1 && parts[0][0] == v[0] {
+            let first = parts.remove(0);
+            let last = parts.last_mut().expect("two parts or more");
+            last.extend_from_slice(&first[1..]);
+        }
+        parts.into_iter().map(Self::open).collect()
     }
 
     /// The vertices with the closing one repeated, so every segment is `v[i]..v[i + 1]`.
@@ -580,6 +636,91 @@ mod tests {
             "a disc at every point",
             expected = "too many vertices",
             check_round_joins(&with_discs)
+        );
+    }
+
+    // Pass criteria, written before the run: a line inside the box comes back as it is. Of a line that leaves it, every
+    // point 0.01 px or more inside is on a part to 1e-9 px and no part leaves the box by more, at 1 and at 1e6 times the
+    // box's size; a line that misses gives nothing; and a closed line that leaves once is one part.
+    fn check_within(within: &dyn Fn(Polyline, [f64; 4]) -> Vec<Polyline>) {
+        const BOX: [f64; 4] = [0.0, 0.0, 100.0, 60.0];
+        let small = Polyline::rect([10.0, 10.0, 20.0, 20.0]);
+        assert_eq!(within(small.clone(), BOX), [small], "a line inside changed");
+        let off = Polyline::open(vec![[-50.0, 10.0], [50.0, 130.0]]);
+        assert!(within(off, BOX).is_empty(), "a line that misses");
+        let to = |p: Pt, part: &Polyline| {
+            let v = part.vertices();
+            v.windows(2)
+                .map(|w| {
+                    let d = sub(w[1], w[0]);
+                    let q = sub(p, w[0]);
+                    let s =
+                        ((q[0] * d[0] + q[1] * d[1]) / (d[0] * d[0] + d[1] * d[1])).clamp(0.0, 1.0);
+                    len(sub(q, [d[0] * s, d[1] * s]))
+                })
+                .fold(f64::INFINITY, f64::min)
+        };
+        for reach in [1.0, 1e6] {
+            let r = reach * 100.0;
+            let line = Polyline {
+                points: vec![
+                    [50.0, 30.0],
+                    [50.0 + r, 30.0],
+                    [50.0 + r, 50.0],
+                    [-r, 50.0],
+                    [20.0, 5.0],
+                ],
+                closed: true,
+            };
+            let parts = within(line.clone(), BOX);
+            assert_eq!(parts.len(), 2, "the parts at {reach}");
+            for part in &parts {
+                for p in &part.points {
+                    let out = (-p[0]).max(p[0] - 100.0).max(-p[1]).max(p[1] - 60.0);
+                    assert!(out <= 1e-9, "a part outside by {out}");
+                }
+            }
+            for w in line.vertices().windows(2) {
+                let Some([a, b]) = clipped(w[0], w[1], BOX) else {
+                    continue;
+                };
+                for k in 0..=100 {
+                    let s = f64::from(k) / 100.0;
+                    let p = [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s];
+                    let near = parts.iter().map(|q| to(p, q)).fold(f64::INFINITY, f64::min);
+                    assert!(near <= 1e-9, "a point left out: {p:?} by {near}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_cut_to_a_box() {
+        check_within(&|line, r| line.within(r));
+    }
+
+    mod cut_by_vertices {
+        use super::*;
+
+        negative_control!(
+            a_line_cut_to_a_box,
+            "only the vertices inside kept",
+            expected = "the parts at 1",
+            check_within(&|line, r| {
+                if line.clone().within(r) == [line.clone()] {
+                    return vec![line];
+                }
+                let points: Vec<Pt> = line
+                    .points
+                    .into_iter()
+                    .filter(|p| r[0] <= p[0] && p[0] <= r[2] && r[1] <= p[1] && p[1] <= r[3])
+                    .collect();
+                if points.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Polyline::open(points)]
+                }
+            })
         );
     }
 }
