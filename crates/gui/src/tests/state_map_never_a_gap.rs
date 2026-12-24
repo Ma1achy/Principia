@@ -31,8 +31,8 @@ const FIGURES: [[f64; 2]; 3] = [[1000.0, 1000.0], [1600.0, 900.0], [3840.0, 400.
 const CENTRES: [[f64; 2]; 4] = [[0.5, 0.5], [7.3, -4.1], [-1.25, 3.9], [1.0e4, -2.0e4]];
 /// The binding limit of a default device (`wgpu`'s `max_storage_buffer_binding_size`), 128 MiB.
 const BINDING: u64 = 134_217_728;
-/// The quad cache's byte budget where the app does not set one.
-const BUDGET: usize = engine::quadtree::cache::BUDGET;
+/// A quad cache's byte budget that bounds the finer quads of these grids, 128 MiB.
+const BUDGET: usize = 134_217_728;
 
 /// An anchor on the latent chart whose second axis repeats with a period that is a whole number of cells from level 0.
 fn anchor() -> SimConfig {
