@@ -39,12 +39,9 @@
 //!
 //! **The Chazy label** (payload §5; chazy drill-down §5.1; R-442): the Rust read side gives `chazy_class`, beside the
 //! drifts, a function of the live state, the masses, `E_0`, `R_0` and the stored `I_max` level, which calls the one
-//! rule, `kernel::chazy`. It is a function, not a `SimState` member, and the WGSL read side does not carry it yet. The
-//! plan is unclear here (REQ-PAY-099 asks for an accessor "beside `energy_drift`" without saying whether the fragment
-//! reads it); chose the Rust function alone because `R_0` is not in the read side's inputs (no stored field holds
-//! `I_0`, and the masses come from the `ICDescriptor`, which holds no `I_0` either), and the WGSL twin must be the
-//! kernel source's translation through `cargo xtask build-kernel` (as `shape`'s is, R-116), never a second rule written
-//! here; the Chazy stains' task adds the member and its WGSL with the fragment input that carries `R_0`. The Chazy
+//! rule, `kernel::chazy`. It is a function, not a `SimState` member, and the WGSL read side does not carry it. A
+//! stain reads the Chazy fields from a lane the host computes with that rule (`render::chazy_lane`), not from a WGSL
+//! twin here: the rule would then be written twice. The Chazy
 //! fields beside it (chazy drill-down §5.2–§5.6), `chazy_final`, `chazy_status`, `chazy_structure`, `chazy_q`,
 //! `chazy_escaper` and `chazy_qk`, are Rust functions on the same terms and for the same reason, each calling its one
 //! source in `kernel::chazy`; their `from` is their arguments: the live state, the `ICDescriptor`'s `m0 m1 m2`, and for

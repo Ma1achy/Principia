@@ -29,6 +29,7 @@ use crate::compositor::{checked, Compositor, Layers};
 use crate::pipeline_cache::{
     bytes, frame_buffers, CompiledStain, FrameInputs, NodeKey, PipelineCache,
 };
+use crate::sample_lane::{Lane, LANES};
 
 /// One frame: telemetry §2's frame record, key for key, then the five stages' nested sections.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -526,8 +527,8 @@ pub struct RenderLoop {
     frame: wgpu::Buffer,
     /// The target chart's decode uniform, bound for a stain that reads Chart position's projection.
     projection: wgpu::Buffer,
-    /// Each sample's interval steps, bound for a stain that reads them.
-    steps: wgpu::Buffer,
+    /// The sample lanes, each bound for a stain that reads it, not known until it is set.
+    lanes: [wgpu::Buffer; LANES],
     sim: Option<(wgpu::Buffer, Option<wgpu::Buffer>)>,
     /// The `ICDescriptor` buffer, bound for a stain that reads `ctx.ic` (RQ-227).
     ic: Option<wgpu::Buffer>,
@@ -561,7 +562,7 @@ impl RenderLoop {
             prelude,
             frame,
             projection: projection_buffer(device),
-            steps: steps_buffer(device, queue, None),
+            lanes: Lane::ALL.map(|l| l.buffer(device, queue, None)),
             sim: None,
             ic: None,
             bound: None,
@@ -591,7 +592,7 @@ impl RenderLoop {
         self.prelude = prelude;
         self.frame = frame;
         self.projection = projection_buffer(device);
-        self.steps = steps_buffer(device, queue, None);
+        self.lanes = Lane::ALL.map(|l| l.buffer(device, queue, None));
         self.sim = None;
         self.ic = None;
         self.bound = None;
@@ -649,10 +650,9 @@ impl RenderLoop {
         self.bound = None;
     }
 
-    /// Each sample's steps in the interval that ends at the landing shown, one u32 a sample, little-endian, for a stain
-    /// that reads them ([`crate::interval_steps`]); `None` where they are not known. Bound read-only.
-    pub fn set_steps(&mut self, steps: Option<&[u8]>) {
-        self.steps = steps_buffer(&self.device, &self.queue, steps);
+    /// Sets `lane` for a stain that reads it, its elements in the records' order; `None` where it is not known.
+    pub fn set_lane(&mut self, lane: Lane, bytes: Option<&[u8]>) {
+        self.lanes[lane as usize] = lane.buffer(&self.device, &self.queue, bytes);
         self.bound = None;
     }
 
@@ -788,7 +788,7 @@ impl RenderLoop {
                 Ok::<_, String>([
                     current.uniform_group(device, &self.prelude),
                     current.sim_group_ic(device, simstate, word.as_ref(), self.ic.as_ref())?,
-                    current.frame_group(device, &self.frame, &self.projection, &self.steps),
+                    current.frame_group(device, &self.frame, &self.projection, &self.lanes),
                 ])
             })??;
             self.binds += 1;
@@ -823,20 +823,6 @@ impl RenderLoop {
             .composite(&mut encoder, &self.layers, target);
         self.queue.submit([encoder.finish()]);
     }
-}
-
-/// The interval steps' buffer, one absent word where there are none: a storage binding holds at least one element.
-fn steps_buffer(device: &wgpu::Device, queue: &wgpu::Queue, steps: Option<&[u8]>) -> wgpu::Buffer {
-    let absent = crate::interval_steps::ABSENT.to_le_bytes();
-    let contents = steps.filter(|s| !s.is_empty()).unwrap_or(&absent);
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("interval steps"),
-        size: contents.len() as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    });
-    queue.write_buffer(&buffer, 0, contents);
-    buffer
 }
 
 /// The target chart's decode uniform's buffer, zero until it is set.

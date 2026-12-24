@@ -44,7 +44,7 @@ const EVERYDAY: [&str; 8] = [
 /// (`chazy_final` is both): as a literal the word names the field, as the Chazy table's `name` does; a spelling of the
 /// source is its id, `colour/chazy_final`, which stays a finding. They are Rust read-side functions
 /// (`ledger::gen::read`), so no ledger table lists them.
-const FIELDS: [&str; 2] = ["chazy_final", "chazy_status"];
+const FIELDS: [&str; 3] = ["chazy_final", "chazy_status", "chazy_structure"];
 
 /// One finding: its file, line and what was found.
 #[derive(Clone, Debug, PartialEq, Eq)]

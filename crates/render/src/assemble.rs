@@ -1751,12 +1751,12 @@ fn source(
                 .map(|text| (text, stain.declarations[i].uniforms.as_slice()))
         });
     out.push_str(&projection(projecting)?);
-    let steps = crate::interval_steps::block(
+    let (lanes, set_sample) = crate::sample_lane::placed(
         live.iter()
             .filter(|&&i| !dropped.nodes.contains(&i))
             .filter_map(|&i| stain.text(i)),
     );
-    out.push_str(steps);
+    out.push_str(&lanes);
     let first = prelude::uniforms_binding();
     let mut uniforms = Vec::new();
     let mut standard_nodes: Vec<usize> = Vec::new();
@@ -1870,15 +1870,11 @@ fn source(
         }
     }
     let walk = shade(stain, &live, arm.is_some(), dropped, &standard_nodes);
-    out.push_str(&if steps.is_empty() {
-        walk
-    } else {
-        walk.replacen(
-            SHADE_AT_BEGINS,
-            &format!("{SHADE_AT_BEGINS}{}", crate::interval_steps::SET_SAMPLE),
-            1,
-        )
-    });
+    out.push_str(&walk.replacen(
+        SHADE_AT_BEGINS,
+        &format!("{SHADE_AT_BEGINS}{set_sample}"),
+        1,
+    ));
     out.push_str(arm.unwrap_or(PRESENTATION_HOOK));
     Ok((out, uniforms))
 }
@@ -2052,7 +2048,7 @@ const SHADE_AT_BEGINS: &str = "    var ctx: Ctx;\n";
 /// quad, tile and validity lanes and shades it; and `shade_sample`, the same with the screen, quad and tile lanes
 /// absent (the absence NaN) and the validity lane unclassified, no sample forbidden, for a pass that places no quad
 /// (REQ-COL-102). With `debug`, `shade_at` returns the debug view's arm over the walk's colour,
-/// `debug_view(ctx.validity.forbidden, ctx.sample, ctx.frag_xy, shade(ctx))` (REQ-COL-109).
+/// `debug_view(ctx.validity.forbidden, ctx.sample, ctx.frag_xy, shade(ctx))`.
 fn shade_functions(walk: &str, debug: bool) -> String {
     let mut out = String::from(
         "\n// The generated walk of the graph, in backbone order (render contract Part 2): sources → colour / brightness \

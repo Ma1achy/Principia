@@ -7,9 +7,9 @@
 // labels, not predictions. A running sample draws its class and never the "not yet" stipple. `sim_failed`, a reserved
 // `state` code and a class that is not a code (NaN, out of range, unwired) draw `#141418`, B's black, which is no
 // class here and so is never muted; a collision-terminated sample reads collision whatever the input says. A pixel
-// the chart classifies as not a system and a `decode_failed` sample draw the canvas background. The categorical
-// filter, `class_mask`, shows class k, its code, where bit k is set and mutes every other class by `cat_mute`. The
-// CPU twin is `crates/render/src/colour/chazy.rs`.
+// the chart classifies as not a system and a `decode_failed` sample draw the canvas background. A sample the run did not
+// measure draws the "not yet" stipple, never a class. The categorical filter, `class_mask`, shows class k, its code,
+// where bit k is set and mutes every other class by `cat_mute`. The CPU twin is `crates/render/src/colour/chazy.rs`.
 // @name Chazy status
 // @group Colour
 // @about One colour per status of the Chazy classifier: what it has committed to and its working states.
@@ -44,7 +44,7 @@
 // @control class_mask flags("committed", "B-stable", "B-so-far", "excursion", "transient", "OS-candidate", "collision") "Classes shown" order 1
 
 // The class of the sample as a code `0..7`; 6 is collision; 8 is a sample with no class; 9 is a failure, which draws
-// `#141418` outside the filter.
+// `#141418` outside the filter; 10 was not measured.
 fn chazy_status_code(ctx: Ctx) -> u32 {
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) {
         return 8u;
@@ -54,6 +54,10 @@ fn chazy_status_code(ctx: Ctx) -> u32 {
     }
     if (ctx.sample.state == STATE_SIM_FAILED || ctx.sample.state > STATE_DECODE_FAILED) {
         return 9u;
+    }
+    // A Chazy source's CHAZY_NOT_MEASURED.
+    if (ctx.inputs[0].w == 1.0) {
+        return 10u;
     }
     let v = ctx.inputs[0].x;
     if ((bitcast<u32>(v) & 0x7f800000u) == 0x7f800000u || v < 0.0 || v >= 6.5) {
@@ -80,6 +84,9 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     }
     if (k == 9u) {
         return PRESENT_INVALID;
+    }
+    if (k == 10u) {
+        return debug_not_yet(ctx.frag_xy);
     }
     return cat_filter(chazy_status_swatch(k), k, uniforms.class_mask);
 }
