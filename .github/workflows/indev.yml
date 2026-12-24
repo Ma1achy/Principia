@@ -7,9 +7,8 @@
 # any branch but main is always a dry run. Hosted runners only; the token is `contents: read` except in `release`;
 # no secrets; nothing runs code from a pull request or a fork.
 #
-# The plan is unclear here; chose to build no GPU kernel because the real engine computes on the CPU and `render`
-# embeds the checked-in WGSL (`include_str!`), so no file from `cargo xtask build-kernel` is read at run time and the
-# archive needs none. When the app loads the kernel's output, build it as ci.yml's `gpu-shard` does and ship it.
+# The app marches the field on the GPU by the survey's modules, which it reads at run time from `kernel/` beside it. They
+# are WGSL, the same on every platform, so one job builds them (as ci.yml's `gpu-shard` does) for all three archives.
 name: indev
 
 on:
@@ -106,8 +105,56 @@ jobs:
           path: ${{ runner.temp }}/THIRD-PARTY-NOTICES
           retention-days: 14
 
+  kernel:
+    needs: gate
+    if: needs.gate.outputs.build == 'true'
+    name: The GPU survey's modules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - name: Free runner disk
+        run: |
+          sudo nohup rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL \
+            /usr/lib/jvm /usr/share/swift > /dev/null 2>&1 &
+      - name: rustup toolchain install
+        id: toolchain
+        run: |
+          rustup toolchain install
+          echo "channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: gpu-kernel
+          cache-targets: "false"
+          save-if: "false"
+      - uses: ./.github/actions/cargo-ci-config
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/rust-gpu
+          key: rust-gpu-${{ runner.os }}-${{ steps.toolchain.outputs.channel }}
+      - name: The kernel's source hash
+        id: kernel-src
+        run: |
+          hash=$(cargo xtask kernel-src-hash)
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          echo "PRIN_KERNEL_CACHE=$HOME/.cache/principia-spirv" >> "$GITHUB_ENV"
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/principia-spirv
+          key: spirv-${{ runner.os }}-${{ steps.kernel-src.outputs.hash }}
+      - run: cargo xtask build-kernel
+      - run: bash scripts/indev/kernel.sh target/spirv "$RUNNER_TEMP/kernel"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kernel
+          path: ${{ runner.temp }}/kernel
+          retention-days: 14
+          if-no-files-found: error
+
   build-macos-arm64:
-    needs: [gate, notices]
+    needs: [gate, notices, kernel]
     runs-on: macos-14
     timeout-minutes: 120
     steps:
@@ -125,7 +172,7 @@ jobs:
           repo: ${{ github.repository }}
 
   build-linux-x86_64:
-    needs: [gate, notices]
+    needs: [gate, notices, kernel]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -143,7 +190,7 @@ jobs:
           repo: ${{ github.repository }}
 
   build-windows-x86_64:
-    needs: [gate, notices]
+    needs: [gate, notices, kernel]
     runs-on: windows-2022
     timeout-minutes: 120
     steps:

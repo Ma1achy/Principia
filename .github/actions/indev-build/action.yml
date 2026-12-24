@@ -48,6 +48,10 @@ runs:
       with:
         name: notices
         path: ${{ runner.temp }}/notices
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: kernel
+        path: ${{ runner.temp }}/kernel
     - name: Archive
       shell: bash
       env:
@@ -60,7 +64,7 @@ runs:
         REPO: ${{ inputs.repo }}
       run: |
         bash scripts/indev/package.sh "$PLATFORM" "$EXE" "$EXT" "$TAG" "$SHA" "$DAY" "$REPO" \
-          "$RUNNER_TEMP/notices/THIRD-PARTY-NOTICES" dist
+          "$RUNNER_TEMP/notices/THIRD-PARTY-NOTICES" "$RUNNER_TEMP/kernel" dist
     # The archive unpacked in an empty folder, its CLI started, and its contents and size in the run's summary.
     - name: Check the archive
       shell: bash
@@ -73,7 +77,7 @@ runs:
         check=$(mktemp -d)
         if [ "$EXT" = zip ]; then 7z x -bso0 -o"$check" "$archive"; else tar -xzf "$archive" -C "$check"; fi
         folder=$(ls "$check")
-        for f in principia"$EXE" prin"$EXE" README-indev.txt THIRD-PARTY-NOTICES; do test -s "$check/$folder/$f"; done
+        for f in principia"$EXE" prin"$EXE" README-indev.txt THIRD-PARTY-NOTICES kernel/survey.wgsl; do test -s "$check/$folder/$f"; done
         "$check/$folder/prin$EXE" --help > /dev/null
         {
           echo "### $(basename "$archive")"

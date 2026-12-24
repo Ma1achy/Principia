@@ -246,6 +246,13 @@ pub trait FieldBackend: Send + Sync {
         let _ = sim;
         true
     }
+
+    /// Why this backend can't march `sim`, asked before any job is: a front end with another backend turns to it. Every
+    /// sim by default.
+    fn marches(&self, sim: &SimConfig) -> Result<(), FieldError> {
+        let _ = sim;
+        Ok(())
+    }
 }
 
 /// A flag a job in flight reads to know it is no longer wanted, and the count of its samples done over the samples it

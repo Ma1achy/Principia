@@ -431,9 +431,9 @@ table.
 - Quality tiers and the one settings struct (TASK-M5-02). The device check and the CPU tier are built: `gui::device::check`
   maps adapter facts (none, a software renderer, a storage binding too small for the largest quad, or capable) to
   `engine::contract::quality::DeviceTier`, and on the CPU tier the app shows one prompt (what was found, that it computes
-  on the CPU, OK) before its first compute, native and in the browser alike. The field is computed on the CPU in every
-  tier until the GPU backend is wired in; there the tier decides the default of a manual CPU/GPU switch, which warns that
-  the CPU may be slower and recomputes from the initial conditions. Not built: the six named tiers, their presets and
+  on the CPU, OK) before its first compute, native and in the browser alike. The tier decides where
+  the field is computed: on the GPU wherever it is capable, on the CPU where it is not, where a setting has no GPU march,
+  or where a GPU job fails, with the reason in the Run window, whose switch overrides it. Not built: the six named tiers, their presets and
   the rest of `QualitySettings`
 - Quad addresses in the slice plane's frame (the per-slice quadtree) (TASK-M5-03). The address, its rectangle, its
   texel mappings, parent and children across signed levels, the grid of cells covering a view at one level and the

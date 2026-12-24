@@ -642,3 +642,25 @@ validation::negative_control!(
     expected = "differs from the march from 0 at its own",
     check_checkered_survey(SurveyField::faulty(OnCpu, Fault::IgnoreParity))
 );
+
+/// A packed build's modules are the ones beside the program, and a folder with no base module is no such build.
+#[test]
+fn modules_are_found_beside_the_program() {
+    let dir = std::env::temp_dir().join(format!("principia-shipped-{}", std::process::id()));
+    let program = dir.join("principia");
+    let kernel = dir.join(super::SHIPPED);
+    std::fs::create_dir_all(&kernel).expect("a folder");
+    assert_eq!(
+        super::shipped_beside(Some(&program)),
+        None,
+        "an empty folder was taken"
+    );
+    std::fs::write(kernel.join("survey.wgsl"), "// the base").expect("a module");
+    assert_eq!(super::shipped_beside(Some(&program)), Some(kernel.clone()));
+    assert_eq!(
+        super::Modules::read(&kernel).expect("the modules").base,
+        "// the base"
+    );
+    assert_eq!(super::shipped_beside(None), None);
+    std::fs::remove_dir_all(&dir).expect("the folder gone");
+}

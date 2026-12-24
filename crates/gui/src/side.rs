@@ -1040,6 +1040,10 @@ pub struct RealSide {
     /// The GPU's source, or why there is none, and whether the field's quads come from it: the Run window's switch.
     gpu: Result<Box<dyn QuadSource>, String>,
     use_gpu: bool,
+    /// Whether the quads are to come from the GPU wherever it can march the view: what the Run window's switch shows.
+    wants_gpu: bool,
+    /// The integrator whose job last failed on the GPU, and why.
+    gpu_failed: Option<(engine::contract::sim_config::Integrator, String)>,
     /// What marches the comparison's f32 runs: the survey on the canvas's device where its modules are built, else its
     /// lanes on the host; its worker is started on the first comparison asked for.
     rounds: Arc<dyn engine::inspector::gpu_trace::Rounds>,
@@ -1288,6 +1292,8 @@ impl RealSide {
             use_stand_in: false,
             gpu: Err(NO_GPU_SOURCE.to_owned()),
             use_gpu: false,
+            wants_gpu: false,
+            gpu_failed: None,
             rounds: Arc::new(engine::inspector::gpu_trace::OnHost),
             tracer: None,
             compares: !cfg!(target_arch = "wasm32"),
@@ -1409,6 +1415,8 @@ impl RealSide {
             use_stand_in: false,
             gpu: Err(NO_GPU_SOURCE.to_owned()),
             use_gpu: false,
+            wants_gpu: false,
+            gpu_failed: None,
             rounds: Arc::new(engine::inspector::gpu_trace::OnHost),
             tracer: None,
             compares: !cfg!(target_arch = "wasm32"),
@@ -1532,7 +1540,7 @@ impl RealSide {
         self
     }
 
-    /// The side with the GPU's quad source beside the CPU's, or why there is none: the Run window's switch chooses.
+    /// The side with the GPU's quad source beside the CPU's, or why there is none: [`RealSide::set_gpu`] chooses.
     pub fn with_gpu(mut self, gpu: Result<impl QuadSource + 'static, String>) -> Self {
         self.gpu = gpu.map(|g| Box::new(g) as Box<dyn QuadSource>);
         self
@@ -1547,9 +1555,31 @@ impl RealSide {
 
     /// Switches the field's quads between the CPU's source and the GPU's. Their keys differ by device, so a switch
     /// draws the other device's quads, computing those it lacks, and never draws one device's quad for the other; each
-    /// keeps its quads in the cache. With no GPU source the quads stay the CPU's.
+    /// keeps its quads in the cache. With no GPU source the quads stay the CPU's, and so they do while the GPU can't march
+    /// the view ([`RealSide::gpu_unfit`]). Switched on again, a GPU whose job failed is tried again.
     pub fn set_gpu(&mut self, on: bool) {
         let on = on && self.gpu.is_ok();
+        if on && !self.wants_gpu {
+            self.gpu_failed = None;
+        }
+        self.wants_gpu = on;
+        self.settle_device();
+    }
+
+    /// Why the GPU can't march the view as its settings are: they need what only the CPU has, or a job of this integrator
+    /// failed there.
+    fn gpu_unfit(&self) -> Option<String> {
+        let sim = self.store.sim();
+        let failed = self.gpu_failed.as_ref();
+        failed
+            .filter(|(integrator, _)| *integrator == sim.integrator)
+            .map(|(_, why)| why.clone())
+            .or_else(|| self.gpu.as_ref().ok()?.refuses(sim))
+    }
+
+    /// Puts the quads on the device they are to be computed on now.
+    fn settle_device(&mut self) {
+        let on = self.wants_gpu && self.gpu_unfit().is_none();
         if on == self.use_gpu {
             return;
         }
@@ -1785,6 +1815,7 @@ impl RealSide {
         if self.held {
             return;
         }
+        self.settle_device();
         let restart = std::mem::take(&mut self.restart);
         let view = self.store.sim().clone();
         self.follow_budget(self.quad_n());
@@ -3015,6 +3046,18 @@ impl RealSide {
                 self.delivered = Some((self.anchors, key.landing));
             }
             match delivery.result {
+                // The CPU takes the view over at the next frame. Don't mark the quad failed: it is asked of the CPU then.
+                Err(why) if self.use_gpu && key.source != KeySource::Real(Device::Cpu) => {
+                    if self.gpu_failed.is_none() {
+                        self.note(
+                            Severity::Warn,
+                            Source::Integrator,
+                            format!("the GPU: {why}; computing on the CPU"),
+                        );
+                    }
+                    self.gpu_failed = Some((self.store.sim().integrator, why));
+                    self.dirty = true;
+                }
                 Err(why) if key.copy != 0 => {
                     if self.refused_copies.is_empty() {
                         self.note(
@@ -3401,7 +3444,7 @@ impl EngineSide for RealSide {
     }
 
     fn on_gpu(&self) -> bool {
-        self.use_gpu
+        self.wants_gpu
     }
 
     fn refining(&self) -> Option<f64> {
@@ -3429,7 +3472,11 @@ impl EngineSide for RealSide {
     }
 
     fn gpu_refused(&self) -> Option<String> {
-        self.gpu.as_ref().err().cloned()
+        self.gpu
+            .as_ref()
+            .err()
+            .cloned()
+            .or_else(|| self.gpu_unfit())
     }
 
     fn chart_square(&self) -> Option<[f64; 4]> {

@@ -313,6 +313,10 @@ mod threaded {
     }
 
     impl QuadSource for Threaded {
+        fn refuses(&self, sim: &crate::contract::sim_config::SimConfig) -> Option<String> {
+            Some(self.backend()?.marches(sim).err()?.to_string())
+        }
+
         fn submit(&mut self, request: &Request) -> JobId {
             let id = JobId(self.next);
             self.next += 1;

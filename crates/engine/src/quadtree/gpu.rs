@@ -727,6 +727,10 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
         check_survey(sim).is_ok()
     }
 
+    fn marches(&self, sim: &SimConfig) -> Result<(), FieldError> {
+        check_survey(sim)
+    }
+
     fn field(&self, sim: &SimConfig, size: [usize; 2]) -> Result<Field, FieldError> {
         Ok(self.stored(sim, size)?.field)
     }
@@ -858,13 +862,25 @@ pub fn gpu_source<R: SurveyRun + 'static>(field: SurveyField<R>, device: Device)
     Threaded::keyed(Arc::new(field), in_flight, device)
 }
 
-/// Where `cargo xtask build-kernel` writes the survey's modules: `PRIN_SPIRV_DIR` where set, else this workspace's
-/// `target/spirv`.
+/// Where the survey's modules are: `PRIN_SPIRV_DIR` where set, else [`SHIPPED`] beside the program, as a packed build has
+/// them, else where `cargo xtask build-kernel` writes them, this workspace's `target/spirv`.
 pub fn module_dir() -> std::path::PathBuf {
-    std::env::var_os(SPIRV_VAR).map_or_else(
-        || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv"),
-        std::path::PathBuf::from,
-    )
+    if let Some(dir) = std::env::var_os(SPIRV_VAR) {
+        return dir.into();
+    }
+    let program = std::env::current_exe().ok();
+    shipped_beside(program.as_deref()).unwrap_or_else(|| {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/spirv")
+    })
+}
+
+/// The folder a packed build keeps the survey's modules in, beside the program.
+pub const SHIPPED: &str = "kernel";
+
+/// [`SHIPPED`] beside `program`, where it holds the base module.
+pub fn shipped_beside(program: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+    let dir = program?.parent()?.join(SHIPPED);
+    dir.join("survey.wgsl").is_file().then_some(dir)
 }
 
 /// The environment variable that overrides [`module_dir`].

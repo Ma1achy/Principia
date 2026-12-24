@@ -147,7 +147,18 @@ pub mod real {
     /// one. [`crate::device::CHECK_VAR`] replaces the adapter's facts, for tests and screenshots.
     pub fn open() -> Result<(RealSide, Arc<RealCanvas>, Check), String> {
         let value = std::env::var(crate::device::CHECK_VAR).ok();
-        open_with(chart_backend()?, value.as_deref())
+        let (mut side, canvas, check) = open_with(chart_backend()?, value.as_deref())?;
+        // A chart computed as a batch is the CPU's alone.
+        let batch = std::env::var(CHART_VAR).is_ok_and(|c| !matches!(c.as_str(), "" | "latent"));
+        if std::env::var_os(COMPUTE_VAR).is_none() && !batch {
+            by_default(&mut side, &check);
+        }
+        Ok((side, canvas, check))
+    }
+
+    /// Puts the field on the device the check chose: the GPU where it is capable, the CPU only where there is no other.
+    pub fn by_default(side: &mut RealSide, check: &Check) {
+        side.set_gpu(check.settings.tier == engine::contract::quality::DeviceTier::Gpu);
     }
 
     /// The environment variable that names the chart the field is computed for: unset or `latent`, the plane's own
@@ -189,8 +200,9 @@ pub mod real {
         Ok((computing_on(side)?, canvas, check))
     }
 
-    /// The environment variable that starts the field's quads on the GPU (`gpu`) or the CPU (`cpu`, or unset), as the
-    /// Run window's switch would: for the capture of the GPU's field.
+    /// The environment variable that starts the field's quads on the GPU (`gpu`) or the CPU (`cpu`), as the Run window's
+    /// switch would. Unset, the window takes the device check's choice and a capture the CPU, so that it is the same
+    /// picture on every machine.
     pub const COMPUTE_VAR: &str = "PRIN_COMPUTE";
 
     /// `side` with its switch where [`COMPUTE_VAR`] puts it; an error where it asks for a GPU the side has not.
