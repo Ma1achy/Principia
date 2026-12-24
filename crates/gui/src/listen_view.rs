@@ -151,6 +151,7 @@ pub fn texts() -> Vec<String> {
     for db in [0, 20, 40, 60] {
         out.push(format!("-{db} dB"));
     }
+    out.extend(crate::listen::voicing_view::texts());
     out.push("t 12.3".into());
     out.push("0 %".into());
     out.push("100 %".into());
@@ -270,6 +271,7 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) -> bool {
         .num_columns(2)
         .spacing([10.0, 4.0])
         .show(ui, |ui| {
+            crate::listen::voicing_view::controls(ui, &mut listen.voicing);
             ui.label(LABELS[0]);
             changed |= combo(ui, "listen_loudness", &mut s.loudness, &LOUDNESS);
             ui.end_row();
@@ -316,6 +318,7 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) -> bool {
     changed |= ui.checkbox(&mut s.fit, LABELS[12]).changed();
     if ui.button(LABELS[13]).clicked() {
         listen.settings = Settings::default();
+        listen.voicing = Default::default();
         listen.volume = 0.6;
         listen.horizon = 60.0;
         changed = true;
@@ -647,7 +650,11 @@ pub fn window(listen: &mut Listen, ctx: &egui::Context, rect: Rect, head: Option
                         .show(ui, |ui| {
                             for (label, value) in &rows {
                                 ui.label(*label);
-                                ui.label(value);
+                                // Wrapped: a long value would widen the window over the figure.
+                                ui.vertical(|ui| {
+                                    ui.set_max_width(rect.width() - 160.0);
+                                    ui.label(value);
+                                });
                                 ui.end_row();
                             }
                         });
