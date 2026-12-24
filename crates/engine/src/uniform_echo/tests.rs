@@ -127,25 +127,35 @@ negative_control!(
     check_received(&landings(&key(), |s, q, _, u| s.send_words(q, &shifted(u, AT[8], 1))))
 );
 
-negative_control!(
-    the_device_receives_what_the_cpu_sent_late,
-    "the second landing's uniform never written",
-    expected = "landings sent",
-    check_received(&landings(&key(), |s, q, k, u| if k == 3 {
-        s.send(q, u)
-    }))
-);
+#[cfg(feature = "controls")]
+mod late {
+    use super::*;
 
-negative_control!(
-    the_device_receives_what_the_cpu_sent_threshold,
-    "one threshold bound an ulp up",
-    expected = "a threshold",
-    {
-        let mut bound = key();
-        bound.loop_values.thresholds.rows[20].z += 1;
-        check_received(&landings(&bound, |s, q, _, u| s.send(q, u)));
-    }
-);
+    negative_control!(
+        the_device_receives_what_the_cpu_sent,
+        "the second landing's uniform never written",
+        expected = "landings sent",
+        check_received(&landings(&key(), |s, q, k, u| if k == 3 {
+            s.send(q, u)
+        }))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod threshold {
+    use super::*;
+
+    negative_control!(
+        the_device_receives_what_the_cpu_sent,
+        "one threshold bound an ulp up",
+        expected = "a threshold",
+        {
+            let mut bound = key();
+            bound.loop_values.thresholds.rows[20].z += 1;
+            check_received(&landings(&bound, |s, q, _, u| s.send(q, u)));
+        }
+    );
+}
 
 #[cfg(feature = "controls")]
 fn check_shifts(by: usize) {
