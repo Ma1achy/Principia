@@ -24,6 +24,8 @@
 //! **The grid** ([`Grid`]) is the loop's: landings `Δ_sync` apart for every pair, the event times in ticks of `τ`. A
 //! column's rows are landings.
 
+use std::sync::Arc;
+
 use kernel::decode::{Degenerate, Ic};
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::label::Fired;
@@ -48,6 +50,7 @@ use ledger::gen::read::Tier;
 use super::{Field, Outcome};
 use crate::contract::sim_config::EscapeRule;
 use crate::first_slice::MarchKey;
+use crate::uniform_echo::Echo;
 
 /// One sample's stored record (the module's note): its `SimState` as the full tier's stored variant, its word and its
 /// `ICDescriptor`, as the fragment's group-1 buffers hold them, one element each.
@@ -106,6 +109,9 @@ pub struct Stored {
     /// field's order, [`NO_STEPS`] where a sample's are not known; `None` where no sample's are. Beside the records,
     /// not in them: a march's own record holds the running total alone.
     pub steps: Option<Vec<u32>>,
+    /// The uniforms of the march that made the records, as sent and as received; `None` where none marched, or where they
+    /// are not known.
+    pub echo: Option<Arc<Echo>>,
 }
 
 /// The [`Stored::steps`] of a sample whose interval was not counted.

@@ -75,6 +75,8 @@ pub struct Synthetic {
     forbidden: Vec<bool>,
     /// Each sample's steps in the interval that ends at its records' landing, [`NO_STEPS`] until set.
     steps: Vec<u32>,
+    /// The uniform echo's table as bytes, nothing known until set.
+    echo: Vec<u8>,
     counters: DminCounters,
 }
 
@@ -91,6 +93,8 @@ pub struct Bytes {
     pub chart_forbidden: Vec<u8>,
     /// The samples' interval steps, one u32 a sample (`render::interval_steps`).
     pub steps: Vec<u8>,
+    /// The uniform echo's table (`render::uniform_echo::table`).
+    pub echo: Vec<u8>,
 }
 
 impl Bytes {
@@ -105,6 +109,7 @@ impl Bytes {
             chart_forbidden: &self.chart_forbidden,
             steps: Some(&self.steps),
             chazy: None,
+            echo: Some(&self.echo),
         }
     }
 }
@@ -163,6 +168,7 @@ impl Synthetic {
             quad: vec![quad; grid.quad_count() as usize],
             forbidden: vec![false; samples],
             steps: vec![NO_STEPS; samples],
+            echo: render::uniform_echo::none(),
             counters: DminCounters::new(),
         }
     }
@@ -264,6 +270,12 @@ impl Synthetic {
         self
     }
 
+    /// Sets the uniform echo's table, [`render::uniform_echo::table`]'s words.
+    pub fn set_echo(&mut self, table: &[u32]) -> &mut Self {
+        self.echo = render::pipeline_cache::bytes(table);
+        self
+    }
+
     /// Sample `i`'s stored record and its word and descriptor beside it, a march's as they stand.
     pub fn set_record(&mut self, i: u32, record: &crate::field::Record) -> &mut Self {
         self.simstate[i as usize] = record.sim;
@@ -317,6 +329,7 @@ impl Synthetic {
             quad_frame: Vec::new(),
             chart_forbidden: le(render::bind::chart_words(&self.forbidden)),
             steps: le(self.steps.clone()),
+            echo: self.echo.clone(),
         };
         for s in &self.simstate {
             out.simstate

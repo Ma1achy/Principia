@@ -16,6 +16,7 @@
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Cancel, Field, FieldBackend, FieldError, Outcome, Record, Stored};
 use crate::quadtree::{playhead_landing, within, Quad, QuadAddress};
+use crate::uniform_echo::Echo;
 
 /// A uniform grid over a sim key's window, at one time ([the module](self)).
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +116,7 @@ impl Prebake {
         let mut outcomes = vec![Outcome::default(); samples];
         let mut records = vec![Record::default(); samples];
         let mut read = None;
+        let mut echoes = Vec::new();
         for quad in self.quads() {
             let part = backend.stored_at(
                 &self.sim_of(&quad),
@@ -136,6 +138,7 @@ impl Prebake {
                 )));
             }
             read = Some(part.read);
+            echoes.extend(part.echo);
             let corner = (quad.address.j as usize * self.width + quad.address.i as usize) * quad.n;
             for row in 0..quad.n {
                 let (to, from) = (corner + row * self.width, row * quad.n);
@@ -153,6 +156,7 @@ impl Prebake {
             records,
             read,
             steps: None,
+            echo: Echo::over(&echoes),
         }))
     }
 }

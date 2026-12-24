@@ -63,7 +63,7 @@ pub const ALLOWED: [Allowed; 16] = [
         names: &[
             "read",
             "states",
-            "states_and_words",
+            "landing",
             "marks",
             "words",
             "reductions",
@@ -74,7 +74,7 @@ pub const ALLOWED: [Allowed; 16] = [
             "run_chunked",
         ],
         purpose: Purpose::Snapshot,
-        why: "the survey's buffer readers, its public reads, and the rounds that read the live-slot total, one word, after each chunk",
+        why: "the survey's buffer readers, the landing's uniforms, states and words among them, its public reads, and the rounds that read the live-slot total, one word, after each chunk",
     },
     Allowed {
         path: "crates/engine/src/quadtree/gpu.rs",

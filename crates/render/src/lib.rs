@@ -95,3 +95,4 @@ pub mod sample_lane;
 pub mod stain_view;
 pub mod structural;
 pub mod table_route;
+pub mod uniform_echo;

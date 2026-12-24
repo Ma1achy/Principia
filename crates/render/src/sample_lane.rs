@@ -1,4 +1,4 @@
-//! The sample lanes: values beside the stored records, one element a sample, that a stain reads through functions of its
+//! The sample lanes: values beside the stored records, one element a sample or one table for them all, that a stain reads through functions of its
 //! own ([`Lane::read_fns`]). The assembler places a lane's block only where a node calls one of them, and only that
 //! stain's pipeline binds the buffer, so every other stain is the shader it was.
 
@@ -9,20 +9,23 @@ pub enum Lane {
     Steps,
     /// Each sample's Chazy fields ([`crate::chazy_lane`]).
     Chazy,
+    /// The march's uniforms as sent and as its device received them, one table ([`crate::uniform_echo`]).
+    Echo,
 }
 
 /// How many lanes there are.
-pub const LANES: usize = 2;
+pub const LANES: usize = 3;
 
 impl Lane {
     /// Every lane, in the order their blocks are placed, each at its own index `lane as usize`.
-    pub const ALL: [Lane; LANES] = [Lane::Steps, Lane::Chazy];
+    pub const ALL: [Lane; LANES] = [Lane::Steps, Lane::Chazy, Lane::Echo];
 
     /// The WGSL the assembler places: the binding, the private index of the sample, and the functions a node calls.
     pub const fn block(self) -> &'static str {
         match self {
             Lane::Steps => crate::interval_steps::BLOCK,
             Lane::Chazy => crate::chazy_lane::LANE_WGSL,
+            Lane::Echo => crate::uniform_echo::BLOCK,
         }
     }
 
@@ -35,6 +38,13 @@ impl Lane {
                 crate::chazy_lane::DECIDED_FN,
                 crate::chazy_lane::CHANGED_FN,
             ],
+            Lane::Echo => &[
+                crate::uniform_echo::KNOWN_FN,
+                crate::uniform_echo::UV_FN,
+                crate::uniform_echo::MARCH_FN,
+                crate::uniform_echo::READ_FN,
+                crate::uniform_echo::THRESHOLD_FN,
+            ],
         }
     }
 
@@ -43,6 +53,7 @@ impl Lane {
         match self {
             Lane::Steps => "interval steps",
             Lane::Chazy => "chazy lane",
+            Lane::Echo => "uniform echo",
         }
     }
 
@@ -51,6 +62,7 @@ impl Lane {
         match self {
             Lane::Steps => crate::bind::STEPS_BINDING,
             Lane::Chazy => crate::bind::CHAZY_BINDING,
+            Lane::Echo => crate::bind::ECHO_BINDING,
         }
     }
 
@@ -59,15 +71,17 @@ impl Lane {
         match self {
             Lane::Steps => "interval_steps_sample",
             Lane::Chazy => "chazy_index",
+            Lane::Echo => "uniform_echo_sample",
         }
     }
 
-    /// The bytes bound where the lane is not known, one element, as a storage binding holds at least: every sample then
-    /// reads as not known.
+    /// The bytes bound where the lane is not known, one element, as a storage binding holds at least, or the table empty:
+    /// every sample then reads as not known.
     fn unknown(self) -> Vec<u8> {
         match self {
             Lane::Steps => crate::interval_steps::ABSENT.to_le_bytes().to_vec(),
             Lane::Chazy => crate::chazy_lane::none(),
+            Lane::Echo => crate::uniform_echo::none(),
         }
     }
 

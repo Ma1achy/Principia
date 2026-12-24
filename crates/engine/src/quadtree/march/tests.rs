@@ -147,6 +147,7 @@ fn stored(body: &Body) -> &Stored {
 fn uncounted(s: &Stored) -> Stored {
     Stored {
         steps: None,
+        echo: None,
         ..s.clone()
     }
 }

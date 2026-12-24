@@ -49,6 +49,7 @@ use crate::pipeline_cache::{
     bytes, CompileError, FrameInputs, NodeKey, PipelineCache, RequestError, Requested,
 };
 use crate::sample_lane::Lane;
+use crate::uniform_echo;
 
 pub use crate::assemble::Stain;
 
@@ -154,6 +155,9 @@ pub struct StainView {
     uploads: u64,
     /// Whether a Chazy lane is set for the records held.
     chazy: bool,
+    /// The march's uniforms of the records held, and the echo's table as last written.
+    echo: Option<uniform_echo::Values>,
+    echo_table: Vec<u32>,
     /// The canvas background, 8-bit sRGB.
     background: [u8; 3],
     /// The copies of each sample the records hold, at least 1.
@@ -218,6 +222,8 @@ impl StainView {
             place,
             uploads: 0,
             chazy: false,
+            echo: None,
+            echo_table: Vec::new(),
             background: crate::present::CANVAS_BACKGROUND_SRGB8,
             copies,
             blur: Vec::new(),
@@ -250,7 +256,8 @@ impl StainView {
     }
 
     /// Replaces the field's records with `records`, of the same size and tier: new buffers, bound with the next draw.
-    /// The Chazy lane goes with the old records: until [`StainView::set_chazy`], no sample is measured.
+    /// The Chazy lane goes with the old records: until [`StainView::set_chazy`], no sample is measured. So does the
+    /// uniform echo, until [`StainView::set_echo`].
     /// Refused, the old records kept, for records of another length.
     pub fn set_records(&mut self, records: Records<'_>) -> Result<(), String> {
         let [w, h] = self.size;
@@ -280,6 +287,7 @@ impl StainView {
             self.render.set_lane(Lane::Chazy, None);
             self.chazy = false;
         }
+        self.echo = None;
         self.uploads += 1;
         Ok(())
     }
@@ -299,6 +307,31 @@ impl StainView {
         self.render.set_lane(Lane::Chazy, Some(lane));
         self.chazy = true;
         Ok(())
+    }
+
+    /// Sets the uniforms of the march that made the records held, as sent and as received, for the uniform echo; `None`
+    /// where they are not known.
+    pub fn set_echo(&mut self, values: Option<uniform_echo::Values>) {
+        self.echo = values;
+    }
+
+    /// Writes the uniform echo's table where its values, the read side's inputs or the size have changed since.
+    fn write_echo(&mut self) {
+        let table = match &self.echo {
+            Some(values) => uniform_echo::table(self.size, values, &self.inputs),
+            None if self.echo_table.is_empty() => return,
+            None => vec![0; uniform_echo::TABLE_WORDS],
+        };
+        if table != self.echo_table {
+            self.render.write_lane(Lane::Echo, &bytes(&table));
+            self.echo_table = table;
+        }
+    }
+
+    /// The control's: the read side's uniforms keep what they last held, whatever [`StainView::set_inputs`] sets.
+    #[cfg(feature = "controls")]
+    pub fn set_inputs_unbound(&mut self, on: bool) {
+        self.render.set_frame_unbound(on);
     }
 
     /// Whether the records held have their Chazy lane.
@@ -474,6 +507,7 @@ impl StainView {
     pub fn prepare(&mut self) -> Result<(), String> {
         let background = crate::present::srgb8(self.background).map(|c| c as f32);
         self.render.set_background(background);
+        self.write_echo();
         self.render.draw_stain(&self.inputs)?;
         if self.blur.is_empty() {
             return Ok(());

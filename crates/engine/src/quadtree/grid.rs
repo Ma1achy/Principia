@@ -25,6 +25,7 @@ use crate::contract::sim_config::SimConfig;
 use crate::edge::Count;
 use crate::field::{Field, Outcome, Record, Stored, NO_STEPS};
 use crate::field_service::Body;
+use crate::uniform_echo::Echo;
 
 /// A block of cells of one level: `across[0]` columns from `first[0]` and `across[1]` rows from `first[1]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -341,11 +342,16 @@ pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>])
     }
     if stored {
         let Body::Stored(s) = first else { return None };
+        let echo = Echo::over(bodies.iter().flatten().filter_map(|b| match b {
+            Body::Stored(s) => s.echo.as_ref(),
+            Body::Outcomes { .. } => None,
+        }));
         return Some(Body::Stored(Stored {
             field,
             records,
             read: s.read,
             steps,
+            echo,
         }));
     }
     let why = bodies.iter().flatten().find_map(|b| match b {

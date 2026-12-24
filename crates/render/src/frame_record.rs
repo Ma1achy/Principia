@@ -537,6 +537,9 @@ pub struct RenderLoop {
     params: BTreeMap<(NodeKey, String), Vec<f64>>,
     /// The canvas background, linear RGB, the prelude's uniform (R-467 D2; REQ-COL-108): its caller's clear colour.
     background: [f32; 3],
+    /// The control's: a frame's uniforms are not written.
+    #[cfg(feature = "controls")]
+    frame_unbound: bool,
 }
 
 impl RenderLoop {
@@ -569,6 +572,8 @@ impl RenderLoop {
             binds: 0,
             params: BTreeMap::new(),
             background: crate::present::canvas_background(),
+            #[cfg(feature = "controls")]
+            frame_unbound: false,
         })
     }
 
@@ -656,6 +661,18 @@ impl RenderLoop {
         self.bound = None;
     }
 
+    /// Writes `bytes`, as many as `lane`'s buffer holds, into it: it rebinds nothing.
+    pub fn write_lane(&mut self, lane: Lane, bytes: &[u8]) {
+        self.queue
+            .write_buffer(&self.lanes[lane as usize], 0, bytes);
+    }
+
+    /// The control's: the frame's own uniforms, the prelude's and the read side's, keep what they last held.
+    #[cfg(feature = "controls")]
+    pub fn set_frame_unbound(&mut self, on: bool) {
+        self.frame_unbound = on;
+    }
+
     /// How many times the loop has made a pipeline's bind groups: once per pipeline swapped in and again after the sim
     /// buffers change, never per frame. Another stain of the same pipeline becoming current makes none: its params are
     /// written to the shared node blocks, and the groups stay.
@@ -727,14 +744,7 @@ impl RenderLoop {
     fn colour(&mut self, inputs: &FrameInputs) -> Result<(), String> {
         self.cache.poll();
         let drawn = self.bind();
-        let (width, _) = self.layers.size();
-        self.queue.write_buffer(
-            &self.prelude,
-            0,
-            &bytes(&inputs.prelude_words_on(self.background)),
-        );
-        self.queue
-            .write_buffer(&self.frame, 0, &bytes(&inputs.words(width)));
+        self.write_frame(inputs);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -763,6 +773,22 @@ impl RenderLoop {
         }
         self.queue.submit([encoder.finish()]);
         drawn
+    }
+
+    /// Writes the prelude's and the frame's uniforms.
+    fn write_frame(&self, inputs: &FrameInputs) {
+        #[cfg(feature = "controls")]
+        if self.frame_unbound {
+            return;
+        }
+        let (width, _) = self.layers.size();
+        self.queue.write_buffer(
+            &self.prelude,
+            0,
+            &bytes(&inputs.prelude_words_on(self.background)),
+        );
+        self.queue
+            .write_buffer(&self.frame, 0, &bytes(&inputs.words(width)));
     }
 
     /// Binds the current pipeline's groups, if they are not bound already, and writes the current request's params to

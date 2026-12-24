@@ -10,6 +10,8 @@
 //!   2, at landings 0, 3 and the horizon: the skipped body's outcomes, record bytes and read-side values are those the
 //!   CPU's march and the survey's lanes deliver for the same request, and every outcome is `decode_failed`. Control: one
 //!   texel's label over the whole quad.
+//! - **A skipped quad's body holds no march's uniforms**, where the CPU's own march of it holds them. Control: the march's
+//!   body for the skipped one.
 //! - **A skip removes no system.** On every outcome preset, and on the first two criteria's charts, over the level-1
 //!   cells of `[−1, 2]²` at 8 texels: no texel of a skipped quad decodes to a system, some quad is skipped, and some
 //!   texel that `validate` refuses is a system all the same (else the control shows nothing). Control: a quad skipped
@@ -230,6 +232,34 @@ negative_control!(
             s
         })
     })
+);
+
+fn check_unmarched(of: &dyn Fn(&Request) -> Option<Stored>) {
+    for (name, sim, address) in outside_quads() {
+        let r = request(&sim, address, 0, Some(3));
+        assert!(marched(&r).echo.is_some(), "{name}: the march's are lost");
+        let skipped = of(&r).unwrap_or_else(|| panic!("{name}: not skipped"));
+        assert!(skipped.echo.is_none(), "{name}: uniforms no march received");
+    }
+}
+
+/// The CPU's own march of `r`'s quad.
+fn marched(r: &Request) -> Stored {
+    Cpu.stored_at(&r.sim, r.quad.size(), r.copy(), r.landing(), &Cancel::new())
+        .expect("a field")
+        .expect("not cancelled")
+}
+
+#[test]
+fn domain_skip_holds_no_uniforms() {
+    check_unmarched(&skipped);
+}
+
+negative_control!(
+    domain_skip_holds_no_uniforms,
+    "the march's body for the skipped one",
+    expected = "uniforms no march received",
+    check_unmarched(&|r| Some(marched(r)))
 );
 
 /// What a quad's texels are: how many `validate` refuses, how many decode to a system, and how many are both.
