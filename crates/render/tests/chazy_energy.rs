@@ -413,6 +413,8 @@ fn check_unmeasured(given: bool) {
                     status: 0,
                     structure: 0,
                     q: 0.0,
+                    decided: render::chazy_lane::Decided::NotMeasured,
+                    changed: None,
                 })
             });
             v.set_chazy(&render::chazy_lane::bytes(measured))
@@ -499,6 +501,8 @@ fn check_both_lanes(at: fn(u32) -> u32) {
             status: 0,
             structure: 0,
             q: q(i) as f32,
+            decided: render::chazy_lane::Decided::NotMeasured,
+            changed: None,
         })
     });
     v.set_chazy(&render::chazy_lane::bytes(lane))

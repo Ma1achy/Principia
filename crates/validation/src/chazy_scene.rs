@@ -29,6 +29,11 @@ use crate::golden_scene::{render_stain, BACKGROUND};
 /// The scenes, by name: the preset each draws.
 pub const NAMES: [&str; 2] = ["chazy_final_energy", "chazy_structure_energy"];
 
+/// The graph of the production preset `name`.
+pub fn graph(name: &str) -> Result<StainGraph, String> {
+    preset::graph(Section::Production, name).map_err(|e| e.to_string())
+}
+
 /// A sample's side in pixels.
 const SAMPLE_PX: u32 = 8;
 

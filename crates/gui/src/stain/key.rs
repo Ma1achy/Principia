@@ -56,8 +56,13 @@ fn walk(g: &StainGraph, id: NodeId, left: usize) -> Option<Picture> {
         .filter(|w| w.to == id)
         .filter_map(|w| Some((w.from, gives(w.from)?)))
         .collect();
-    if let Some((from, _)) = into.iter().find(|(_, ty)| *ty == PortType::Vec3) {
-        let of = walk(g, *from, left)?;
+    let mut colours = into
+        .iter()
+        .filter(|(_, ty)| *ty == PortType::Vec3)
+        .peekable();
+    if colours.peek().is_some() {
+        // The first that paints a field: a mask's mark, one flat colour, says nothing of the rest.
+        let of = colours.find_map(|(from, _)| walk(g, *from, left))?;
         let darkened = into.iter().any(|(_, ty)| *ty == PortType::F32);
         return Some(match of {
             Picture::Fade(_) => of,

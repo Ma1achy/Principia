@@ -1030,6 +1030,11 @@ pub fn shoot_real(
         for events in frames.drain(..) {
             let _ = headless.frame(&mut app, events);
         }
+        // Painted, as the window paints every frame and a headless frame does not: a stain that compares playheads
+        // compares the ones drawn.
+        if matches!(step, Step::Scrub(_)) {
+            let _ = render_frame_on(canvas, &mut app, &mut headless);
+        }
         match step {
             Step::Hover => {
                 // The frames run until the worker has marched the pixel to its end, so the shot is of the whole

@@ -42,7 +42,7 @@ impl Start {
         let first = loop {
             let step = progress.step(usize::MAX).map_err(|e| e.to_string())?;
             if let Some(picture) = step {
-                break Payload::stored(picture.stored);
+                break Payload::stored(picture.stored).marched(&sim);
             }
         };
         Ok(Self { sim, render, first })

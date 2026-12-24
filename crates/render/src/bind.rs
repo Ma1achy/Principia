@@ -886,7 +886,7 @@ fn upload_tabled(
         .into_iter()
         .filter_map(|l| {
             let bytes = payload.lane(l)?;
-            Some((l, buffer(l.read_fn(), bytes, wgpu::BufferUsages::STORAGE)))
+            Some((l, buffer(l.label(), bytes, wgpu::BufferUsages::STORAGE)))
         })
         .collect();
     let table_block =
