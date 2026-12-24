@@ -4,6 +4,7 @@
 //! source with one line altered; each CPU check takes the data it checks, so its control runs it on a wrong one.
 //!
 //! Pass criteria, written before the run:
+//! The structure stain, five classes with collision, runs through every check that takes each stain.
 //! - `chazy_swatches`: every set's swatches, read from the source, are the drill-down's tables to the 8-bit code.
 //! - `chazy_b_near_neutral`: B `#141418` has OKLab chroma ≤ 0.009.
 //! - `chazy_validity_*`: a running sample draws its class's swatch bit for bit and no pixel is the "not yet" grey
@@ -27,7 +28,7 @@ use std::path::Path;
 use ledger::display::State;
 use ledger::gen::prelude;
 use render::assemble::{self, Fragment, Kind, Node, Occupant, Stain, Tier};
-use render::colour::chazy::{self, Field, FINAL, STATUS};
+use render::colour::chazy::{self, Field, FINAL, STATUS, STRUCTURE_SHOWN};
 use render::colour::palette;
 use render::colour::space;
 use render::display::cvd::{self, CvdMode};
@@ -253,15 +254,18 @@ fn builtin(s: &chazy::Stain) -> Occupant {
 }
 
 /// `fragment`'s module with the test's entry, which fills each sample from arrays by the pixel's x.
+///
+/// The arrays are `const`. Don't make them `var<private>`: Metal's compiler loses entries of a private table that is zero but
+/// for a few of more than 32 elements, and the stain is then handed another sample (`chazy_harness_tables_are_constant`).
 fn module_of(fragment: &Fragment, samples: &[S]) -> String {
     let n = samples.len();
     let list = |f: &dyn Fn(&S) -> String| samples.iter().map(f).collect::<Vec<_>>().join(", ");
     let entry = format!(
-        "\nvar<private> STATES: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> DETAILS: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> T_ENDS: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> INPUTS: array<u32, {n}> = array<u32, {n}>({});\n\
-         var<private> FORBIDDEN: array<u32, {n}> = array<u32, {n}>({});\n\
+        "\nconst STATES: array<u32, {n}> = array<u32, {n}>({});\n\
+         const DETAILS: array<u32, {n}> = array<u32, {n}>({});\n\
+         const T_ENDS: array<u32, {n}> = array<u32, {n}>({});\n\
+         const INPUTS: array<u32, {n}> = array<u32, {n}>({});\n\
+         const FORBIDDEN: array<u32, {n}> = array<u32, {n}>({});\n\
          @fragment\nfn qa_shade(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<u32> {{\n    \
          var ctx: Ctx;\n    ctx.frag_xy = pos.xy;\n    let i = u32(pos.x);\n    \
          ctx.sample.state = STATES[i];\n    ctx.sample.detail = DETAILS[i];\n    \
@@ -329,6 +333,8 @@ fn twin(stain: &chazy::Stain, set: usize, mask: u32, s: &S) -> [f32; 3] {
         state: State::from_code(s.state).expect("a state"),
         input: f64::from(s.input),
         forbidden: s.forbidden,
+        measured: true,
+        frag_xy: [0.5, 0.5],
     };
     let background = present::canvas_background().map(f64::from);
     stain.draw(set, sample, mask, background).map(|c| c as f32)
@@ -355,10 +361,14 @@ fn set_edit(stain: &chazy::Stain, set: usize) -> Vec<(&'static str, Vec<f64>)> {
 
 /// Every set of each stain, as `(stain, set)`.
 fn every_set() -> Vec<(&'static chazy::Stain, usize)> {
-    [stain_of(&FINAL), stain_of(&STATUS)]
-        .into_iter()
-        .flat_map(|s| (0..s.sets.len()).map(move |i| (s, i)))
-        .collect()
+    [
+        stain_of(&FINAL),
+        stain_of(&STATUS),
+        stain_of(&STRUCTURE_SHOWN),
+    ]
+    .into_iter()
+    .flat_map(|s| (0..s.sets.len()).map(move |i| (s, i)))
+    .collect()
 }
 
 /// The colour of `stain`'s source `occupant` at `samples`, set `set`, mask `mask`, from the shader.
@@ -605,7 +615,11 @@ fn check_compiles(source: &dyn Fn(&chazy::Stain) -> Occupant) {
     let caps =
         naga::valid::Capabilities::default() | naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32;
     let mut modules = Vec::new();
-    for stain in [stain_of(&FINAL), stain_of(&STATUS)] {
+    for stain in [
+        stain_of(&FINAL),
+        stain_of(&STATUS),
+        stain_of(&STRUCTURE_SHOWN),
+    ] {
         modules.push(module_of(
             &fragment_of(source(stain)),
             &samples(&stain.field),
@@ -628,6 +642,38 @@ fn check_compiles(source: &dyn Fn(&chazy::Stain) -> Occupant) {
             .unwrap_or_else(|e| panic!("does not compile: {}", e.emit_to_string(&m)));
     }
 }
+
+/// No table of the test's own module is a private array ([`module_of`]'s note), by the parsed module, so any backend's CI
+/// refuses one.
+fn check_tables(edit: fn(String) -> String) {
+    let stain = stain_of(&FINAL);
+    let source = edit(module_of(
+        &fragment_of(builtin(stain)),
+        &samples(&stain.field),
+    ));
+    let module = naga::front::wgsl::parse_str(&source)
+        .unwrap_or_else(|e| panic!("does not compile: {}", e.emit_to_string(&source)));
+    for (_, global) in module.global_variables.iter() {
+        assert!(
+            global.space != naga::AddressSpace::Private
+                || !matches!(module.types[global.ty].inner, naga::TypeInner::Array { .. }),
+            "{:?} is a private array",
+            global.name
+        );
+    }
+}
+
+#[test]
+fn chazy_harness_tables_are_constant() {
+    check_tables(|s| s);
+}
+
+negative_control!(
+    chazy_harness_tables_are_constant,
+    "one table made private",
+    expected = "is a private array",
+    check_tables(|s| s.replace("const FORBIDDEN:", "var<private> FORBIDDEN:"))
+);
 
 #[test]
 fn chazy_sources_compile() {
@@ -815,6 +861,7 @@ fn check_filter(source: &dyn Fn(&chazy::Stain) -> Occupant, stain: &chazy::Stain
 fn chazy_filter() {
     check_filter(&builtin, stain_of(&FINAL), &[4, 5]);
     check_filter(&builtin, stain_of(&STATUS), &[0, 1]);
+    check_filter(&builtin, stain_of(&STRUCTURE_SHOWN), &[1, 4]);
 }
 
 negative_control!(

@@ -84,11 +84,12 @@ fn unused(text: &str) -> Vec<String> {
     out
 }
 
-/// Whether the identifier `t` is of the read-side row `r` (`gradient<N>_at`).
+/// Whether the identifier `t` is of the read-side row `r` (`gradient<N>_at`, `upstream`).
 fn matches_row(t: &str, r: &Row) -> bool {
-    r.word
-        .split_once("<N>")
-        .is_some_and(|(h, e)| t.starts_with(h) && t.ends_with(e) && t.len() > h.len() + e.len())
+    match r.word.split_once("<N>") {
+        Some((h, e)) => t.starts_with(h) && t.ends_with(e) && t.len() > h.len() + e.len(),
+        None => t == r.word,
+    }
 }
 
 fn example_uses_every_row(text: &str) {

@@ -498,9 +498,13 @@ negative_control!(
 //   past −8 octaves with its strongest line in 110–880 Hz; t_c's branch is Bound below E = 0 and Unbound at and above.
 // - **listen_follow**: past t_end follow voices nothing; the three windows' spans at the head times match §4's
 //   formulas to 10⁻¹²; with no head the sound is the whole run's chord.
-// - **listen_loudness**: RMS_FLOOR is within 1 % of 10 × max(4.9e-8, L₆₀), L₆₀ re-measured here; Lagrange rotating under
-//   Angles only reads level 0; the perturbed one (body 2's v_x × 1.01) sounds; the level is √min(1, rms/0.1) clamped.
+// - **listen_loudness**: the L₆₀ that RMS_FLOOR is 10 × of lies within the range of L₆₀ over Lagrange rotating and its 24
+//   starts with one coordinate or momentum one unit in the last place off; the floor is above every one of them, so each
+//   reads level 0 under Angles only, and below the perturbed one (body 2's v_x × 1.01), which sounds; the level is
+//   √min(1, rms/0.1) clamped. The orbit is unstable, so L₆₀ is rounding grown over 60 time units: the ensemble's spread
+//   is its tolerance. Don't hold it to a percentage of the record: most one-unit nudges leave a 1 % band.
 
+use engine::exact;
 use engine::inspector::sonify::{
     self, cents, effect_inputs, fft, fit_shift, hz, interval, series, Branch, Channels, Listen,
     Listening, Rms, Run, Settings, Signal, Spectrum, WindowKind,
@@ -541,8 +545,9 @@ fn burrau_ic() -> Ic<f64> {
 fn lagrange_ic(vx1: f64) -> Ic<f64> {
     let omega = (1.0 / (3.0 * 3f64.sqrt())).sqrt();
     let r: [[f64; 2]; 3] = core::array::from_fn(|i| {
-        let a = 2.0 * core::f64::consts::PI * i as f64 / 3.0;
-        [a.cos(), a.sin()]
+        // Correctly rounded: a platform's cosine here is a unit off on some, and the unstable orbit shows it.
+        let (sin, cos) = exact::sin_cos(2.0 * core::f64::consts::PI * i as f64 / 3.0);
+        [cos, sin]
     });
     Ic {
         m: [1.0 / 3.0; 3],
@@ -1419,10 +1424,10 @@ mod control_listen_follow_held {
 
 // listen_loudness
 
-fn lagrange_max_rms(vx1: f64) -> f64 {
-    let run = run_of(&lagrange_ic(vx1), 60.0);
+/// The largest shape rms of `ic`'s run over `t ≤ 60` under *Angles only*.
+fn max_rms(ic: &Ic<f64>) -> f64 {
     Listening::of(
-        &run,
+        &run_of(ic, 60.0),
         &Settings {
             signal: Signal::AnglesOnly,
             ..Settings::default()
@@ -1431,11 +1436,57 @@ fn lagrange_max_rms(vx1: f64) -> f64 {
     .max_rms
 }
 
-fn check_floor(l60: f64, floor: f64) {
-    let want = 10.0 * l60.max(4.9e-8);
+fn lagrange_max_rms(vx1: f64) -> f64 {
+    max_rms(&lagrange_ic(vx1))
+}
+
+/// Lagrange rotating's L₆₀, then its value from each start with one coordinate or momentum one unit in the last place
+/// up or down.
+fn nudged_l60() -> Vec<f64> {
+    let base = lagrange_ic(1.0);
+    let mut all = vec![max_rms(&base)];
+    for body in 0..3 {
+        for axis in 0..2 {
+            for nudge in [f64::next_up, f64::next_down] {
+                let mut ic = base;
+                ic.r[body][axis] = nudge(ic.r[body][axis]);
+                all.push(max_rms(&ic));
+                let mut ic = base;
+                ic.p[body][axis] = nudge(ic.p[body][axis]);
+                all.push(max_rms(&ic));
+            }
+        }
+    }
+    all
+}
+
+/// The smallest and the largest of `l60`.
+fn range(l60: &[f64]) -> (f64, f64) {
+    assert!(l60.iter().all(|x| x.is_finite()), "an L60 is not a number");
+    l60.iter()
+        .fold((f64::MAX, 0.0), |(lo, hi), &x| (lo.min(x), hi.max(x)))
+}
+
+/// `floor` is 10 × an L₆₀ the ensemble `l60` could have given.
+fn check_record(l60: &[f64], floor: f64) {
+    let (lo, hi) = range(l60);
+    let record = floor / 10.0;
     assert!(
-        (floor - want).abs() <= 0.01 * want,
-        "RMS_FLOOR {floor} is not 10 × max(4.9e-8, L60 = {l60}) = {want}"
+        lo.max(4.9e-8) <= record && record <= hi.max(4.9e-8),
+        "the L60 of RMS_FLOOR, {record:e}, is outside the nudged starts' {lo:e} to {hi:e}"
+    );
+}
+
+/// `floor` lies above every one of the ensemble `l60` and below `perturbed`.
+fn check_floor_between(l60: &[f64], perturbed: f64, floor: f64) {
+    let (_, hi) = range(l60);
+    assert!(
+        hi < floor,
+        "the floor {floor:e} is not above every nudged start, {hi:e} the largest"
+    );
+    assert!(
+        floor < perturbed,
+        "the floor {floor:e} is not below the perturbed orbit's {perturbed:e}"
     );
 }
 
@@ -1458,13 +1509,16 @@ fn check_sounds(floor: f64, vx1: f64, sounds: bool) {
 
 #[test]
 fn listen_loudness() {
-    let l60 = lagrange_max_rms(1.0);
+    let l60 = nudged_l60();
     let perturbed = lagrange_max_rms(1.01);
+    let floor = sonify::rms_floor();
     println!(
-        "L60 = {l60:e}, perturbed rms = {perturbed:e}, floor = {:e}",
-        sonify::rms_floor()
+        "L60 = {:e}, nudged {:?}, perturbed rms = {perturbed:e}, floor = {floor:e}",
+        l60[0],
+        range(&l60)
     );
-    check_floor(l60, sonify::rms_floor());
+    check_record(&l60, floor);
+    check_floor_between(&l60, perturbed, floor);
     check_sounds(sonify::rms_floor(), 1.0, false);
     check_sounds(sonify::rms_floor(), 1.01, true);
     let s = Settings::default();
@@ -1508,13 +1562,52 @@ mod control_listen_loudness_floor_high {
     );
 }
 
-mod control_listen_loudness_record {
+mod control_listen_loudness_record_low {
     use super::*;
     negative_control!(
         listen_loudness,
-        "a floor that is not 10 × L60",
-        expected = "is not 10 ×",
-        check_floor(lagrange_max_rms(1.0), 1e-9)
+        "a floor recorded from an L60 below every nudged start's",
+        expected = "is outside the nudged starts'",
+        {
+            let l60 = nudged_l60();
+            check_record(&l60, 10.0 * 0.99 * range(&l60).0)
+        }
+    );
+}
+
+mod control_listen_loudness_record_high {
+    use super::*;
+    negative_control!(
+        listen_loudness,
+        "a floor recorded from an L60 above every nudged start's",
+        expected = "is outside the nudged starts'",
+        {
+            let l60 = nudged_l60();
+            check_record(&l60, 10.0 * 1.01 * range(&l60).1)
+        }
+    );
+}
+
+mod control_listen_loudness_floor_within {
+    use super::*;
+    negative_control!(
+        listen_loudness,
+        "a floor at the unnudged start's L60, which some nudged starts pass",
+        expected = "is not above every nudged start",
+        {
+            let l60 = nudged_l60();
+            check_floor_between(&l60, lagrange_max_rms(1.01), l60[0])
+        }
+    );
+}
+
+mod control_listen_loudness_floor_over_perturbed {
+    use super::*;
+    negative_control!(
+        listen_loudness,
+        "a floor above the perturbed orbit",
+        expected = "is not below the perturbed orbit's",
+        check_floor_between(&nudged_l60(), lagrange_max_rms(1.01), 1.0)
     );
 }
 

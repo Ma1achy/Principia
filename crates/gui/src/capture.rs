@@ -1030,6 +1030,11 @@ pub fn shoot_real(
         for events in frames.drain(..) {
             let _ = headless.frame(&mut app, events);
         }
+        // Painted, as the window paints every frame and a headless frame does not: a stain that compares playheads
+        // compares the ones drawn.
+        if matches!(step, Step::Scrub(_)) {
+            let _ = render_frame_on(canvas, &mut app, &mut headless);
+        }
         match step {
             Step::Hover => {
                 // The frames run until the worker has marched the pixel to its end, so the shot is of the whole
@@ -1412,7 +1417,7 @@ pub struct Args {
     /// The edits the real engine's key takes after the preset, in order: `--chart <json>` (the chart group, so a tilt or
     /// a mapping) and `--links <json>`.
     pub edits: Vec<engine::contract::set_field::SimField>,
-    /// The production stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
+    /// The stain the real engine's screenshot is drawn with (`--stain <id>`); none draws the capture's.
     pub stain: Option<String>,
     /// The horizon `T` the real engine's field is marched to (`--horizon <T>`), as written: each sample's state is its
     /// state at `T` or at its end; none keeps the capture's own.

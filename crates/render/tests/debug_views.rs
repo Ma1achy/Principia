@@ -1408,6 +1408,8 @@ mod derived_views {
     /// landings (`validation::golden_scene`'s `context`).
     const DT: f64 = 0.001f32 as f64;
     const DELTA_0: f64 = 1e-6;
+    /// The scene context's landing interval, 125 of its ticks.
+    const DELTA_SYNC: f64 = 0.125;
     const N_RENORM: u32 = 2;
 
     const TWO_PI: f64 = std::f64::consts::TAU;
@@ -2077,17 +2079,18 @@ mod derived_views {
     // ── the accumulator views ─────────────────────────────────────────────────────────────────────────────
 
     /// Running `S/t`, `t = n·dt`, within `7U` relative (`derived.rs`'s product and division), NaN at `n = 0`; and the
-    /// Welford slope `C_ty/C_tt(n)`, `C_tt = h²n(n² − 1)/12`, within `15U` relative (`derived.rs`'s `DIFFUSION_REL`), NaN
-    /// for `n < 2`.
+    /// Welford slope `C_ty/C_tt(k)`, `C_tt = h²k(k² − 1)/12`, `k` the landings of 125 ticks completed by tick `n` and
+    /// `h = Δ_sync`, within `15U` relative (`derived.rs`'s `DIFFUSION_REL`), NaN for `k < 2`. Two samples stop between
+    /// landings.
     fn check_accumulators(c_tt: fn(f64) -> f64) {
         let cases: [(u32, f32, f32); 7] = [
             (0, 0.0, 1e-4),
-            (1, 0.3, 1e-4),
-            (2, 0.4, 3e-5),
-            (3, 0.9, -2e-4),
-            (40, 1.7, 1.5e-3),
-            (999, 6.2, -7e-3),
-            (65535, 30.0, 0.25),
+            (125, 0.3, 1e-4),
+            (250, 0.4, 3e-5),
+            (499, 0.9, -2e-4),
+            (5000, 1.7, 1.5e-3),
+            (12_507, 6.2, -7e-3),
+            (65_500, 30.0, 0.25),
         ];
         let h = gpu();
         let fill = |c: Colouring| {
@@ -2113,10 +2116,11 @@ mod derived_views {
                 );
             }
             let got = red(&sd, &id, i);
-            if n < 2 {
+            let k = n / 125;
+            if k < 2 {
                 assert!(got.is_nan(), "the slope at n = {n} reads {got}, not NaN");
             } else {
-                let want = f64::from(cty) / c_tt(nf);
+                let want = f64::from(cty) / c_tt(f64::from(k));
                 assert!(
                     (f64::from(got) - want).abs() <= 15.0 * U * want.abs(),
                     "n = {n}: the slope reads {got}, not {want}"
@@ -2127,14 +2131,17 @@ mod derived_views {
 
     #[test]
     fn accumulator_running_ftle_and_welford_slope() {
-        check_accumulators(|n| DT * DT * n * (n * n - 1.0) / 12.0);
+        check_accumulators(|k| DELTA_SYNC * DELTA_SYNC * k * (k * k - 1.0) / 12.0);
     }
 
     negative_control!(
         accumulator_running_ftle_and_welford_slope,
-        "C_tt without the 1/12",
+        "the ticks and the tick, which the march does not sample at, for the landings and Δ_sync",
         expected = "the slope reads",
-        check_accumulators(|n| DT * DT * n * (n * n - 1.0))
+        check_accumulators(|k| {
+            let n = 125.0 * k;
+            DT * DT * n * (n * n - 1.0) / 12.0
+        })
     );
 
     // ── the whole-word hash and symbol-at-k ─────────────────────────────────────────────────

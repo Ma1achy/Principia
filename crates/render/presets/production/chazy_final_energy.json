@@ -1,0 +1,125 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": 0,
+        "kind": "out",
+        "occupant": "none",
+        "params": {}
+      },
+      {
+        "id": 1,
+        "kind": "source",
+        "occupant": {
+          "builtin": "chazy_final"
+        },
+        "params": {}
+      },
+      {
+        "id": 2,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_final_motion"
+        },
+        "params": {}
+      },
+      {
+        "id": 3,
+        "kind": "source",
+        "occupant": {
+          "builtin": "chazy_q"
+        },
+        "params": {}
+      },
+      {
+        "id": 4,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_energy"
+        },
+        "params": {}
+      },
+      {
+        "id": 5,
+        "kind": "combiner",
+        "occupant": {
+          "builtin": "replace_l"
+        },
+        "params": {
+          "l_max": [
+            0.9
+          ],
+          "l_min": [
+            0.3
+          ]
+        }
+      },
+      {
+        "id": 6,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_has_energy"
+        },
+        "params": {}
+      },
+      {
+        "id": 7,
+        "kind": "combiner",
+        "occupant": {
+          "builtin": "mask"
+        },
+        "params": {}
+      }
+    ],
+    "wires": [
+      {
+        "from": 7,
+        "port": 0,
+        "to": 0
+      },
+      {
+        "from": 1,
+        "port": 0,
+        "to": 2
+      },
+      {
+        "from": 3,
+        "port": 0,
+        "to": 4
+      },
+      {
+        "from": 2,
+        "port": 0,
+        "to": 5
+      },
+      {
+        "from": 4,
+        "port": 1,
+        "to": 5
+      },
+      {
+        "from": 3,
+        "port": 0,
+        "to": 6
+      },
+      {
+        "from": 5,
+        "port": 0,
+        "to": 7
+      },
+      {
+        "from": 2,
+        "port": 1,
+        "to": 7
+      },
+      {
+        "from": 6,
+        "port": 2,
+        "to": 7
+      }
+    ]
+  },
+  "measure": "The final-motion class sets the hue and chroma; K/|U| of the separating motion sets the OKLab lightness L: dark bound, middle parabolic, light hyperbolic.",
+  "name": "Final motion × energy",
+  "shows": "outcomes"
+}

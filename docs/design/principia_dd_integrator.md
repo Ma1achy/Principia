@@ -270,24 +270,40 @@ configuration sit at fixed points:
 | $E_0, E_1, E_2$ | Euler collinear, $E_j$ with body $j$ in the middle | equator, between the collisions | 3 |
 | $L^+, L^-$ | Lagrange equilateral | north and south poles | 2 |
 
-**The landmarks are computed from the shape map above, not hard-coded (R-14).** A binary collision's $\hat{\mathbf b}$ is
+**The landmarks are computed from the shape map above, not hard-coded.** A binary collision's $\hat{\mathbf b}$ is
 `n` evaluated at a configuration with that pair coincident, using the current masses. The collision of bodies 0 and 1
 ($\tilde\rho = 0$) is always at $\hat{\mathbf b}_{01} = (-1, 0, 0)$. With equal masses the other two land at
 $\hat{\mathbf b}_{12} = \left(\tfrac12, \tfrac{\sqrt3}{2}, 0\right)$ and $\hat{\mathbf b}_{20} = \left(\tfrac12, -\tfrac{\sqrt3}{2}, 0\right)$, 120° apart, and
 $$\hat{\mathbf e}_j = -\hat{\mathbf b}_j \ \text{(equal masses)}, \qquad \hat{\mathbf l}^{\pm} = (0, 0, \pm 1),$$
 where $L^+$ ($w = +1$) is the equilateral triangle with bodies 0 → 1 → 2 anticlockwise. Every binary collision lies on
 the equator ($w = 0$) for any masses. With unequal masses the three collisions are not 120° apart, and the overlay
-marks them at their mass-weighted positions (R-50). The Euler landmarks $\hat{\mathbf e}_j$ are the **Euler central
+marks them at their mass-weighted positions. The Euler landmarks $\hat{\mathbf e}_j$ are the **Euler central
 configurations** — the collinear relative equilibria, roots of Euler's quintic in the mass ratios — mapped through the
-shape map; equal masses reduce to the antipodes $-\hat{\mathbf b}_j$ above. The quintic is transcribed with citation by the
-task that builds the landmarks, physics-reviewed and confirmed at the gate (R-126).
+shape map; equal masses reduce to the antipodes $-\hat{\mathbf b}_j$ above.
 
-The table's labels are 0-based (R-22): `BC₀₁` is bodies 0 and 1, i.e. $\hat{\mathbf b}_{01}$, which is pair 2 in the payload's
+**Euler's quintic.** Three bodies of masses $a$, $b$, $c$ on a line in that order turn as one, or fall together keeping
+their shape, where the ratio $x$ of the distance from $b$ to $c$ to that from $a$ to $b$ is the positive root of
+$$(a+b)\,x^5 + (3a+2b)\,x^4 + (3a+b)\,x^3 - (b+3c)\,x^2 - (2b+3c)\,x - (b+c) = 0.$$
+The signs of its coefficients change once, so it has exactly one. Reversing the order takes $x$ to $1/x$, and
+$a = c$ gives $x = 1$. The source is L. Euler, "De motu rectilineo trium corporum se mutuo attrahentium" (E327),
+*Novi Commentarii academiae scientiarum Petropolitanae* 11 (1767), 144–151, §7, where the bodies are $A$, $B$, $C$ and
+the ratio $\alpha$; in S. R. Bistafa's translation, arXiv:2104.13373, equation [33]. It holds the Newtonian Earth–Moon
+points L1, L2 and L3 as the cases of one zero mass: E. Battista et al., arXiv:1507.02902, Table I.
+
+**From the root to the sphere.** $\hat{\mathbf e}_j$ is `n` at the places $0$, $1$ and $1 + x$ of $a$, $b = m_j$ and $c$ on
+a line. With $M = m_0 + m_1 + m_2$ the shape map gives the other landmarks in closed form:
+$$\hat{\mathbf b}_{12} = \frac{\left(m_1 M - m_0 m_2,\ 2\sqrt{m_0 m_1 m_2 M},\ 0\right)}{(m_0 + m_1)(m_1 + m_2)}, \qquad
+\hat{\mathbf b}_{20} = \frac{\left(m_0 M - m_1 m_2,\ -2\sqrt{m_0 m_1 m_2 M},\ 0\right)}{(m_0 + m_1)(m_0 + m_2)},$$
+$$\hat{\mathbf l}^{\pm} = \frac{\left(m_0 m_1 M - m_2(m_0^2 + m_0 m_1 + m_1^2),\ \sqrt{m_0 m_1 m_2 M}\,(m_0 - m_1),\
+\pm\sqrt{3 m_0 m_1 m_2 M}\,(m_0 + m_1)\right)}{(m_0 + m_1)(m_0 m_1 + m_1 m_2 + m_2 m_0)}.$$
+They read only the ratios of the masses. $\hat{\mathbf l}^{\pm}$ leaves the poles as soon as the masses differ.
+
+The table's labels are 0-based: `BC₀₁` is bodies 0 and 1, i.e. $\hat{\mathbf b}_{01}$, which is pair 2 in the payload's
 pair-id map (pair `k` is the side opposite body `k`). Axis assignment follows this convention: the form of `n` above is
-fixed, and the component→axis order is R-14's, the same as the IC Inspector's (`principia_chart_reference.md` §3.1, §3.3).
-These labels are internal. Shown on the overlay, they name the bodies 1-based (R-449): `BC₀₁`, `BC₁₂` and `BC₂₀` read
+fixed, and the component→axis order is the same as the IC Inspector's (`principia_chart_reference.md` §3.1, §3.3).
+These labels are internal. Shown on the overlay, they name the bodies 1-based: `BC₀₁`, `BC₁₂` and `BC₂₀` read
 `BC₁₂`, `BC₂₃` and `BC₁₃`, a pair's bodies smaller first. `E_j` is the collinear configuration with body `j` in the
-middle, and it is shown as `E_{j+1}` through R-449's one conversion function, so `E₀, E₁, E₂` read `E₁, E₂, E₃`;
+middle, and it is shown as `E_{j+1}` through one conversion function, so `E₀, E₁, E₂` read `E₁, E₂, E₃`;
 its antipodality to the other two bodies' binary collision (`ê_j = −b̂_j`, `b̂_j` the collision of pair `j`, the side
 opposite body `j`) is stated for equal masses only (R-549, RQ-334). *Was:* "The table's `E₀, E₁, E₂` index is not
 defined beyond `ê_j = −b̂_j`; how they are shown is RQ-334."

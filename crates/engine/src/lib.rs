@@ -72,14 +72,14 @@ pub mod contract {
     }
 
     #[cfg(test)]
-    mod tests {
+    pub(crate) mod tests {
         mod canonical;
         mod conformance;
         mod decoded;
         mod latent;
         mod links;
         mod occupant;
-        mod profile_v1;
+        pub(crate) mod profile_v1;
         mod quality_addons;
         mod stain;
         mod view_state;
@@ -165,10 +165,11 @@ pub mod export {
     pub use floor::below_floor;
 }
 
-/// Dispatch's refusals: a [`SimUniforms`](contract::sim_uniforms::SimUniforms) is held to the horizon's range and its
-/// u16 step limit, the `N_sub` table's generator and the `total_substeps` bound before anything is dispatched under it
-/// (integrator_contract Part 5; R-86, R-502, R-610; TASK-M3-06).
+/// Dispatch: what a [`SimUniforms`](contract::sim_uniforms::SimUniforms) must satisfy before anything is dispatched
+/// under it (integrator_contract Part 5), how the GPU's buffers are read back, and the measurement path's uniform grid.
 pub mod dispatch {
+    pub mod measure;
+    pub mod readback;
     pub mod validate;
 }
 
@@ -305,9 +306,12 @@ pub mod inspector;
 // itself.
 pub mod ic_record;
 
-/// The memory a view needs, estimated before any of it is allocated.
+/// The memory a view needs, estimated before any of it is allocated, the budget it is held to and the pressure on it.
 pub mod memory {
+    pub mod budget;
+    pub mod device;
     pub mod estimate;
+    pub mod pressure;
 }
 
 // A statistic's measure over a flat grid: weighted into a named measure, or labelled per pixel of the chart: documented

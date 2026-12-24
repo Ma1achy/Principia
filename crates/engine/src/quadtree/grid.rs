@@ -23,7 +23,7 @@ use super::repeat::Repeats;
 use super::{Quad, QuadAddress};
 use crate::contract::sim_config::SimConfig;
 use crate::edge::Count;
-use crate::field::{Field, Outcome, Record, Stored};
+use crate::field::{Field, Outcome, Record, Stored, NO_STEPS};
 use crate::field_service::Body;
 
 /// A block of cells of one level: `across[0]` columns from `first[0]` and `across[1]` rows from `first[1]`.
@@ -285,6 +285,11 @@ pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>])
         outcomes: vec![Outcome::default(); width * ny * n],
     };
     let mut records = Vec::new();
+    let counted = bodies
+        .iter()
+        .flatten()
+        .any(|b| matches!(b, Body::Stored(s) if s.steps.is_some()));
+    let mut steps = (stored && counted).then(|| vec![NO_STEPS; width * ny * n]);
     if stored {
         let donor = bodies.iter().flatten().find_map(|b| match b {
             Body::Stored(s) => s.records.first().copied(),
@@ -315,6 +320,9 @@ pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>])
                 field.outcomes[dst..dst + n].copy_from_slice(&from.outcomes[src..src + n]);
                 if let Body::Stored(s) = body {
                     records[dst..dst + n].copy_from_slice(&s.records[src..src + n]);
+                    if let (Some(to), Some(t)) = (&mut steps, &s.steps) {
+                        to[dst..dst + n].copy_from_slice(&t[src..src + n]);
+                    }
                 }
                 continue;
             }
@@ -324,6 +332,9 @@ pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>])
                 field.outcomes[dst + x] = from.outcomes[src];
                 if let Body::Stored(s) = body {
                     records[dst + x] = s.records[src];
+                    if let (Some(to), Some(t)) = (&mut steps, &s.steps) {
+                        to[dst + x] = t[src];
+                    }
                 }
             }
         }
@@ -334,6 +345,7 @@ pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>])
             field,
             records,
             read: s.read,
+            steps,
         }));
     }
     let why = bodies.iter().flatten().find_map(|b| match b {

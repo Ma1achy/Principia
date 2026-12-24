@@ -1440,6 +1440,7 @@
   - TASK-M5-23
 - id: TASK-M7-07
   milestone: C7
+  status: done
   title: The seamless LUT sphere and analytic Cubehelix
   depends_on:
   - TASK-M7-78
@@ -1447,6 +1448,7 @@
 - id: TASK-M7-09
   milestone: C7
   title: ScalarField sources, derived operators and the physics site generators
+  status: done
   depends_on:
   - TASK-M7-78
   - TASK-M7-06
@@ -1766,6 +1768,7 @@
   - TASK-M8-66
 - id: TASK-M7-50
   milestone: C7
+  status: done
   title: 'Replace-L''s keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default'
   depends_on:
   - TASK-M7-48

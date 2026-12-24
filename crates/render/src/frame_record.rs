@@ -29,6 +29,7 @@ use crate::compositor::{checked, Compositor, Layers};
 use crate::pipeline_cache::{
     bytes, frame_buffers, CompiledStain, FrameInputs, NodeKey, PipelineCache,
 };
+use crate::sample_lane::{Lane, LANES};
 
 /// One frame: telemetry §2's frame record, key for key, then the five stages' nested sections.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -526,6 +527,8 @@ pub struct RenderLoop {
     frame: wgpu::Buffer,
     /// The target chart's decode uniform, bound for a stain that reads Chart position's projection.
     projection: wgpu::Buffer,
+    /// The sample lanes, each bound for a stain that reads it, not known until it is set.
+    lanes: [wgpu::Buffer; LANES],
     sim: Option<(wgpu::Buffer, Option<wgpu::Buffer>)>,
     /// The `ICDescriptor` buffer, bound for a stain that reads `ctx.ic` (RQ-227).
     ic: Option<wgpu::Buffer>,
@@ -559,6 +562,7 @@ impl RenderLoop {
             prelude,
             frame,
             projection: projection_buffer(device),
+            lanes: Lane::ALL.map(|l| l.buffer(device, queue, None)),
             sim: None,
             ic: None,
             bound: None,
@@ -588,6 +592,7 @@ impl RenderLoop {
         self.prelude = prelude;
         self.frame = frame;
         self.projection = projection_buffer(device);
+        self.lanes = Lane::ALL.map(|l| l.buffer(device, queue, None));
         self.sim = None;
         self.ic = None;
         self.bound = None;
@@ -642,6 +647,12 @@ impl RenderLoop {
     /// descriptor, `ctx.ic` (render contract Part 1; RQ-227). Bound read-only; nothing here writes it.
     pub fn set_ic(&mut self, ic: wgpu::Buffer) {
         self.ic = Some(ic);
+        self.bound = None;
+    }
+
+    /// Sets `lane` for a stain that reads it, its elements in the records' order; `None` where it is not known.
+    pub fn set_lane(&mut self, lane: Lane, bytes: Option<&[u8]>) {
+        self.lanes[lane as usize] = lane.buffer(&self.device, &self.queue, bytes);
         self.bound = None;
     }
 
@@ -777,7 +788,7 @@ impl RenderLoop {
                 Ok::<_, String>([
                     current.uniform_group(device, &self.prelude),
                     current.sim_group_ic(device, simstate, word.as_ref(), self.ic.as_ref())?,
-                    current.frame_group(device, &self.frame, &self.projection),
+                    current.frame_group(device, &self.frame, &self.projection, &self.lanes),
                 ])
             })??;
             self.binds += 1;

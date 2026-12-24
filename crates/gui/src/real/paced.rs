@@ -1,15 +1,17 @@
-//! The browser's march, paced: [`engine::quadtree::march::Stepped`] with the share of samples a frame spends chosen from how
-//! long the last frame's share took. The engine's source reads no clock, so the page's frame budget lives here.
+//! The browser's march, paced: [`engine::quadtree::march::Stepped`] polled a small step at a time until the frame's budget
+//! is spent. The engine's source is told its share in work, so the page's frame budget lives here.
 //!
-//! A share is the samples one poll marches. A poll that was slow shrinks the next share and one that was quick grows
-//! it, so a frame spends about [`FRAME_BUDGET`] whatever a sample costs (a long horizon, a larger quad, a slow page).
-//! Don't pace by the time of a poll that had little to do: a poll that finished the last job early says nothing of what
-//! a full share costs.
+//! Don't choose one large step from how long the last took: a texel going on by one landing costs a few microseconds and
+//! one that begins again from 0 costs every landing before it, so a step sized on the first stalls the page on the second.
+//! A frame passes its budget by at most one step: one texel's march where that is longer, and at a quad's last step the
+//! packing of all its records.
 
 use std::time::Duration;
 
+use engine::quadtree::cache::QuadKey;
+use engine::quadtree::device::Device;
 use engine::quadtree::march::Stepped;
-use engine::quadtree::planner::{Delivery, JobId, QuadSource, Request};
+use engine::quadtree::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
 
 use crate::clock::time::Instant;
 
@@ -17,26 +19,12 @@ use crate::clock::time::Instant;
 // 10 ms keeps the controls under a frame of lag.
 pub const FRAME_BUDGET: Duration = Duration::from_millis(10);
 
-/// The share of the first frame, before any has been timed.
-pub const FIRST_SHARE: usize = 16;
-
-/// The largest factor a share grows by in a frame: a quick poll may be a lucky one.
-const GROWTH: usize = 2;
+/// The work of one step ([`Stepped::new`]'s): a few texels going on by a landing, so that reading the clock between
+/// steps costs nothing beside them.
+const STEP_WORK: u64 = 32;
 
 /// What a frame spends on the page's own work: the Run window's frame budget less this is the field's.
 pub const PAGE_TIME: Duration = Duration::from_micros(6_700);
-
-/// The share after one that marched `share` samples in `took`: scaled to spend [`FRAME_BUDGET`], at most [`GROWTH`]
-/// times larger, at least one.
-pub fn next_share(share: usize, took: Duration) -> usize {
-    next_share_within(share, took, FRAME_BUDGET)
-}
-
-/// [`next_share`] scaled to spend `budget`.
-pub fn next_share_within(share: usize, took: Duration, budget: Duration) -> usize {
-    let scaled = share as f64 * budget.as_secs_f64() / took.as_secs_f64().max(1e-9);
-    (scaled as usize).clamp(1, share.saturating_mul(GROWTH).max(1))
-}
 
 /// The field's share of a frame of the Run window's `frame` budget, `None` best effort ([`FRAME_BUDGET`]). The Run
 /// window's budget is the whole frame's, so the field gets the frame less the page's own [`PAGE_TIME`], at least a
@@ -54,37 +42,36 @@ pub fn frame_budget_of_ms(ms: Option<f64>) -> Option<Duration> {
     ms.and_then(|ms| Duration::try_from_secs_f64(ms.max(0.0) / 1e3).ok())
 }
 
-/// The stepped march with its share paced to the frame.
-pub struct Paced {
-    inner: Stepped,
-    share: usize,
+/// A quad source on the page's thread, paced to the frame.
+pub struct Paced<S = Stepped> {
+    inner: S,
     /// What a poll spends: the field's share of the frame.
     budget: Duration,
+    /// The time since any fixed start.
+    clock: Box<dyn Fn() -> Duration>,
 }
 
 impl Paced {
-    /// A march whose first share is [`FIRST_SHARE`].
+    /// The CPU's stepped march.
     pub fn new() -> Self {
-        Self::starting_at(FIRST_SHARE)
+        let start = Instant::now();
+        Self::over(Stepped::new(STEP_WORK), move || start.elapsed())
     }
+}
 
-    /// A march whose share is `share` until its first job is submitted: a source paced on earlier work.
-    pub fn starting_at(share: usize) -> Self {
+impl<S: QuadSource> Paced<S> {
+    /// `inner`, whose poll is one step, paced by `clock`.
+    pub fn over(inner: S, clock: impl Fn() -> Duration + 'static) -> Self {
         Self {
-            inner: Stepped::new(share),
-            share,
+            inner,
             budget: FRAME_BUDGET,
+            clock: Box::new(clock),
         }
     }
 
     /// What a poll spends.
     pub fn budget(&self) -> Duration {
         self.budget
-    }
-
-    /// The samples the next poll marches.
-    pub fn share(&self) -> usize {
-        self.share
     }
 }
 
@@ -94,24 +81,16 @@ impl Default for Paced {
     }
 }
 
-impl QuadSource for Paced {
+impl<S: QuadSource> QuadSource for Paced<S> {
     fn submit(&mut self, request: &Request) -> JobId {
-        // A share calibrated on cheap samples would overrun a frame on costly ones (a longer horizon): a job that
-        // starts on an idle source is paced afresh.
-        if !self.inner.busy() {
-            self.share = FIRST_SHARE;
-            self.inner.set_per_poll(self.share);
-        }
         self.inner.submit(request)
     }
 
     fn poll(&mut self, budget: usize) -> Vec<Delivery> {
-        let begun = Instant::now();
-        let out = self.inner.poll(budget);
-        // A share was spent whole only where a job is still marching after it.
-        if self.inner.progress().is_some() {
-            self.share = next_share_within(self.share, begun.elapsed(), self.budget);
-            self.inner.set_per_poll(self.share);
+        let end = (self.clock)() + self.budget;
+        let mut out = self.inner.poll(budget);
+        while self.inner.progress().is_some() && (self.clock)() < end {
+            out.extend(self.inner.poll(budget - out.len()));
         }
         out
     }
@@ -132,7 +111,15 @@ impl QuadSource for Paced {
         self.budget = field_budget(budget);
     }
 
-    fn device(&self) -> engine::quadtree::device::Device {
+    fn device(&self) -> Device {
         self.inner.device()
+    }
+
+    fn keep(&mut self, wanted: &[QuadKey]) {
+        self.inner.keep(wanted);
+    }
+
+    fn marched(&mut self) -> MarchCount {
+        self.inner.marched()
     }
 }

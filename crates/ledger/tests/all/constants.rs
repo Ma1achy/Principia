@@ -702,6 +702,11 @@ fn check_list_by_gate(register: &[ConstantBuilder]) {
         );
     }
     assert_eq!(
+        provisional_until(register, "M4"),
+        ["invariant_gradient_tol_eps", "welford_slope_tol_eps"],
+        "the entries provisional until M4"
+    );
+    assert_eq!(
         provisional_until(register, "M8"),
         ["routing_agreement", "ic_residual_bound"],
         "the entries provisional until M8"
@@ -802,6 +807,8 @@ fn check_diverging_x0(register: &[ConstantBuilder]) {
             "chart_slot_disp_span",
             "chart_slot_tile_same",
             "chart_slot_tile_left",
+            "lut_sphere_kappa",
+            "lut_sphere_tolerance",
             "diverging_x0_E_0",
             "diverging_x0_Lz_0",
             "chazy_epsilon",
@@ -1498,7 +1505,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 87] = [
+const TABLE: [(&str, Stand); 96] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1522,6 +1529,20 @@ const TABLE: [(&str, Stand); 87] = [
     ("lock_tolerance", Stand::Until("M2", "REQ-CHART-158")),
     ("lock_solve_tolerance", Stand::Until("M2", "REQ-CHART-158")),
     ("near_match_tolerance", Stand::Until("M2", "REQ-GUI-428")),
+    (
+        "invariant_gradient_tol_eps",
+        Stand::Until(
+            "M4",
+            "render contract Part 6, Cross-check views: the chart gradient's tolerance",
+        ),
+    ),
+    (
+        "welford_slope_tol_eps",
+        Stand::Until(
+            "M4",
+            "render contract Part 6, Cross-check views: the diffusion slope's tolerance",
+        ),
+    ),
     ("decode_sanity", Stand::Until("M2", "REQ-ENC-027")),
     ("zero_class", Stand::Until("M2", "REQ-ENC-037")),
     ("literature_import_tol", Stand::Until("M2", "REQ-VAL-120")),
@@ -1593,6 +1614,8 @@ const TABLE: [(&str, Stand); 87] = [
     ("chart_slot_disp_span", Stand::Until("M7", CHART_SLOT)),
     ("chart_slot_tile_same", Stand::Until("M7", CHART_SLOT)),
     ("chart_slot_tile_left", Stand::Until("M7", CHART_SLOT)),
+    ("lut_sphere_kappa", Stand::Until("M7", LUT_SPHERE)),
+    ("lut_sphere_tolerance", Stand::Until("M7", LUT_SPHERE)),
     (
         "routing_agreement",
         Stand::Until(
@@ -1616,16 +1639,54 @@ const TABLE: [(&str, Stand); 87] = [
         Stand::Until("M5", "memory_tiers §7: the memory-fit safety margin"),
     ),
     (
+        "memory_cap_fraction",
+        Stand::Until(
+            "M5",
+            "memory_tiers §4.1: the share of the free memory the cache may hold",
+        ),
+    ),
+    (
+        "memory_pressure_onset",
+        Stand::Until(
+            "M5",
+            "dd_telemetry_and_tiers 6.2a: where the tree stops growing",
+        ),
+    ),
+    (
+        "memory_assumed_bytes",
+        Stand::Until(
+            "M5",
+            "memory_tiers §7: the memory of a device that does not report it",
+        ),
+    ),
+    (
+        "memory_page_share",
+        Stand::Until(
+            "M5",
+            "memory_tiers §7: the share of a machine's memory free to a page",
+        ),
+    ),
+    (
         "telemetry_idle_keep",
         Stand::Until(
             "M5",
             "dd_telemetry_and_tiers 5: a long session's file size, with every motion frame kept",
         ),
     ),
+    (
+        "gpu_jobs_in_flight",
+        Stand::Until(
+            "M5",
+            "scheduler_contract Part 6: the job limit within 1 to 4, by throughput and pan latency on a GPU",
+        ),
+    ),
 ];
 
 /// The requirement the colour slot's calibrations are proposed under.
 const CHART_SLOT: &str = "state map SM6 and SM11 calibrations";
+
+/// The calibration the colour-map sphere's two values are proposed under.
+const LUT_SPHERE: &str = "dd_colouring unit test 4: the LUT sphere's blend";
 
 /// The stand `TABLE` gives `name`.
 fn stand(name: &str) -> Stand {

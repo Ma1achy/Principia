@@ -34,6 +34,9 @@
 //!
 //! [`QuadFrame`]: crate::synthetic::QuadFrame
 
+use std::sync::OnceLock;
+
+use crate::field::NO_STEPS;
 use kernel::payload::{
     fgw_pack, pack_budget_bits, pack_dE_reg, pack_packed_b, pack_times, set_coll_floor,
     set_dE_reg_max, set_d_min, set_d_min_unset, set_departed, set_detail, set_dmin_pair,
@@ -70,6 +73,8 @@ pub struct Synthetic {
     quad: Vec<[u32; QUAD_WORDS]>,
     /// Each sample's chart classification: forbidden where chart_decoder_contract Part 3 hatches its chart point.
     forbidden: Vec<bool>,
+    /// Each sample's steps in the interval that ends at its records' landing, [`NO_STEPS`] until set.
+    steps: Vec<u32>,
     counters: DminCounters,
 }
 
@@ -84,6 +89,8 @@ pub struct Bytes {
     pub quad_frame: Vec<u8>,
     /// The samples' chart classification, one bit per sample (`render::bind::chart_words`, `CHART_BINDING`).
     pub chart_forbidden: Vec<u8>,
+    /// The samples' interval steps, one u32 a sample (`render::interval_steps`).
+    pub steps: Vec<u8>,
 }
 
 impl Bytes {
@@ -96,6 +103,8 @@ impl Bytes {
             quad: &self.quad,
             quad_frame: &self.quad_frame,
             chart_forbidden: &self.chart_forbidden,
+            steps: Some(&self.steps),
+            chazy: None,
         }
     }
 }
@@ -153,6 +162,7 @@ impl Synthetic {
             ic: vec![ic; samples],
             quad: vec![quad; grid.quad_count() as usize],
             forbidden: vec![false; samples],
+            steps: vec![NO_STEPS; samples],
             counters: DminCounters::new(),
         }
     }
@@ -248,6 +258,20 @@ impl Synthetic {
         self.forbidden[i as usize]
     }
 
+    /// Sets sample `i`'s steps in the interval that ends at its records' landing (`crate::field::interval_steps`).
+    pub fn set_steps(&mut self, i: u32, steps: u32) -> &mut Self {
+        self.steps[i as usize] = steps;
+        self
+    }
+
+    /// Sample `i`'s stored record and its word and descriptor beside it, a march's as they stand.
+    pub fn set_record(&mut self, i: u32, record: &crate::field::Record) -> &mut Self {
+        self.simstate[i as usize] = record.sim;
+        self.word[i as usize] = record.word;
+        self.ic[i as usize] = record.ic;
+        self
+    }
+
     /// Sample `i`'s `ICDescriptor`, written in place.
     pub fn ic(&mut self, i: u32) -> &mut ICDescriptor {
         &mut self.ic[i as usize]
@@ -292,6 +316,7 @@ impl Synthetic {
             quad: Vec::new(),
             quad_frame: Vec::new(),
             chart_forbidden: le(render::bind::chart_words(&self.forbidden)),
+            steps: le(self.steps.clone()),
         };
         for s in &self.simstate {
             out.simstate
@@ -316,29 +341,41 @@ impl Synthetic {
     }
 }
 
-/// The ledger struct `name`'s members, each with its byte offset and size, and the struct's size: the generated
-/// layout (`ledger::payload::structs`, `ledger::gen::rust::offsets`), the one source of every offset here.
-fn layout(name: &str) -> (Vec<(&'static str, usize, usize)>, usize) {
-    let s = ledger::payload::structs()
-        .into_iter()
-        .find(|s| s.name == name)
-        .unwrap_or_else(|| panic!("the ledger has no struct `{name}`"));
-    let (offsets, size) = offsets(&s);
-    let members = s
-        .members
-        .iter()
-        .zip(offsets)
-        .map(|(m, at)| (m.name, at as usize, m.storage.size() as usize))
-        .collect();
-    (members, size as usize)
+/// A ledger struct's members, each with its byte offset and size, and the struct's size.
+type Layout = (Vec<(&'static str, usize, usize)>, usize);
+
+/// The ledger struct `name`'s [`Layout`]: the generated one (`ledger::payload::structs`, `ledger::gen::rust::offsets`),
+/// the one source of every offset here. Don't lay the ledger out a call: a quad's records ask twice each, and laying it
+/// out costs far more than packing a record.
+fn layout(name: &str) -> &'static Layout {
+    static LAYOUTS: OnceLock<Vec<(&'static str, Layout)>> = OnceLock::new();
+    let all = LAYOUTS.get_or_init(|| {
+        ledger::payload::structs()
+            .into_iter()
+            .map(|s| {
+                let (offsets, size) = offsets(&s);
+                let members = s
+                    .members
+                    .iter()
+                    .zip(offsets)
+                    .map(|(m, at)| (m.name, at as usize, m.storage.size() as usize))
+                    .collect();
+                (s.name, (members, size as usize))
+            })
+            .collect()
+    });
+    all.iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, l)| l)
+        .unwrap_or_else(|| panic!("the ledger has no struct `{name}`"))
 }
 
 /// The words of struct `name`, each member's little-endian bytes, as `value` gives them by the member's name, at its
 /// offset in the generated layout ([`layout`]).
 fn place(name: &str, value: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<u32> {
     let (members, size) = layout(name);
-    let mut bytes = vec![0u8; size];
-    for (member, at, len) in members {
+    let mut bytes = vec![0u8; *size];
+    for &(member, at, len) in members {
         let v = value(member)
             .unwrap_or_else(|| panic!("`{name}` has no value for the ledger's `{member}`"));
         assert_eq!(
@@ -409,7 +446,7 @@ fn simstate_member(s: &SimStateFTLE, member: &str) -> Option<Vec<u8>> {
 /// member read by its name at its ledger offset, little-endian; `Err` if `words` is not the ledger's size.
 pub fn simstate_from_words(words: &[u32]) -> Result<SimStateFTLE, String> {
     let (members, size) = layout("SimStateFTLE");
-    if words.len() * 4 != size {
+    if words.len() * 4 != *size {
         return Err(format!(
             "{} words are not SimStateFTLE's {size} B",
             words.len()
@@ -424,7 +461,7 @@ pub fn simstate_from_words(words: &[u32]) -> Result<SimStateFTLE, String> {
         [[c(0), c(1)], [c(2), c(3)], [c(4), c(5)]]
     };
     let mut s = SimStateFTLE::default();
-    for (member, at, _) in members {
+    for &(member, at, _) in members {
         match member {
             "r" => s.r = vectors(at),
             "p" => s.p = vectors(at),

@@ -1,6 +1,8 @@
-# matplotlib's published `magma` colour map table, transcribed verbatim (R-122): `_magma_data` in
+# matplotlib's published `magma` colour map table, transcribed verbatim: `_magma_data` in
 # lib/matplotlib/_cm_listed.py, matplotlib 3.8.0 (https://github.com/matplotlib/matplotlib, tag v3.8.0;
 # the file's SHA-256 86980cc7b6e3c49c799e5d4f6d0bda0835011d07fc9e3691accda231a05e64e3).
+# Licence: CC0 1.0. The table is number for number that of mpl-colormaps, by Nathaniel Smith and Stefan van der Walt,
+# https://github.com/BIDS/colormap (colormaps.py), which its authors released under CC0.
 # 256 stops, in order; each line one stop's sRGB-encoded red, green and blue in [0, 1], as the source writes them.
 0.001462 0.000466 0.013866
 0.002258 0.001295 0.018331
