@@ -115,7 +115,8 @@ fn listed(needs: &NodeNeeds) -> Vec<&'static str> {
         (needs.word, "the symbolic word"),
         (needs.measured_range, "a measured range"),
         (needs.time, "step times"),
-        (needs.previous_class, "the previous frame's class"),
+        (needs.previous_class, "the class at the previous playhead"),
+        (needs.decided, "when the class was decided"),
         (needs.quad, "the quad"),
     ]
     .into_iter()
@@ -138,6 +139,7 @@ fn instead(lack: Lack) -> &'static str {
     match lack {
         Lack::Ftle | Lack::Spread => "reads as NaN here",
         Lack::Word => "reads as no word here",
+        Lack::Decided => "drawn in the \"not yet\" style here",
     }
 }
 

@@ -1699,11 +1699,14 @@ fn draw(
         .then(|| {
             // The records' own classes, as the app's: the full layout, whatever the tier's stored variant.
             let full = set.bytes_at(true);
-            engine::field::chazy::lane(&engine::field::RecordBytes {
-                simstate: full.simstate,
-                word: full.word,
-                ic: full.ic,
-            })
+            engine::field::chazy::lane(
+                &engine::field::RecordBytes {
+                    simstate: full.simstate,
+                    word: full.word,
+                    ic: full.ic,
+                },
+                None,
+            )
         });
     let payload = bind::Payload {
         chazy: lane.as_deref(),

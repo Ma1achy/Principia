@@ -161,6 +161,8 @@ files! {
     Production / "production" / "outcome_t_end",
     Production / "production" / "chazy_final_energy",
     Production / "production" / "chazy_structure_energy",
+    Production / "production" / "chazy_when_decided",
+    Production / "production" / "chazy_just_changed",
     Production / "production" / "state_map",
     Production / "production" / "time_to_event",
     Production / "production" / "ftle",

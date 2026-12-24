@@ -736,11 +736,12 @@ is offline only, and **in v1 it is offline only** (R-545, RQ-310): no second lat
 
 #### 10.8.2 What just changed
 
-White where the coarse class changed since the previous playhead, the rest dimmed. It needs the previous frame's
-class: a render-side comparison between frames, not a payload field. **A render-side previous-class texture is
-written each frame and bound to a node** (R-548, RQ-320, option (a); render contract Part 2); the dimming is
-REQ-COL-106's calibration, proposed by TASK-M7-40. *Was:* "Where that comparison lives, given that a stain node reads
-the payload at the playhead (render contract Part 2), is RQ-320."
+White where the coarse class changed since the previous playhead, the rest dimmed: its class's linear colour times 0.25.
+A collision and a failure are classes of their own here. The comparison is render-side, not a payload field: the host
+classes both playheads' records and writes the answer into the Chazy lane (render contract Part 2). Two pictures are
+compared only where they are of one march, the horizon aside, and hold the same starts in the same order. So at the
+first playhead, after the view moves and after an edit of the physics, there is nothing to compare and every sample
+draws the "not yet" stipple.
 
 ### 10.9 Greyscale and hue modes
 
@@ -948,7 +949,7 @@ as stains; the lens body is a stain parameter; mass rank is offered alongside la
 | the palettes of §10 | as listed | measured, §11.2.1 |
 | energy lightness range | L 0.3 to 0.9 | chosen so dark regions keep their hue |
 | `q` compaction | `q/(1 + q)` | range-free; parabolic at ½ |
-| the time views (§10.8): "when decided" lightness by time, "what just changed" dimming | palest by t = 10 to darkest at t = 800, grey never; the dimming not given | the spec's preview run (§10.8.1); the comparison is a render-side previous-class texture (R-548, RQ-320) |
+| the time views (§10.8): "when decided" lightness by time, "what just changed" dimming | palest by t = 10 to darkest at t = 800, grey never; dimmed to 0.25 in linear light | the spec's preview run (§10.8.1); the dimming compared at 0.1, 0.25 and 0.5 |
 | the body-lens palette (§10.11.1) | as listed | measured, §11.2.2 |
 | the escaper palette, by label and by rank (§10.11.4–§10.11.5) | as listed | measured, §11.2.2 |
 | the mass tie tolerance (§10.11.5) | relative 10⁻⁶ | not measured |

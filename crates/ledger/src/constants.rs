@@ -2566,6 +2566,36 @@ pub const CHAZY_DELTA: ConstantBuilder = proposed(
     "M7",
 );
 
+/// A calibration of a Chazy time stain, citing the `section` of the Chazy drill-down that gives it.
+const fn chazy_time(name: &'static str, value: f64, section: &'static str) -> ConstantBuilder {
+    ConstantBuilder {
+        name,
+        value: Some(Value::Exact(value)),
+        class: Some(Admissibility::CanonicalUnits),
+        citation: Some(Citation::Corpus {
+            file: "docs/design/principia_dd_chazy_final_motion.md",
+            section,
+        }),
+        relative_basis: None,
+        provisional: None,
+    }
+}
+
+/// The time by which a class that settled is drawn palest in the "when it was decided" stain, 10 (chazy drill-down
+/// §10.8.1). Its shader's `t_pale`.
+pub const CHAZY_DECIDED_PALE: ConstantBuilder =
+    chazy_time("chazy_decided_pale", 10.0, "10.8.1 When it was decided");
+
+/// The time from which a class that settled is drawn darkest in the "when it was decided" stain, 800 (chazy drill-down
+/// §10.8.1). Its shader's `t_dark`.
+pub const CHAZY_DECIDED_DARK: ConstantBuilder =
+    chazy_time("chazy_decided_dark", 800.0, "10.8.1 When it was decided");
+
+/// How far the "what just changed" stain dims a sample whose class did not change: its class's linear colour times 0.25,
+/// which is OKLab lightness times 0.63.
+pub const CHAZY_UNCHANGED_DIM: ConstantBuilder =
+    chazy_time("chazy_unchanged_dim", 0.25, "10.8.2 What just changed");
+
 const ONE_CLOCK: Citation = Citation::Corpus {
     file: "docs/design/principia_one_march.md",
     section: "One clock",
@@ -3179,6 +3209,9 @@ pub const REGISTER: &[ConstantBuilder] = &[
     CHAZY_H_FAR,
     CHAZY_OS_RATIO,
     CHAZY_DELTA,
+    CHAZY_DECIDED_PALE,
+    CHAZY_DECIDED_DARK,
+    CHAZY_UNCHANGED_DIM,
     DELTA_SYNC,
     DELTA_SYNC_MIN,
     R_COLL,

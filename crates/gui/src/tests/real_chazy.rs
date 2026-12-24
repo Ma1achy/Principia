@@ -4,12 +4,21 @@
 //! - a marched field drawn in either energy stain is each sample's class colour at the lightness of its energy, with
 //!   the stain chosen after the payload was drawn in another;
 //! - a second payload of the same size, drawn by the same view, is its own, not the first's;
+//! - a class is marked as changed only between two playheads of one march, the last two drawn: with the collision radius
+//!   edited between them, or another size drawn between them, every sample is the "not measured" stipple;
+//! - the ends of runs to 70 and 80, whose ticks are one, are two playheads: nothing is the stipple;
+//! - the window's own quads say their march: a moved playhead leaves no stipple, an edited radius is all stipple;
 //! - every copy of a picture of copies has its fields: none of its pixels is the "not measured" stipple.
+//! - "what just changed" is the stipple at the first playhead; at a second it is white at exactly the samples whose
+//!   class changed since, some and not all, and stays so when the same playhead is delivered again; for another view at
+//!   that time it is the stipple.
 //!
 //! Each check is also run on an input it must reject (through `rejects`).
 
+use engine::contract::interface::EngineInterface;
 use engine::contract::render_state::StainGraph;
-use engine::contract::sim_config::SimConfig;
+use engine::contract::set_field::{Edit, SetField, SimField};
+use engine::contract::sim_config::{Collision, Horizon, SimConfig};
 use engine::contract::stain::preset;
 use engine::field::{chazy, Cpu, FieldBackend, Stored};
 use engine::render::colour::chazy::{energy, has_energy, shipped, Field, Sample, FINAL};
@@ -19,10 +28,13 @@ use engine::render::colour::outcome::encode8;
 use engine::render::present;
 use engine::render::presets::file::Section;
 
+use super::real_copies::settled;
 use super::real_stain_drawn::{plain, plain_in, PX};
 use super::support::rejects;
+use crate::explore::time::playhead_edit;
 use crate::mock::canvas::default_background;
-use crate::real::{capture_view, Payload, RealCanvas};
+use crate::real::{capture_view, Payload, PlayheadsBroken, RealCanvas};
+use crate::side::EngineSide;
 
 const STAINS: [(&str, Field); 2] = [
     ("chazy_final_energy", FINAL),
@@ -35,14 +47,30 @@ fn graph(name: &str) -> StainGraph {
     preset::graph(Section::Production, name).expect("the preset")
 }
 
+/// The captures' collision radius.
+const R_COLL: f64 = 1e-3;
+
+/// The captures' view to `t` with the collision radius `r_coll`.
+fn sim_at(t: f64, r_coll: f64) -> SimConfig {
+    SimConfig {
+        horizon: Horizon::at(t),
+        collision: Collision { r_coll },
+        ..capture_view().0
+    }
+}
+
+fn stored_with(t: f64, r_coll: f64) -> Stored {
+    Cpu.stored(&sim_at(t, r_coll), SIZE).expect("the records")
+}
+
 /// The captures' view marched to `t`.
 fn stored(t: f64) -> Stored {
-    let (sim, _) = capture_view();
-    let sim = SimConfig {
-        horizon: engine::contract::sim_config::Horizon::at(t),
-        ..sim
-    };
-    Cpu.stored(&sim, SIZE).expect("the records")
+    stored_with(t, R_COLL)
+}
+
+/// `s` as a payload that says it was marched with the collision radius `r_coll`.
+fn marched(s: Stored, r_coll: f64) -> Payload {
+    Payload::stored(s).marched(&sim_at(1.0, r_coll))
 }
 
 /// The colours `field`'s energy stain draws `s` in, row by row from the bottom left.
@@ -133,7 +161,7 @@ fn stippled(rgba: &[u8]) -> usize {
 fn real_chazy_every_copy_is_measured() {
     let (sim, _) = capture_view();
     let sim = SimConfig {
-        horizon: engine::contract::sim_config::Horizon::at(6.0),
+        horizon: Horizon::at(6.0),
         ..sim
     };
     let copies = engine::field::supersampled(&sim, SIZE, 3).expect("the copies");
@@ -149,4 +177,150 @@ fn real_chazy_every_copy_is_measured() {
     rejects("records that hold outcomes alone", || {
         check(&plain(&canvas, SIZE))
     });
+}
+
+#[test]
+fn real_chazy_marks_what_changed_since_the_last_playhead() {
+    let (first, second) = (stored(6.0), stored(20.0));
+    let changed = |a: &Stored, b: &Stored| -> Vec<bool> {
+        // `chazy_final` with a parabolic class joined to its hyperbolic one.
+        let class = |s: &Stored, i: usize| match chazy::read(&s.records[i]).final_motion {
+            2 | 3 => 1,
+            5 => 4,
+            c => c,
+        };
+        let status = |s: &Stored, i: usize| chazy::read(&s.records[i]).status;
+        (0..a.records.len())
+            .map(|i| class(a, i) != class(b, i) || status(a, i) != status(b, i))
+            .collect()
+    };
+    let want = changed(&first, &second);
+    let count = want.iter().filter(|c| **c).count();
+    assert!(count > 0 && count < want.len(), "nothing to tell apart");
+    let white = |rgba: &[u8], want: &[bool]| {
+        let [w, h] = SIZE;
+        for (i, px) in rgba.chunks_exact(4).enumerate() {
+            let (x, y) = (i % (w * PX) / PX, i / (w * PX) / PX);
+            let marked = px[..3] == [255; 3];
+            assert_eq!(marked, want[(h - 1 - y) * w + x], "sample ({x}, {y})");
+        }
+    };
+    let canvas = RealCanvas::of(marched(first.clone(), R_COLL)).expect("a GPU adapter");
+    let alone = plain_in(&canvas, SIZE, graph("chazy_just_changed"));
+    assert_eq!(canvas.reported().problems, Vec::<String>::new());
+    let pixels = SIZE[0] * SIZE[1] * PX * PX;
+    assert_eq!(stippled(&alone), pixels, "compared with no playhead");
+    rejects("the first playhead", || white(&alone, &want));
+    for _ in 0..2 {
+        canvas.set_payload(marched(second.clone(), R_COLL));
+        let drawn = plain(&canvas, SIZE);
+        white(&drawn, &want);
+        rejects("nothing changed", || {
+            white(&drawn, &vec![false; want.len()])
+        });
+    }
+    // Another view: the same samples, their starts told apart by one mass.
+    let mut elsewhere = second.clone();
+    elsewhere.records[0].ic.m0 = f32::from_bits(elsewhere.records[0].ic.m0.to_bits() ^ 1);
+    canvas.set_payload(marched(elsewhere, R_COLL));
+    assert_eq!(stippled(&plain(&canvas, SIZE)), pixels, "another view");
+}
+
+/// `first` then `second` drawn, the canvas `broken` so: how many pixels of the second are the stipple.
+fn stippled_after(first: Payload, second: Payload, broken: PlayheadsBroken) -> usize {
+    let canvas = RealCanvas::of(first).expect("a GPU adapter");
+    *canvas.playheads_broken.lock().expect("the lock") = broken;
+    plain_in(&canvas, SIZE, graph("chazy_just_changed"));
+    canvas.set_payload(second);
+    stippled(&plain(&canvas, SIZE))
+}
+
+/// A changed class is time's only within one march: the playhead moved and the collision radius edited, the same
+/// starts are compared with nothing.
+#[test]
+fn real_chazy_compares_no_two_marches() {
+    let pixels = SIZE[0] * SIZE[1] * PX * PX;
+    let first = marched(stored(6.0), R_COLL);
+    let second = marched(stored_with(20.0, 0.0), 0.0);
+    let check = |broken| {
+        let n = stippled_after(first.clone(), second.clone(), broken);
+        assert_eq!(n, pixels, "two marches compared");
+    };
+    check(PlayheadsBroken::Nothing);
+    rejects("any march compared", || check(PlayheadsBroken::AnyMarch));
+}
+
+/// Two horizons past `T = 65.535`, whose ends are one tick, are two playheads.
+#[test]
+fn real_chazy_tells_long_playheads_apart() {
+    let [first, second] = [70.0, 80.0].map(|t| marched(stored(t), R_COLL));
+    assert_eq!(first.inputs.horizon_steps, second.inputs.horizon_steps);
+    let check = |broken| {
+        let n = stippled_after(first.clone(), second.clone(), broken);
+        assert_eq!(n, 0, "the later playhead is compared with nothing");
+    };
+    check(PlayheadsBroken::Nothing);
+    rejects("playheads told by their tick", || {
+        check(PlayheadsBroken::ByTick)
+    });
+}
+
+/// The playhead before is the last drawn at any size: a view of one size does not reach past the other's.
+#[test]
+fn real_chazy_compares_with_the_playhead_just_before() {
+    let pixels = SIZE[0] * SIZE[1] * PX * PX;
+    let after = |between: Option<f64>| {
+        let canvas = RealCanvas::of(marched(stored(6.0), R_COLL)).expect("a GPU adapter");
+        plain_in(&canvas, SIZE, graph("chazy_just_changed"));
+        if let Some(t) = between {
+            let small = Cpu.stored(&sim_at(t, R_COLL), [8, 8]).expect("the records");
+            canvas.set_payload(marched(small, R_COLL));
+            plain(&canvas, [8, 8]);
+        }
+        canvas.set_payload(marched(stored(20.0), R_COLL));
+        stippled(&plain(&canvas, SIZE))
+    };
+    assert_eq!(
+        after(Some(10.0)),
+        pixels,
+        "compared with the one before last"
+    );
+    assert_eq!(after(None), 0, "one size, not compared");
+}
+
+/// The window tells the canvas which march each picture is of: the playhead moved is compared, and after an edit of the
+/// collision radius at the same playhead nothing is.
+#[test]
+fn real_chazy_side_says_its_march() {
+    let (mut side, canvas) = settled(0);
+    canvas.set_stain(graph("chazy_just_changed"));
+    // The share of the picture that is the stipple once `edit`'s quads are drawn.
+    let mut after = |edit: SetField| {
+        side.engine().set_field(edit);
+        for _ in 0..100_000 {
+            side.show_span([0.0, 0.0, 1.0, 1.0]);
+            if !side.computing() {
+                break;
+            }
+        }
+        side.show_span([0.0, 0.0, 1.0, 1.0]);
+        assert!(!side.computing() && side.at_playhead(), "never settled");
+        let size = canvas.drawn_field().size;
+        let _ = plain(&canvas, size);
+        canvas.wait();
+        let drawn = plain(&canvas, size);
+        stippled(&drawn) as f64 / (drawn.len() / 4) as f64
+    };
+    let moved = [2.0, 3.0].map(|t| after(playhead_edit(t)));
+    let edited = after(SetField {
+        edit: Edit::Sim(SimField::Collision(Collision { r_coll: 0.05 })),
+        no_history: false,
+    });
+    let check = |moved: f64, edited: f64| {
+        assert_eq!(moved, 0.0, "a moved playhead is compared with nothing");
+        assert_eq!(edited, 1.0, "an edited march is compared");
+    };
+    check(moved[1], edited);
+    rejects("an edit compared", || check(moved[1], moved[1]));
+    rejects("a move not compared", || check(edited, edited));
 }

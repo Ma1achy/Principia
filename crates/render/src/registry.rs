@@ -222,6 +222,12 @@ pub const MASK: &str = "mask";
 pub const CHAZY_ENERGY: &str = "chazy_energy";
 /// The map to 1 where a sample has a separating motion's energy.
 pub const CHAZY_HAS_ENERGY: &str = "chazy_has_energy";
+/// The map from the time a Chazy class was decided to a lightness.
+pub const CHAZY_DECIDED_LIGHTNESS: &str = "chazy_decided_lightness";
+/// The map to 1 where a Chazy class was decided at a time.
+pub const CHAZY_IS_DECIDED: &str = "chazy_is_decided";
+/// The map to 1 where the mark of a changed Chazy class is drawn.
+pub const CHAZY_IS_MARKED: &str = "chazy_is_marked";
 /// See [`PASS_THROUGH`].
 pub const FIELD_RAMP: &str = "field_ramp";
 /// See [`PASS_THROUGH`].
