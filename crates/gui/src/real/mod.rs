@@ -252,6 +252,12 @@ impl Payload {
         Ok(payload)
     }
 
+    /// Its march's uniforms for the echo; `None` where the records say no march.
+    fn echo(&self) -> Option<engine::render::uniform_echo::Values> {
+        let echo = self.stored.as_ref()?.echo.as_ref()?;
+        Some(echo.values())
+    }
+
     /// What a body of samples is as the canvas draws it.
     pub fn of_body(body: engine::field_service::Body) -> Result<Self, String> {
         use engine::field_service::Body;
@@ -404,8 +410,7 @@ impl View {
             ic,
             steps: payload.steps.as_deref(),
         })?;
-        let echo = payload.stored.as_ref().and_then(|s| s.echo.as_ref());
-        self.view.set_echo(echo.map(|e| e.values()));
+        self.view.set_echo(payload.echo());
         self.view.set_inputs(payload.inputs);
         self.measured.clear();
         self.graph = None;
@@ -1054,7 +1059,7 @@ impl RealCanvas {
         shown: u64,
     ) -> Result<View, String> {
         let RecordBytes { simstate, word, ic } = &payload.bytes;
-        let view = StainView::with_copies(
+        let mut view = StainView::with_copies(
             &self.context.device,
             &self.context.queue,
             format,
@@ -1069,6 +1074,7 @@ impl RealCanvas {
             stain::TIER,
             payload.inputs,
         )?;
+        view.set_echo(payload.echo());
         Ok(View {
             shown,
             view,
