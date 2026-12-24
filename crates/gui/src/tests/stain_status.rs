@@ -11,6 +11,7 @@
 //!   changes that node alone, in one undo step, and adds, moves and wires nothing.
 //! - A shader you wrote that declares the picture a shipped one declares has the same picture; one that declares none has
 //!   none.
+//! - The status line names what a stain reads: a payload field's, or a shipped source's that computes its field.
 //! - The `?` sheet lists each tool's key on the Stain page, and none of them on Explore.
 //! - "inf" typed in the ramp's palette leaves Inferno alone, and Enter picks it.
 
@@ -18,6 +19,7 @@ use eframe::egui::{vec2, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2}
 use engine::contract::render_state::{NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::describe::describe;
+use engine::contract::stain::preset::{self, Section};
 use engine::contract::view_ui::Mode;
 
 use super::support::{
@@ -346,4 +348,19 @@ fn a_shader_you_wrote_declares_its_picture_as_a_shipped_one_does() {
     };
     check("// @picture text \"+\"\n");
     rejects("a shader that declares none", || check(""));
+}
+
+#[test]
+fn the_line_names_the_fields_a_stain_reads() {
+    let said = |id: &str| {
+        let g = preset::graph(Section::Production, id).expect("the preset");
+        crate::stain::status::graph(&g, &crate::mock::stain::content(&g))
+    };
+    let check = |line: &str, reads: &str| assert!(line.ends_with(&format!(" · reads {reads}")));
+    check(&said("outcome"), "state");
+    check(&said("chazy_final_energy"), "chazy_final, chazy_q");
+    check(&said("chazy_structure_energy"), "chazy_q, chazy_structure");
+    rejects("a stain that reads other fields", || {
+        check(&said("chazy_structure_energy"), "chazy_final, chazy_q")
+    });
 }

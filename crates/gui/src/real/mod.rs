@@ -23,6 +23,7 @@ use engine::contract::canvas::{Canvas, CanvasContext};
 use engine::contract::legend::{drawn, Legend};
 use engine::contract::render_state::{NodeId, StainGraph};
 use engine::contract::sim_config::SimConfig;
+use engine::contract::stain::assembled::node_source;
 use engine::contract::stain::assembled::Tier;
 use engine::contract::stain::chart_position;
 use engine::contract::stain::view::{self, CompileError, FrameInputs, Records, Stain, StainView};
@@ -355,6 +356,8 @@ struct View {
     measured: HashMap<String, Option<[f64; 2]>>,
     /// The measured range written into each node that takes one.
     ranges: BTreeMap<NodeId, [f64; 2]>,
+    /// Whether the graph last shown reads the Chazy fields.
+    chazy: bool,
 }
 
 /// What a test breaks of the measured ranges' writes.
@@ -409,6 +412,11 @@ impl View {
                 .map_err(|e| e.to_string())?;
             self.asked = Some(lowered);
         }
+        let texts: Vec<String> = g
+            .nodes()
+            .filter_map(|n| node_source(n.kind, &n.occupant).ok().flatten())
+            .collect();
+        self.chazy = engine::field::chazy::wanted(texts.iter().map(String::as_str));
         self.waiting.clear();
         for n in g.nodes() {
             // The block as the node is made: a baked uniform is part of the code, so the key says it, and a measured
@@ -452,6 +460,16 @@ impl View {
         self.reads = Some(Arc::clone(reads));
         self.graph = Some(g.clone());
         self.settle();
+        Ok(())
+    }
+
+    /// Gives the records held their Chazy fields where the graph shown reads them. Records that hold outcomes alone get
+    /// none, and the stain says so.
+    fn measure_chazy(&mut self, payload: &Payload) -> Result<(), String> {
+        if self.chazy && !self.view.has_chazy() && payload.stored.is_some() {
+            self.view
+                .set_chazy(&engine::field::chazy::lane(&payload.bytes))?;
+        }
         Ok(())
     }
 
@@ -982,6 +1000,7 @@ impl RealCanvas {
             reads: None,
             measured: HashMap::new(),
             ranges: BTreeMap::new(),
+            chazy: false,
         })
     }
 
@@ -1067,6 +1086,7 @@ impl RealCanvas {
         if let Err(why) = show(v) {
             report.problems.push(why);
         }
+        v.measure_chazy(&payload)?;
         v.view.cache().poll();
         v.settle();
         v.view

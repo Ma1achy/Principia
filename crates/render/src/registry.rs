@@ -216,6 +216,12 @@ pub const PASS_THROUGH: &str = "pass_through";
 pub const MULTIPLY: &str = "multiply";
 /// See [`PASS_THROUGH`].
 pub const REPLACE_L: &str = "replace_l";
+/// The combiner that draws one colour over another by a value.
+pub const MASK: &str = "mask";
+/// The map from the Chazy energy ratio to a lightness.
+pub const CHAZY_ENERGY: &str = "chazy_energy";
+/// The map to 1 where a sample has a separating motion's energy.
+pub const CHAZY_HAS_ENERGY: &str = "chazy_has_energy";
 /// See [`PASS_THROUGH`].
 pub const FIELD_RAMP: &str = "field_ramp";
 /// See [`PASS_THROUGH`].

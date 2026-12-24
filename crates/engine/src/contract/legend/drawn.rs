@@ -4,9 +4,10 @@
 //! its body's place and nothing else changes.
 //!
 //! Until then the walk recognises the shapes the shipped colourings take, OUT ← (a ramp's styles) ← (Replace-L ← its
-//! lightness) ← a colour, and reads every colour from where the shader reads it: a node's own params, else its
-//! source's declared defaults (`render::colour::outcome`, `render::colour::chazy`, `render::colour::field_ramp`), never
-//! a copy. A colour node it does not recognise gets the key its out-port describes (`out_key`), never a guessed one.
+//! lightness) ← a colour, the Replace-L perhaps masked where a sample has no energy (the Chazy energy stains), and
+//! reads every colour from where the shader reads it: a node's own params, else its source's declared defaults
+//! (`render::colour::outcome`, `render::colour::chazy`, `render::colour::field_ramp`), never a copy. A colour node it
+//! does not recognise gets the key its out-port describes (`out_key`), never a guessed one.
 //!
 //! **Shares are pixel counts.** [`classify`] gives each sample its class in each key, once per stain and field;
 //! [`Classified::legend`] weights each sample by the figure pixels drawn from it, so a pan or a zoom recounts and reads
@@ -16,7 +17,8 @@
 use std::collections::BTreeMap;
 
 use crate::contract::stain::chart_position;
-use kernel::payload::SimState;
+use kernel::payload::{sd_state, SimState};
+use render::colour::chazy::State;
 use render::colour::combine::{self, LRange};
 use render::colour::field_ramp::{
     self, Compaction, FieldRamp, Lut, Map, Polarity, Reads, ScalarField, Shown,
@@ -37,6 +39,9 @@ pub const OUTCOME: &str = "outcome";
 pub const NOT_YET: &str = "not yet";
 /// See [`NOT_YET`].
 pub const NO_VALUE: &str = "no value";
+
+/// The label of the samples whose records do not measure a stain's field.
+pub const NOT_MEASURED: &str = "not measured";
 
 /// The frame a legend is built from: what the figure draws.
 #[derive(Clone, Copy, Debug)]
@@ -136,6 +141,14 @@ pub fn classify(frame: &Frame) -> Classified {
         styles = Some(post);
         at = feeder(frame.graph, post.id, 0);
     }
+    // Masked, the samples with no energy keep the class colour's own lightness: the keys are the masked combiner's.
+    if let Some(mask) = at.filter(|n| {
+        named(n, render::registry::MASK)
+            && feeder(frame.graph, n.id, 2)
+                .is_some_and(|m| named(m, render::registry::CHAZY_HAS_ENERGY))
+    }) {
+        at = feeder(frame.graph, mask.id, 0);
+    }
     let Some(colour) = at else {
         return Classified { keys };
     };
@@ -214,10 +227,10 @@ fn colour_key(frame: &Frame, n: &Node) -> Option<Pending> {
     if named(n, outcome::name()) {
         return Some(outcome_key(frame, n));
     }
-    for field in [&chazy::FINAL, &chazy::STATUS] {
+    for field in [&chazy::FINAL, &chazy::STATUS, &chazy::STRUCTURE_SHOWN] {
         let stain = chazy::shipped(field);
         if named(n, &stain.name) {
-            return Some(chazy_key(frame, n, stain).into());
+            return Some(chazy_key(frame, n, stain));
         }
     }
     if named(n, render::registry::FIELD_RAMP) {
@@ -508,11 +521,12 @@ fn outcome_key(frame: &Frame, n: &Node) -> Pending {
 }
 
 /// A Chazy stain's key: its classes in the set the node shows, each its swatch as the node holds it, through the class
-/// mask.
-fn chazy_key(frame: &Frame, n: &Node, stain: &chazy::Stain) -> LegendKey {
+/// mask, and each sample its class as [`chazy::Field::shown`] gives it. A field with samples not measured gains
+/// the style they are drawn in.
+fn chazy_key(frame: &Frame, n: &Node, stain: &chazy::Stain) -> Pending {
     let set = (one(frame.graph, n, &stain.set_param, 0.0) as usize).min(stain.sets.len() - 1);
     let mask = one(frame.graph, n, palette::MASK_PARAM, f64::from(palette::ALL)) as u32;
-    let entries = stain
+    let mut entries: Vec<LegendEntry> = stain
         .field
         .classes
         .iter()
@@ -522,16 +536,64 @@ fn chazy_key(frame: &Frame, n: &Node, stain: &chazy::Stain) -> LegendKey {
             LegendEntry {
                 label: c.label.to_owned(),
                 swatch: SwatchStyle::Flat(srgb8(palette::filter(held, c.code, mask))),
-                // The plan is unclear here; chose no share for a Chazy class, drawn "—", because its class is computed
-                // from the live state by the stain's input, which only the stain graph's evaluation reads on the CPU.
                 share: f64::NAN,
                 count: None,
             }
         })
         .collect();
-    LegendKey::Categorical {
-        title: describe_node(n).map_or_else(|_| stain.name.clone(), |d| d.name),
-        entries,
+    // The shares are the field's own only where its source feeds the node: any other input is the graph's to evaluate.
+    let own = feeder(frame.graph, n.id, 0).is_some_and(|f| named(f, stain.field.name));
+    let past = entries.len();
+    let classes: Option<Vec<Option<u8>>> = own.then(|| {
+        let shown = |state: u32, read: Option<render::chazy_lane::Chazy>| {
+            let code = read.map(|c| match stain.field.name {
+                name if name == chazy::FINAL.name => c.final_motion,
+                name if name == chazy::STATUS.name => c.status,
+                _ => c.structure,
+            });
+            let sample = chazy::Sample {
+                state: State::from_code(state).unwrap_or(State::Reserved7),
+                input: code.map_or(f64::NAN, f64::from),
+                forbidden: false,
+                measured: read.is_some(),
+                frag_xy: [0.0; 2],
+            };
+            match stain.field.shown(&sample) {
+                chazy::Shown::Background => None,
+                chazy::Shown::Class(k) => u8::try_from(k).ok(),
+                chazy::Shown::NotMeasured => u8::try_from(past).ok(),
+                chazy::Shown::Invalid => u8::try_from(past + 1).ok(),
+            }
+        };
+        match frame.records {
+            Some(stored) => stored
+                .records
+                .iter()
+                .map(|r| shown(sd_state(r.sim.packed_a), crate::field::chazy::measured(r)))
+                .collect(),
+            None => frame
+                .field
+                .outcomes
+                .iter()
+                .map(|o| shown(o.state, None))
+                .collect(),
+        }
+    });
+    let unmeasured = |c: &Vec<Option<u8>>| c.contains(&u8::try_from(past).ok());
+    if own && (frame.records.is_none() || classes.as_ref().is_some_and(unmeasured)) {
+        entries.push(LegendEntry {
+            label: NOT_MEASURED.to_owned(),
+            swatch: SwatchStyle::NotYet,
+            share: f64::NAN,
+            count: None,
+        });
+    }
+    Pending {
+        key: LegendKey::Categorical {
+            title: describe_node(n).map_or_else(|_| stain.name.clone(), |d| d.name),
+            entries,
+        },
+        classes,
     }
 }
 
@@ -681,6 +743,28 @@ fn ramp_key(frame: &Frame, n: &Node) -> Option<LegendKey> {
 /// The bar of the lightness `value` feeds Replace-L `combiner` with: the lightness at each placed value pushed through
 /// the combiner over a neutral grey, so the bar is the lightness the picture takes, its ends marked dark or light.
 fn lightness_key(frame: &Frame, combiner: &Node, value: &Node) -> Option<LegendKey> {
+    let range = LRange {
+        l_min: one(frame.graph, combiner, "l_min", LRange::DEFAULT.l_min),
+        l_max: one(frame.graph, combiner, "l_max", LRange::DEFAULT.l_max),
+    };
+    let grey = present::ramp_grey(0.5);
+    let bar = |ts: &[f64]| -> Vec<[u8; 3]> {
+        ts.iter()
+            .map(|&t| srgb8(combine::replace_l(range, grey, t).map(|c| c.clamp(0.0, 1.0))))
+            .collect()
+    };
+    if named(value, render::registry::CHAZY_ENERGY) {
+        let n = frame.bar_samples.max(2);
+        let ts: Vec<f64> = (0..n).map(|i| i as f64 / (n - 1) as f64).collect();
+        return Some(LegendKey::Ramp {
+            title: "lightness · q/(1 + q), q = K/|U|, parabolic at 0.5".to_owned(),
+            lo: 0.0,
+            hi: 1.0,
+            lo_note: "bound".to_owned(),
+            hi_note: "unbound".to_owned(),
+            samples: bar(&ts),
+        });
+    }
     if !named(value, render::registry::VALUE_RAMP) {
         let d = describe_node(value).ok()?;
         return out_key(&format!("lightness · {}", d.name), &d.out);
@@ -688,16 +772,7 @@ fn lightness_key(frame: &Frame, combiner: &Node, value: &Node) -> Option<LegendK
     let ramp = field_ramp(frame.graph, value)?;
     let reads = reads(frame, value);
     let [lo, hi] = domain(&ramp, reads);
-    let range = LRange {
-        l_min: one(frame.graph, combiner, "l_min", LRange::DEFAULT.l_min),
-        l_max: one(frame.graph, combiner, "l_max", LRange::DEFAULT.l_max),
-    };
-    let grey = present::ramp_grey(0.5);
     let ts = placed(&ramp, [lo, hi], reads, frame.bar_samples);
-    let samples: Vec<[u8; 3]> = ts
-        .iter()
-        .map(|&t| srgb8(combine::replace_l(range, grey, t).map(|c| c.clamp(0.0, 1.0))))
-        .collect();
     let end = |t: f64, other: f64| if t < other { "dark" } else { "light" }.to_owned();
     let (first, last) = (ts[0], ts[ts.len() - 1]);
     Some(LegendKey::Ramp {
@@ -706,7 +781,7 @@ fn lightness_key(frame: &Frame, combiner: &Node, value: &Node) -> Option<LegendK
         hi,
         lo_note: end(first, last),
         hi_note: end(last, first),
-        samples,
+        samples: bar(&ts),
     })
 }
 

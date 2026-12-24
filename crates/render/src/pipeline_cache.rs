@@ -51,6 +51,7 @@ use crate::assemble::{
 };
 use crate::compositor::{checked, full_target_vertex, LAYER_FORMAT};
 use crate::custom::{settle, Settled};
+use crate::sample_lane::{Lane, LANES};
 
 /// A node's identity across edits, the caller's (the engine's stable node id): what the per-node last-valid state is
 /// kept by. It is not in the canonical form or the key.
@@ -413,14 +414,14 @@ impl CompiledStain {
     }
 
     /// The bind group 2: the frame's block, the target chart's decode uniform `projection` where the stain reads
-    /// Chart position's projection ([`crate::chart_position::binds`]), and the interval steps `steps` where it reads
-    /// them ([`crate::interval_steps::binds`]).
+    /// Chart position's projection ([`crate::chart_position::binds`]), and each of `lanes`, in [`Lane::ALL`]'s order,
+    /// where it reads that ([`Lane::binds`]).
     pub fn frame_group(
         &self,
         device: &wgpu::Device,
         frame: &wgpu::Buffer,
         projection: &wgpu::Buffer,
-        steps: &wgpu::Buffer,
+        lanes: &[wgpu::Buffer; LANES],
     ) -> wgpu::BindGroup {
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
@@ -432,11 +433,13 @@ impl CompiledStain {
                 resource: projection.as_entire_binding(),
             });
         }
-        if crate::interval_steps::binds(&self.source) {
-            entries.push(wgpu::BindGroupEntry {
-                binding: crate::interval_steps::BINDING,
-                resource: steps.as_entire_binding(),
-            });
+        for (lane, buffer) in Lane::ALL.into_iter().zip(lanes) {
+            if lane.binds(&self.source) {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: lane.binding(),
+                    resource: buffer.as_entire_binding(),
+                });
+            }
         }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stain frame"),
@@ -544,8 +547,10 @@ fn objects(
     if crate::chart_position::binds(source) {
         frame_entries.push(uniform_entry(crate::chart_position::UNIFORM_BINDING));
     }
-    if crate::interval_steps::binds(source) {
-        frame_entries.push(buffer_entry(crate::interval_steps::BINDING, read_only));
+    for lane in Lane::ALL {
+        if lane.binds(source) {
+            frame_entries.push(buffer_entry(lane.binding(), read_only));
+        }
     }
     let layout = |label: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

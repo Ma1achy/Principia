@@ -550,7 +550,7 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
                 let context = format!(
                     "{context}{}{}{}",
                     projection(&source)?,
-                    engine::render::interval_steps::block(std::iter::once(source.as_str())),
+                    lane_blocks(&context, &source),
                     uniform_block(&source)?
                 );
                 let source = at_default_fields(&source);
@@ -582,6 +582,16 @@ fn lint_lib(root: &Path, accessors: &BTreeSet<String>) -> Result<Vec<FileReport>
         });
     }
     Ok(reports)
+}
+
+/// The blocks of the sample lanes `source` reads. Don't add one `context` holds: a block that is a file of [`STAIN_DIR`]
+/// is in it already, and WGSL refuses the second declaration.
+fn lane_blocks(context: &str, source: &str) -> String {
+    engine::render::sample_lane::Lane::ALL
+        .into_iter()
+        .filter(|l| l.reads(source) && !context.contains(l.block()))
+        .map(|l| l.block())
+        .collect()
 }
 
 /// The target chart's projection the assembler places before a node that calls it (`chart_position_place`), at the

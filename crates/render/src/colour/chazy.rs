@@ -1,19 +1,20 @@
 //! The Chazy flat stains read from their sources, and the twin of what they draw (drill-down §10.1 to §10.6).
 //!
 //! Each stain is a colour source whose one input is the class code of a Chazy field, [`FINAL`] (`chazy_final`, three
-//! sets) or [`STATUS`] (`chazy_status`). No code names a source: a stain is found by what its `@maps` line says it
-//! maps ([`Field::maps`]), and its swatches, sets and defaults are read from its declaration, as the outcome
-//! palette's are ([`super::outcome`]).
+//! sets), [`STATUS`] (`chazy_status`) or [`STRUCTURE_SHOWN`] (`chazy_structure` with collision beside it). No code names
+//! a source: a stain is found by what its `@maps` line says it maps ([`Field::maps`]), and its swatches, sets and
+//! defaults are read from its declaration, as the outcome palette's are ([`super::outcome`]).
 //!
-//! The plan is unclear here; chose to ship the stains as nodes, and no map presets: the preset suite they were to join
-//! does not exist yet, and its entries will name these nodes.
+//! The energy stains (the presets `chazy_final_energy` and `chazy_structure_energy`) are these nodes with Replace-L over
+//! [`energy`]: the class keeps its hue and chroma, and the separating motion's `K/|U|` sets the lightness. [`has_energy`]
+//! masks the samples with no such motion back to the class colour as it is.
 //!
 //! **Which class a sample draws** ([`Stain::draw`]) is decided before the input is read. A pixel the chart classifies
 //! as not a system and a `decode_failed` sample draw the canvas background and are in no class. A collision-terminated
 //! sample is the collision class whatever the input says. `sim_failed`, a reserved `state` code and an input that is
 //! no code (NaN, out of range, unwired) draw `#141418`: in `chazy_final` that is B's own swatch and takes B's place in
-//! the filter; in `chazy_status`, which has no black class, the colour alone, never muted. Everything else, a running
-//! sample included, draws its class.
+//! the filter; in the other two, which have no black class, the colour alone, never muted. A sample the run did not
+//! measure draws the "not yet" stipple. Everything else, a running sample included, draws its class.
 //!
 //! **The ranks** are what greyscale mode (lightness `(r + ½)/K`) and hue mode (`t = r/K`) use for a categorical
 //! field. Each is written in the drill-down's §10.9; the field's own code order is not a rank (H is code 1 and rank 6
@@ -22,7 +23,7 @@
 //! **The filter**: `class_mask` bit `k` shows the class of code `k`, in the code order of the field and of the
 //! source's `flags` control; the rank is for the greyscale and hue modes only.
 
-use ledger::display::State;
+pub use ledger::display::State;
 
 use super::palette;
 use crate::assemble::{Control, Declaration, Glyph, UniformType};
@@ -116,6 +117,38 @@ pub const STRUCTURE: Field = Field {
     ],
 };
 
+/// `chazy_structure` as its stain draws it: the four rows, then collision, which the field does not hold and the stain
+/// reads from the sample's `state`.
+pub const STRUCTURE_SHOWN: Field = Field {
+    name: "chazy_structure",
+    maps: "Chazy structure class",
+    classes: &[
+        class(0, "dispersal", 3),
+        class(1, "hierarchy", 2),
+        class(2, "interacting", 1),
+        class(3, "oscillatory", 0),
+        class(4, "collision", 4),
+    ],
+};
+
+/// `chazy_q` as a lightness, `b = q/(1 + q)`: 0 at rest, ½ parabolic, 1 at `+∞`; 0 for NaN and anything below 0. The
+/// shader's `chazy_energy`.
+pub fn energy(q: f32) -> f32 {
+    if q == f32::INFINITY {
+        1.0
+    } else if q > 0.0 {
+        q / (1.0 + q)
+    } else {
+        0.0
+    }
+}
+
+/// Whether a sample's motion has an energy to show, the shader's `chazy_has_energy`: none for a collision, a failed or
+/// forbidden sample, or a `q` that is NaN, as an unmeasured sample's is.
+pub fn has_energy(state: State, q: f32, forbidden: bool) -> bool {
+    !forbidden && !q.is_nan() && matches!(state, State::Escape | State::Bounded | State::Running)
+}
+
 impl Field {
     /// The class count `K`.
     pub fn k(&self) -> u32 {
@@ -165,6 +198,50 @@ pub struct Sample {
     pub input: f64,
     /// The chart classifies the sample as not a system.
     pub forbidden: bool,
+    /// The run measured the field.
+    pub measured: bool,
+    /// The pixel, which the "not yet" stipple is drawn from.
+    pub frag_xy: [f64; 2],
+}
+
+/// What a sample draws as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// The canvas's background: a forbidden pixel or a failed decode.
+    Background,
+    /// The "not yet" stipple: the run did not measure the field.
+    NotMeasured,
+    /// Its class's swatch, by code.
+    Class(u32),
+    /// The presentation views' failure colour, where the field has no class for a failure.
+    Invalid,
+}
+
+impl Field {
+    /// What `s` draws as. A failure is class 0, B, in the final motion alone.
+    pub fn shown(&self, s: &Sample) -> Shown {
+        let last = self.k() - 1;
+        if s.forbidden || s.state == State::DecodeFailed {
+            return Shown::Background;
+        }
+        if s.state == State::Collision {
+            return Shown::Class(last);
+        }
+        let failed = s.state == State::SimFailed || s.state.code() > State::DecodeFailed.code();
+        if !failed && !s.measured {
+            return Shown::NotMeasured;
+        }
+        // A code is an integer in range, as the shader reads it; anything else, NaN included, is no class.
+        let v = s.input;
+        if !failed && v.is_finite() && v >= 0.0 && v < f64::from(last) + 0.5 {
+            return Shown::Class((v + 0.5).floor() as u32);
+        }
+        if self.name == FINAL.name {
+            Shown::Class(0)
+        } else {
+            Shown::Invalid
+        }
+    }
 }
 
 /// A Chazy stain as its source declares it.
@@ -277,28 +354,11 @@ impl Stain {
 
     /// The colour a sample draws, linear RGB: set `set`, class mask `mask`, `background` the canvas's.
     pub fn draw(&self, set: usize, s: Sample, mask: u32, background: Rgb) -> Rgb {
-        let last = self.field.k() - 1;
-        let invalid = present::srgb8(present::PRESENT_INVALID_SRGB8);
-        let by_input = |v: f64| {
-            // A code is an integer in range, as the shader reads it; anything else, NaN included, is no class.
-            (v.is_finite() && v >= 0.0 && v < f64::from(last) + 0.5)
-                .then(|| (v + 0.5).floor() as u32)
-        };
-        if s.forbidden || s.state == State::DecodeFailed {
-            return background;
-        }
-        let none = self.field.name == STATUS.name;
-        let code = if s.state == State::Collision {
-            Some(last)
-        } else if s.state == State::SimFailed || s.state.code() > State::DecodeFailed.code() {
-            None
-        } else {
-            by_input(s.input)
-        };
-        match code {
-            Some(k) => palette::filter(self.swatch(set, k).linear, k, mask),
-            None if none => invalid,
-            None => palette::filter(self.swatch(set, 0).linear, 0, mask),
+        match self.field.shown(&s) {
+            Shown::Background => background,
+            Shown::NotMeasured => present::debug_not_yet(s.frag_xy),
+            Shown::Class(k) => palette::filter(self.swatch(set, k).linear, k, mask),
+            Shown::Invalid => present::srgb8(present::PRESENT_INVALID_SRGB8),
         }
     }
 }
@@ -309,8 +369,11 @@ pub fn shipped(field: &Field) -> &'static Stain {
     use std::sync::OnceLock;
     static FINAL_STAIN: OnceLock<Stain> = OnceLock::new();
     static STATUS_STAIN: OnceLock<Stain> = OnceLock::new();
+    static STRUCTURE_STAIN: OnceLock<Stain> = OnceLock::new();
     let cell = if field.name == STATUS.name {
         &STATUS_STAIN
+    } else if field.name == STRUCTURE_SHOWN.name {
+        &STRUCTURE_STAIN
     } else {
         &FINAL_STAIN
     };

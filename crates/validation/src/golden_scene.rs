@@ -1694,7 +1694,23 @@ fn draw(
 ) -> Result<(Rendered, bind::Bound), String> {
     let module = bind::preset_module(&fragment.source);
     let bytes = set.bytes_at(tier.has_ftle);
-    let bound = bind::upload_with(device, &bytes.payload(), context, usage);
+    let lane = render::sample_lane::Lane::Chazy
+        .binds(&fragment.source)
+        .then(|| {
+            // The records' own classes, as the app's: the full layout, whatever the tier's stored variant.
+            let full = set.bytes_at(true);
+            engine::field::chazy::lane(&engine::field::RecordBytes {
+                simstate: full.simstate,
+                word: full.word,
+                ic: full.ic,
+            })
+        });
+    let payload = bind::Payload {
+        chazy: lane.as_deref(),
+        ..bytes.payload()
+    }
+    .read_by(&fragment.source);
+    let bound = bind::upload_with(device, &payload, context, usage);
     if render::chart_position::binds(&fragment.source) {
         queue.write_buffer(
             &bound.projection,
