@@ -1686,7 +1686,7 @@ fn check_counted_steps(
     let (_, bare) = run(false, &[]);
     assert_eq!(
         bytes - bare,
-        size_of::<Counted>() + 64 * 2 * size_of::<u32>(),
+        size_of::<Counted>() + 64 * 3 * size_of::<u32>(),
         "the counter's bytes in the kept march's"
     );
 }
