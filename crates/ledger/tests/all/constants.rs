@@ -1498,7 +1498,7 @@ enum Stand {
 
 /// Every provisional register entry with its gate and calibration requirement, and the entries confirmed at the M1
 /// gate. A snapshot of the register: when an entry's gate or requirement moves, this table moves with it.
-const TABLE: [(&str, Stand); 91] = [
+const TABLE: [(&str, Stand); 92] = [
     ("log_floor_d_min", Stand::Confirmed),
     ("log_floor_dE_max", Stand::Confirmed),
     ("log_floor_dLz_max", Stand::Confirmed),
@@ -1648,6 +1648,13 @@ const TABLE: [(&str, Stand); 91] = [
         Stand::Until(
             "M5",
             "dd_telemetry_and_tiers 5: a long session's file size, with every motion frame kept",
+        ),
+    ),
+    (
+        "gpu_jobs_in_flight",
+        Stand::Until(
+            "M5",
+            "scheduler_contract Part 6: the job limit within 1 to 4, by throughput and pan latency on a GPU",
         ),
     ),
 ];

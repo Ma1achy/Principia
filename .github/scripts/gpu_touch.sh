@@ -34,6 +34,7 @@ host=(
   crates/engine/src/compute.rs
   crates/engine/src/compute
   crates/engine/src/decode_dispatch.rs
+  crates/engine/src/dispatch
   crates/engine/src/flat_grid.rs
   crates/engine/src/gpu.rs
   crates/engine/src/inspector/gpu_trace.rs

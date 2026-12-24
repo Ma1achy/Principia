@@ -377,6 +377,7 @@ mod threaded {
         next: u64,
         faults: Faults,
         device: Device,
+        backend: Arc<dyn FieldBackend>,
     }
 
     impl Threaded {
@@ -444,6 +445,7 @@ mod threaded {
                 next: 0,
                 faults,
                 device,
+                backend,
             }
         }
     }
@@ -514,6 +516,10 @@ mod threaded {
 
         fn device(&self) -> Device {
             self.device.clone()
+        }
+
+        fn backend(&self) -> Option<Arc<dyn FieldBackend>> {
+            Some(Arc::clone(&self.backend))
         }
 
         /// Drops every kept march whose quad copy no key of `wanted` names (their landings are not read), then the last of

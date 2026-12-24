@@ -735,8 +735,10 @@ const SIM_KEY: [&str; 1] = ["sim_key_version"];
 /// the march's worker count and first stride, which decide which thread marches a quad and in what order its samples are,
 /// and no bit one holds; and the kept marches' byte budget, which decides which quads march from 0 and no bit one holds; and the
 /// survey's tile side, which decides which dispatch marches a slot, and no bit it writes; and the telemetry file's idle
-/// thinning, which decides which frame records are written.
-const SCHEDULING: [&str; 10] = [
+/// thinning, which decides which frame records are written; and the GPU's jobs in flight and the readback's poll interval,
+/// which decide when a quad's words are read and no bit of them; and the measurement grid's sides, which decide how many
+/// samples a statistic takes and no bit of one.
+const SCHEDULING: [&str; 14] = [
     "forward_table_chunk",
     "survey_quad_side",
     "survey_tile_side",
@@ -744,6 +746,10 @@ const SCHEDULING: [&str; 10] = [
     "dispatch_chunk_work",
     "dispatch_call_work",
     "march_workers",
+    "gpu_jobs_in_flight",
+    "readback_poll_micros",
+    "measure_grid_side",
+    "measure_quad_side",
     "kept_march_bytes",
     "march_first_stride",
     "telemetry_idle_keep",
