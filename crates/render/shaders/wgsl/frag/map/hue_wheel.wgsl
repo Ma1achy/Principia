@@ -4,6 +4,7 @@
 // @about Direction as hue, length as chroma.
 // @maps a vector's x and y
 // @glyph name
+// @picture gradient "#ed86a7 #ee8f63 #cba63a #86bd67 #1dc5ae #2ebbe8 #8ba6fd #ca91e3 #ed86a7"
 // @mode 6
 // @input v
 // @port v "Vector" accepts vector | position required

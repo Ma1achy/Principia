@@ -5,6 +5,7 @@
 // @about The inputs multiplied in linear RGB: the colour keeps its own L structure.
 // @maps colours and values
 // @glyph dropdown
+// @picture text "×"
 fn combine(ctx: Ctx) -> vec3<f32> {
     var out = ctx.inputs[0].xyz;
     for (var k = 1u; k < 8u; k = k + 1u) {

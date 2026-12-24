@@ -84,5 +84,6 @@
       }
     ]
   },
-  "name": "Voronoi 6"
+  "name": "Voronoi 6",
+  "shows": "direction"
 }

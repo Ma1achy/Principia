@@ -26,6 +26,7 @@ use super::sim_config::{
     SimConfig, Window,
 };
 use super::sim_uniforms::SimUniforms;
+use crate::deep::{morph, switchover};
 use crate::quadtree::cache::{QuadKey, Source};
 use crate::quadtree::{holds_window, QuadAddress, ViewMap};
 
@@ -44,6 +45,9 @@ pub struct BuildConstants {
     pub r_pole: f64,
     /// `δ_dep`, the closure's departure threshold: it decides the departed bit, `closure_min` and `closure_step`.
     pub delta_dep: f64,
+    /// Which starts come from a quad's patch and not their own decode: the level a patch is tried from, what its miss is
+    /// multiplied by and the rounding it allows (`crate::deep::switchover`), and a morph's miss (`crate::deep::morph`).
+    pub patch: [f64; 4],
 }
 
 impl BuildConstants {
@@ -55,6 +59,12 @@ impl BuildConstants {
             eta: kernel::regularisation::sync::eta::<f64>(),
             r_pole: R_POLE.number(),
             delta_dep: DELTA_DEP.number(),
+            patch: [
+                f64::from(switchover::SWITCH_LEVEL),
+                switchover::BOUND,
+                switchover::ROUNDING,
+                morph::MISS,
+            ],
         }
     }
 }
@@ -78,9 +88,10 @@ impl Build {
             eta,
             r_pole,
             delta_dep,
+            patch,
         } = c;
         let mut bytes = uniforms.sim_key_bytes();
-        for x in [eta, r_pole, delta_dep] {
+        for x in [eta, r_pole, delta_dep].into_iter().chain(patch) {
             bytes.extend(x.to_bits().to_be_bytes());
         }
         Self {

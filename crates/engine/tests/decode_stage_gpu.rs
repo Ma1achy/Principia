@@ -745,7 +745,7 @@ fn check_mode(flag_of_linearised: u32) {
     assert!(
         w.tags.iter().all(|&t| t == UNWRITTEN)
             && w.ic.iter().chain(&w.descriptors).all(|&x| x == nan),
-        "the kernel wrote under DECODE_MODE linearised, whose path lands in M6"
+        "the kernel wrote under DECODE_MODE linearised, which the CPU expands"
     );
     let w = stage
         .dispatch(h.device(), h.queue(), &chart, flags(DecodeMode::Full), &uv)
@@ -756,7 +756,9 @@ fn check_mode(flag_of_linearised: u32) {
     );
     let refused = stage.run(h.device(), h.queue(), &chart, DecodeMode::Linearised, &uv);
     assert!(
-        refused.as_ref().is_err_and(|e| e.0.contains("lands in M6")),
+        refused
+            .as_ref()
+            .is_err_and(|e| e.0.contains("expanded on the CPU")),
         "the host dispatched a linearised quad: {refused:?}"
     );
     assert!(
@@ -1711,7 +1713,7 @@ fn tanh_entry(@builtin(global_invocation_id) id: vec3<u32>) {
     // ── DECODE_MODE on the GPU: bit 0 of the flags word ─────────────────────────────────────────────────────────────
 
     /// Under each flags word, the kernel writes every sample, bit for bit the decode under 0, where the `DECODE_MODE` bit
-    /// `mode` (bit 0) is 0, and writes nothing where it is 1 (the linearised path lands in M6), whatever the other 31 bits
+    /// `mode` (bit 0) is 0, and writes nothing where it is 1 (a patch is expanded on the CPU), whatever the other 31 bits
     /// are.
     fn check_flags(mode: u32, words: &[u32]) {
         let h = harness();

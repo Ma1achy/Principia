@@ -18,6 +18,8 @@
 //! - `@glyph <glyph>`, one of [`Glyph`]'s words: `name`, `dropdown`, `swatches` (optionally `"<control group>"`,
 //!   the colour controls of that group as chips, or of the group a choice naming it has chosen, else every colour
 //!   control), `ramp`, `gradient` (the first gradient control) and `none`.
+//! - `@picture <picture>`, one of [`Pictogram`]'s words: `text "<up to 4 characters>"`, `steps "<#rrggbb> …"`,
+//!   `gradient "<#rrggbb> …"` and `lines "<x>,<y> <x>,<y> … | …"`, the points in the unit square, y up.
 //! - `@mode <n>`: the map is one of the map modes, the `n`th.
 //! - `@control <uniform> <control> "<label>" [in "<group>"] [order <integer>]`, one per uniform at most, the uniform
 //!   declared anywhere in the source by `@uniform`. The controls are [`Control`]'s: `slider` (a scalar with a range),
@@ -58,7 +60,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use super::grammar::{self, CONTROLS, FORMATS, GLYPHS, SUBTYPES};
+use super::grammar::{self, CONTROLS, FORMATS, GLYPHS, PICTURES, SUBTYPES};
 use super::{Uniform, UniformType};
 use crate::lex::{is_line_break, is_space, tokens, Tok};
 
@@ -80,6 +82,19 @@ pub enum Glyph {
     Gradient,
     /// Nothing.
     None,
+}
+
+/// The small picture beside a node's name in a list and on a dropdown's face.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Pictogram {
+    /// A few letters.
+    Text(String),
+    /// Flat colours side by side, sRGB.
+    Steps(Vec<[u8; 3]>),
+    /// Colours run into each other, evenly spaced, sRGB.
+    Gradient(Vec<[u8; 3]>),
+    /// Lines through points of the unit square, y up.
+    Lines(Vec<Vec<[f32; 2]>>),
 }
 
 /// The control a uniform is edited with.
@@ -269,6 +284,7 @@ pub struct Described {
     pub maps: Option<String>,
     /// The glyph and its line.
     pub glyph: Option<(Glyph, usize)>,
+    pub picture: Option<Pictogram>,
     /// Its place among the map modes, where it is one.
     pub mode: Option<u32>,
     pub controls: Vec<ControlLine>,
@@ -334,6 +350,10 @@ pub(super) fn read(
         "glyph" => {
             twice(out.glyph.is_some())?;
             out.glyph = Some((glyph(rest)?, line));
+        }
+        "picture" => {
+            twice(out.picture.is_some())?;
+            out.picture = Some(picture(rest)?);
         }
         "mode" => {
             twice(out.mode.is_some())?;
@@ -577,6 +597,55 @@ fn port(rest: &str, line: usize) -> Result<PortLine, Refusal> {
         optional: optional.unwrap_or(false),
         unit,
         line,
+    })
+}
+
+fn picture(rest: &str) -> Result<Pictogram, Refusal> {
+    let mut c = Cursor(rest);
+    let word = c.word().map_or_else(|| refuse("expected a picture"), Ok)?;
+    if grammar::find(PICTURES, word).is_none() {
+        let known = grammar::list(PICTURES);
+        return refuse(format!("`{word}` is no picture: {known}"));
+    }
+    let said = c.quoted()?;
+    if !c.done() {
+        return refuse("nothing may follow the picture");
+    }
+    let colours = || -> Result<Vec<[u8; 3]>, Refusal> {
+        let colour = |s: &str| {
+            let hex = s.strip_prefix('#').filter(|h| h.len() == 6)?;
+            // `from_str_radix` would take a sign.
+            if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            let [_, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+            Some([r, g, b])
+        };
+        let all: Option<Vec<_>> = said.split_whitespace().map(colour).collect();
+        all.filter(|c| !c.is_empty())
+            .map_or_else(|| refuse("a colour is `#rrggbb`, one or more"), Ok)
+    };
+    Ok(match word {
+        "steps" => Pictogram::Steps(colours()?),
+        "gradient" => Pictogram::Gradient(colours()?),
+        "lines" => {
+            let unit = |s: &str| s.parse().ok().filter(|v| (0.0..=1.0).contains(v));
+            let point = |s: &str| {
+                let (x, y) = s.split_once(',')?;
+                Some([unit(x)?, unit(y)?])
+            };
+            let line = |s: &str| {
+                let points: Option<Vec<[f32; 2]>> = s.split_whitespace().map(point).collect();
+                points.filter(|p| p.len() > 1)
+            };
+            let lines: Option<Vec<_>> = said.split('|').map(line).collect();
+            Pictogram::Lines(lines.map_or_else(
+                || refuse("a line is two points or more, each `<x>,<y>` from 0 to 1"),
+                Ok,
+            )?)
+        }
+        _ if (1..=4).contains(&said.chars().count()) => Pictogram::Text(said),
+        _ => return refuse("a picture's text is one to four characters"),
     })
 }
 

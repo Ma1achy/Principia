@@ -20,7 +20,7 @@ use engine::field::{Cpu, Field, FieldBackend, Outcome, Stored};
 use engine::presets;
 
 use super::mock_stain_preview::{graph, on_stain, select};
-use super::support::{click, frame_texts, rejects, settle_lines};
+use super::support::{choose, click, frame_texts, rejects, settle_lines};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::cli::real::open_capture;
@@ -332,7 +332,7 @@ fn an_edit_in_the_editor_recolours_the_preview_and_the_figure() {
     app.view.mode = Mode::Stain;
     let _ = h.frame(&mut app, Vec::new());
     select(&mut app, &mut h, PALETTE);
-    click(&mut h, &mut app, "Margin");
+    choose(&mut h, &mut app, crate::stain::SHADER, "Margin");
     let _ = h.frame(&mut app, Vec::new());
     assert_eq!(
         graph(&app).node(PALETTE).map(|n| &n.occupant),
@@ -369,7 +369,7 @@ fn with_auto_recompile_off_the_picture_waits_for_recompile() {
     let first = picture(&mut app, &mut h, &canvas, Mode::Stain);
     click(&mut h, &mut app, "auto-recompile");
     select(&mut app, &mut h, PALETTE);
-    click(&mut h, &mut app, "Margin");
+    choose(&mut h, &mut app, crate::stain::SHADER, "Margin");
     let _ = h.frame(&mut app, Vec::new());
     let waiting = picture(&mut app, &mut h, &canvas, Mode::Stain);
     assert!(waiting == first, "drawn before its recompile");
@@ -422,7 +422,7 @@ fn a_broken_node_keeps_the_last_picture_and_is_named() {
     named(&p);
     assert!(frame_texts(&mut h, &mut app)
         .iter()
-        .any(|t| t == "Problems · 1"));
+        .any(|t| t.starts_with("1 problem · ")));
     set(&mut app, "vec3<f32>(0.5)");
     let sound = picture(&mut app, &mut h, &canvas, Mode::Stain);
     assert!(sound != first, "the sound node is drawn");

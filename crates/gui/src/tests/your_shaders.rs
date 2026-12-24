@@ -5,7 +5,7 @@
 //!   a control reaches both its ends, and at least 50 do.
 //! - Save as a node, clicked and typed, makes one file whose defaults are the node's values bit for bit, changes no other
 //!   file and leaves the stain as it was. A refusal is shown in the engine's words and writes nothing.
-//! - Code typed in Node WGSL changes nothing until applied; applied to code that is not yours it is in the stain, through
+//! - Code typed in the Edit WGSL dialog changes nothing until applied; applied to code that is not yours it is in the stain, through
 //!   saving and opening it, and in no file; saved as a node it is that shader; reverted it is the shipped one.
 //! - The names being typed for a save are shown while the node holds the code they are for, edited or not, and not over
 //!   another's.
@@ -59,8 +59,8 @@ use crate::mock::stain::{content as mock_content, default_graph, COMBINER};
 use crate::shaders::{dir_for, Home, Shaders};
 use crate::side::{EngineSide, MockSide};
 use crate::stain::{
-    self, controls, library as drawer, yours, Content, Out, Regions, View, EDIT_WGSL, INSPECTOR,
-    LIBRARY, REVERT,
+    self, controls, library as drawer, yours, Content, Out, Regions, EDIT_WGSL, INSPECTOR, LIBRARY,
+    REVERT,
 };
 
 const NONE: Modifiers = Modifiers::NONE;
@@ -272,7 +272,7 @@ fn save_as(app: &mut Mock, h: &mut Headless, name: &str, id: &str) {
 /// Shows the node selected as code and types `text` over it.
 fn type_code(app: &mut Mock, h: &mut Headless, text: &str) {
     click_on(app, h, EDIT_WGSL);
-    assert_eq!(app.stain.view, View::Node);
+    assert_eq!(app.stain.editing, app.stain.selected());
     type_in(app, h, yours::CODE, text);
 }
 
@@ -304,13 +304,10 @@ fn drawn(app: &mut Mock, h: &mut Headless, text: &str) -> bool {
     frame_texts(h, app).iter().any(|t| t.contains(text))
 }
 
-/// The library row named `name`, with its group.
+/// The groups of the shaders called `name` a node can be given.
 fn row(c: &Content, name: &str) -> Vec<&'static str> {
-    let groups = c.library.iter();
-    groups
-        .filter(|g| g.rows.iter().any(|r| r.name == name))
-        .map(|g| g.title)
-        .collect()
+    let named = c.choices.iter().filter(|c| c.name == name);
+    named.map(|c| stain::intern(&c.described.group)).collect()
 }
 
 // ── Settings ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -366,13 +363,32 @@ fn move_controls(
         .collect();
     all_parts(&own, &mut parts);
     let mut moves = 0;
+    let controls = content(app).described[&node].controls.clone();
+    let own = sections.iter().flat_map(|s| &s.controls);
+    let places: Vec<(ScopeId, usize)> = own.map(|(k, p)| (p.scope.id, *k)).collect();
     for part in &parts {
         for times in [1e6, -1e6] {
             let now = graph(app).clone();
             let c = content(app);
             let mut out = Out::default();
             match &part.act {
-                controls::Act::Open | controls::Act::Type | controls::Act::Fold(_) => continue,
+                controls::Act::Open => continue,
+                controls::Act::Drop => {
+                    let of = places.iter().find(|(id, _)| *id == part.scope.id);
+                    let c = &controls[of.expect("its control").1];
+                    let options = controls::options(c);
+                    let end = match times > 0.0 {
+                        true => options.iter().rfind(|(item, _)| !item.disabled),
+                        false => options.first(),
+                    };
+                    let mut next = now.clone();
+                    let value = vec![end.expect("an option").1];
+                    next.set_param(node, &c.uniform, value).expect("set");
+                    out.edits.extend((next != now).then_some(SetField {
+                        edit: Edit::Render(RenderField::StainGraph(next)),
+                        no_history: false,
+                    }));
+                }
                 controls::Act::Step(_) => {
                     let adjust = Adjust {
                         scope: part.scope.id,
@@ -663,7 +679,6 @@ fn an_edit_to_code_that_is_not_yours_stays_in_the_stain_until_saved() {
     let text = format!("{shipped}{mark}\n");
     type_code(&mut app, &mut h, &text);
     assert_eq!(graph(&app), &g, "typing is no edit");
-    assert!(drawn(&mut app, &mut h, "typed, not applied"));
     let depth0 = depth(&app);
     click_on(&mut app, &mut h, yours::APPLY);
     assert_eq!(depth(&app), depth0 + 1, "one undoable edit");
@@ -1040,9 +1055,9 @@ fn a_stain_loaded_is_offered_what_the_last_was_kept_from() {
     });
     // A stain loaded, then one whose nodes have the same ids.
     let c = content(&mut app);
-    let loads = c.graphs.iter().position(Option::is_some).expect("a stain");
+    let loads = 1;
     click_on(&mut app, &mut h, stain::ROW_IDS[loads]);
-    assert_eq!(Some(graph(&app)), c.graphs[loads].as_ref());
+    assert_eq!(graph(&app), &c.graphs[loads]);
     hold(&mut app, &mut h, &g, PALETTE);
     offered(&mut app, &mut h);
     // A load undone.
@@ -1218,15 +1233,10 @@ fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
     // Listed: a row in its own group, beside ours where ours has it, every one of ours where it was.
     let (c, plain) = (content(&mut app), mock_content(graph(&app)));
     let check = |c: &Content| {
-        assert_eq!(row(c, "Outcome palette").len(), 1);
+        assert_eq!(row(c, "Outcome palette").len(), 2);
         assert_eq!(row(c, "Warm"), ["Colour"]);
         assert_eq!(row(c, "Post"), ["Of mine"]);
-        let group = c
-            .library
-            .iter()
-            .find(|g| g.title == "Colour")
-            .expect("the group");
-        let named = group.rows.iter().filter(|r| r.name == "Outcome palette");
+        let named = c.choices.iter().filter(|r| r.name == "Outcome palette");
         let from: Vec<&str> = named.map(|r| r.from.as_str()).collect();
         assert_eq!(
             from,
@@ -1241,7 +1251,11 @@ fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
                 (drawer::row(&plain, k), want)
             );
         }
-        assert_eq!(c.modes, plain.modes + 3);
+        // The library is of whole stains: a shader of yours is no row of it, and is on the shelf below.
+        assert_eq!(c.modes, plain.modes);
+        let mut mine: Vec<&str> = c.yours.shaders.iter().map(|(n, _)| n.as_str()).collect();
+        mine.sort_unstable();
+        assert_eq!(mine, ["Outcome palette", "Post", "Warm"]);
         let kinds = [(NodeKind::Map, "Warm"), (NodeKind::Map, "Post")];
         for (slot, name) in kinds {
             assert!(c.choices.iter().any(|c| c.slot == slot && c.name == name));
@@ -1249,28 +1263,21 @@ fn a_shader_of_yours_is_listed_beside_ours_and_drawn_as_ours_is() {
     };
     check(&c);
     rejects("the library without them", || check(&plain));
-    // Picked as ours are: the choice's chip, one edit.
+    // Picked as ours are: from the shader's dropdown, one edit.
     hold(&mut app, &mut h, &default_graph(), PALETTE);
     let c = content(&mut app);
     let n = graph(&app).node(PALETTE).expect("the palette").clone();
-    let k = stain::choices(&n, &c)
-        .iter()
-        .position(|c| c.name == "Warm")
-        .expect("offered");
-    click_on(&mut app, &mut h, stain::CHOICE_IDS[k]);
+    assert!(stain::choices(&n, &c).iter().any(|c| c.name == "Warm"));
+    click_on(&mut app, &mut h, stain::SHADER);
+    let _ = h.frame(&mut app, vec![Event::Text("warm".into())]);
+    press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
+    settle(&mut app, &mut h);
     assert_eq!(id(graph(&app), PALETTE).as_deref(), Some("me/warm"));
     assert!(drawn(
         &mut app,
         &mut h,
         "yours · me/warm · by Someone · version 1 · map/warm.wgsl"
     ));
-    // And found by the filter.
-    app.stain.library.filter = "warm".into();
-    let c = content(&mut app);
-    let shown = drawer::visible(&c, &app.stain.library);
-    assert!(shown
-        .iter()
-        .any(|i| matches!(i, drawer::Item::Row(_, "Warm"))));
 }
 
 // ── Off the frame ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1471,9 +1478,7 @@ fn the_folder_is_in_the_platforms_data_directory() {
 fn without_a_folder_nothing_is_saved_and_the_editor_says_so() {
     let (mut app, mut h) = on_stain(mock_app());
     assert!(!app.shaders.present());
-    let says = |app: &mut Mock, h: &mut Headless| {
-        assert!(drawn(app, h, "there is no folder for them here"))
-    };
+    let says = |app: &mut Mock, h: &mut Headless| assert!(drawn(app, h, "no folder"));
     says(&mut app, &mut h);
     app.stain.canvas.selection = [PALETTE].into();
     let _ = h.frame(&mut app, Vec::new());

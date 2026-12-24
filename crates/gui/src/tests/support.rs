@@ -10,6 +10,9 @@ use engine::contract::sim_config::{
     Slice, SliceFrame, Window, Z_Q3,
 };
 
+use eframe::egui::{Key, Modifiers};
+use engine::contract::view_ui::KeyMode;
+
 use crate::app::App;
 use crate::capture::{PIXELS_PER_POINT, SIZE};
 use crate::headless::{Headless, Name};
@@ -155,6 +158,34 @@ pub fn click_scope<S: EngineSide>(headless: &mut Headless, app: &mut App<S>, id:
     for events in crate::capture::click(rect.center()) {
         let _ = headless.frame(app, events);
     }
+}
+
+/// Opens the dropdown scope `id` by a click, types `text` into its search and picks the first row found by Enter.
+pub fn choose<S: EngineSide>(headless: &mut Headless, app: &mut App<S>, id: &str, text: &str) {
+    click_scope(headless, app, id);
+    // A frame opens it, one places it, one gives its search the keys.
+    for _ in 0..2 {
+        let _ = headless.frame(app, Vec::new());
+    }
+    let typed = eframe::egui::Event::Text(text.to_owned());
+    let _ = headless.frame(app, vec![typed]);
+    press(headless, app, Key::Enter, Modifiers::NONE);
+    let _ = headless.frame(app, Vec::new());
+}
+
+/// Sets the control the focus is on by the keys alone: Enter flips it, or opens a dropdown, whose next row ↓ and Enter
+/// pick, or goes into a number, which → steps.
+pub fn step_focused(headless: &mut Headless, app: &mut App<MockSide>) {
+    press(headless, app, Key::Enter, Modifiers::NONE);
+    if app.stain.drop.is_some() {
+        let _ = headless.frame(app, Vec::new());
+        press(headless, app, Key::ArrowDown, Modifiers::NONE);
+        press(headless, app, Key::Enter, Modifiers::NONE);
+    } else if app.view.focus.mode == KeyMode::Interaction {
+        press(headless, app, Key::ArrowRight, Modifiers::NONE);
+        press(headless, app, Key::Enter, Modifiers::NONE);
+    }
+    let _ = headless.frame(app, Vec::new());
 }
 
 /// Asserts that `check` panics: the check can fail on the input it was given (R-176's control, run in the test).

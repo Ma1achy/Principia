@@ -1306,7 +1306,7 @@
   - TASK-M5-04
 - id: TASK-M6-08
   milestone: C6
-  title: 'The decoder switchover and AT_F32_FLOOR: DECODE_MODE, collapse detection, the linear-path uniform'
+  title: 'The decoder switchover and AT_F32_FLOOR: which starts come from a patch, and where f32 runs out'
   depends_on:
   - TASK-M6-01
   - TASK-M6-02

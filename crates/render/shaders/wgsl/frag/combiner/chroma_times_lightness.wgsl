@@ -4,6 +4,7 @@
 // @about The value scales the colour's OKLab chroma; lightness and hue stay.
 // @maps colour · value
 // @glyph dropdown
+// @picture text "C×"
 fn combine(ctx: Ctx) -> vec3<f32> {
     let rgb = ctx.inputs[0].xyz;
     if (ctx.input_count < 2u) { return rgb; }

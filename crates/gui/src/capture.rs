@@ -93,6 +93,8 @@ pub enum Step {
     Decoder,
     /// Show this view on the Stain canvas, as its toggle's button does.
     View(crate::stain::View),
+    /// Open the Edit WGSL dialog on the node selected.
+    EditWgsl,
     /// Click the mock's brightness node's title on the Stain canvas ([`brightness_point`]) and press Delete: it is set
     /// to None and drawn ghosted.
     RemoveBrightness,
@@ -452,7 +454,7 @@ pub const STEPS: [(&str, Step); 71] = [
     ("compass_case_badge", Step::Compass(CompassCase::Badge)),
     ("decoder", Step::Decoder),
     ("pipeline_wgsl", Step::View(crate::stain::View::Pipeline)),
-    ("node_wgsl", Step::View(crate::stain::View::Node)),
+    ("edit_wgsl", Step::EditWgsl),
     ("remove_brightness", Step::RemoveBrightness),
     ("select_wire", Step::SelectWire),
     ("open_palette", Step::OpenPalette),
@@ -869,6 +871,7 @@ fn play<S: crate::side::EngineSide>(
             app.manifold.compass.mode = case.parameters().2;
         }
         Step::View(view) => app.stain.view = *view,
+        Step::EditWgsl => app.stain.editing = app.stain.selected(),
         Step::RemoveBrightness => {
             frames.extend(click(brightness_point(layout, PIXELS_PER_POINT)));
             frames.extend(key(Key::Delete, Modifiers::NONE));

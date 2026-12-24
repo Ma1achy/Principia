@@ -442,8 +442,8 @@ impl<V: DecodeVariant> DecodeStage<V> {
     }
 
     /// Decodes `uv` with `chart` under `mode` toward the energy target `e_star` (`None` off, R-25), on the GPU: each
-    /// point's `(m, r, p)`, `ICDescriptor` and `DEGENERATE` tag, in order. The linearised decoder lands in M6
-    /// (REQ-DEC-033), so `DecodeMode::Linearised` is refused; a tag word the kernel never writes, a sample it left
+    /// point's `(m, r, p)`, `ICDescriptor` and `DEGENERATE` tag, in order. No GPU stage
+    /// expands a patch ([`crate::deep`] does, on the CPU), so `DecodeMode::Linearised` is refused; a tag word the kernel never writes, a sample it left
     /// unwritten among them, is an error.
     pub fn run_with(
         &self,
@@ -471,7 +471,7 @@ impl<V: DecodeVariant> DecodeStage<V> {
     ) -> Result<Vec<DecodeOut<f32>>, ComputeError> {
         if mode != DecodeMode::Full {
             return Err(ComputeError(
-                "DECODE_MODE linearised: the linearised decoder lands in M6 (deep_zoom §2; REQ-DEC-033)"
+                "DECODE_MODE linearised: a patch is expanded on the CPU, never by the GPU's decode"
                     .to_owned(),
             ));
         }

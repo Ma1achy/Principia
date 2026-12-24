@@ -2393,8 +2393,8 @@ mod numeric_view_template_controls {
             expected = "`dE_max`'s view draws the \"not yet\" style",
             check_all(&mutated(
                 "dE_max",
-                "Its colouring is the numeric template",
-                "Its colouring, debug_not_yet(ctx.frag_xy), is the numeric template"
+                "on the ramp of its scale",
+                "debug_not_yet(ctx.frag_xy) on the ramp of its scale"
             ))
         );
     }

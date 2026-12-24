@@ -19,7 +19,7 @@
         "id": 3,
         "kind": "map",
         "occupant": {
-          "custom": "// x → R, y → B, G = 0.\nfn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].x, 0.0, ctx.inputs[0].y); }\n"
+          "custom": "// x → R, y → B, G = 0.\n// @picture gradient \"#000000 #ff0000 #ff00ff #0000ff\"\nfn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].x, 0.0, ctx.inputs[0].y); }\n"
         },
         "params": {}
       }

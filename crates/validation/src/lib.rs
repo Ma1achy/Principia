@@ -47,6 +47,7 @@ pub mod nsub_bucket;
 pub mod oklab;
 pub mod pair_table;
 pub mod parity;
+pub mod patch_admission;
 pub mod paths;
 pub mod projection_parity;
 pub mod prop;

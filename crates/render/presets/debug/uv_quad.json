@@ -19,7 +19,7 @@
         "id": 3,
         "kind": "map",
         "occupant": {
-          "custom": "// The field's first two components as R and G, B = 0.\nfn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].xy, 0.0); }\n"
+          "custom": "// The field's first two components as R and G, B = 0.\n// @picture gradient \"#000000 #ff0000 #ffff00 #00ff00\"\nfn colour(ctx: Ctx) -> vec3<f32> { handles_validity(); return vec3<f32>(ctx.inputs[0].xy, 0.0); }\n"
         },
         "params": {}
       }

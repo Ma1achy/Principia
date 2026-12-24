@@ -4,6 +4,7 @@
 // @about The first input where the mask reaches the threshold, else the second.
 // @maps where · else · mask
 // @glyph dropdown
+// @picture text "◐"
 // @uniform threshold: f32 = 0.5 [0.0, 1.0]
 // @control threshold slider "Threshold"
 fn combine(ctx: Ctx) -> vec3<f32> {

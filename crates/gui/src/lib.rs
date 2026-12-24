@@ -178,7 +178,10 @@ mod tests {
     mod saved_latent_chart;
     mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
+    mod stain_key;
     mod stain_off_thread;
+    mod stain_preview_field;
+    mod stain_status;
     mod state_map_legend;
     mod state_map_never_a_gap;
     pub(crate) mod support;

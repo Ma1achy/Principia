@@ -282,11 +282,11 @@ fn the_capture_shoots_the_origin_slice() {
 
 // ── a refused horizon is shown where the picture would be ────────────────────────────────────────────────────────
 
-/// Panics unless the app on the real engine, its horizon set to `t` then back to the one it started at, shows what the criterion
+/// Panics unless the app on the real engine, on page `mode`, its horizon set to `t` then back to the one it started at, shows what the criterion
 /// says. At `t = 300`, past the cap of 200: the message "horizon 300 · cap 200" is drawn, `failure` holds it, no frame
 /// panics, and the horizon edit was taken (the sim key reads 300, so the setting stays editable). Back at the start: no
 /// message, no failure. At a `t` the engine runs, the first half of this fails, which is the control.
-fn check_refused_horizon_shown(t: f64) {
+fn check_refused_horizon_shown(t: f64, mode: Mode) {
     use super::support::{frame_texts, headless};
     use engine::contract::set_field::{Edit, SetField, SimField};
     use engine::contract::sim_config::Horizon;
@@ -297,6 +297,7 @@ fn check_refused_horizon_shown(t: f64) {
         .following(crate::real::paced::Paced::new())
         .tracing_hover_inline();
     let mut app = App::new(side, FORMAT);
+    app.view.mode = mode;
     let mut h = headless();
     let set = |app: &mut App<RealSide>, t: f64| {
         app.set_field(SetField {
@@ -338,10 +339,12 @@ fn check_refused_horizon_shown(t: f64) {
 
 #[test]
 fn a_refused_horizon_is_shown_where_the_picture_would_be_and_the_app_runs_on() {
-    check_refused_horizon_shown(300.0);
-    rejects("a horizon the engine runs", || {
-        check_refused_horizon_shown(150.0)
-    });
+    for mode in [Mode::Explore, Mode::Stain] {
+        check_refused_horizon_shown(300.0, mode);
+        rejects("a horizon the engine runs", || {
+            check_refused_horizon_shown(150.0, mode)
+        });
+    }
 }
 
 // ── the quad on the screen ────────────────────────────────────────────────────────────────────────────────────────
@@ -1148,6 +1151,7 @@ mod contours {
 
 use engine::contract::display;
 use engine::contract::set_field::{Edit, RenderField, SetField};
+use engine::contract::view_ui::Mode;
 use engine::first_slice::Quad as SliceQuad;
 use engine::hover::{trace, HoverKey};
 

@@ -1,8 +1,6 @@
-// A structural view (debug_tooling_plan §F; colour_composition §6, "§F structural views → `ctx.quad` presets";
-// REQ-TOOL-026; TASK-M1-13), the suspect-fraction view: `ctx.quad.suspect_frac`, §3.7's `suspect_fraction`, a fraction,
-// on Viridis over the fixed [0, 1] (`RANGE_AUTO` 0), or the measured range; it flags the integration-floor quads
-// (debug_tooling_plan §F). It reads quad metadata, not payload. A lane the raster did not place (`shade_sample`) holds
-// the absence NaN, or its bits in a u32 member, and draws `debug_invalid`'s hatch (R-136).
+// The fraction of the quad's samples that are suspect, on Viridis: it finds the quads at the integrator's floor. The
+// ramp spans [0, 1], or the measured range with `RANGE_AUTO` 1. A quad with no value holds NaN here, which draws the
+// hatch.
 // @name s_suspect
 // @group Debug · structure
 // @about The fraction of the quad's samples that are suspect.

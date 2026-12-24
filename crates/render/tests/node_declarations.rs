@@ -3,7 +3,7 @@
 //! palette's swatches are its colour controls, and the worked example parses and assembles.
 
 use render::assemble::{
-    self, AssembleError, Control, Declaration, Glyph, Kind, Node, Occupant, Stain, Tier,
+    self, AssembleError, Control, Declaration, Glyph, Kind, Node, Occupant, Pictogram, Stain, Tier,
 };
 use render::codegen::Slot;
 use render::colour::defaults::{self, Resolve};
@@ -119,6 +119,64 @@ negative_control!(
     "with the glyph check lifted, an unknown or empty glyph is accepted",
     expected = "is not refused",
     check_owned(&unchecked(&glyph_cases()))
+);
+
+fn picture_cases() -> Vec<(String, usize)> {
+    let refused = [
+        "mosaic \"x\"",
+        "text",
+        "text \"\"",
+        "text \"five!\"",
+        "steps \"\"",
+        "steps \"red\"",
+        "gradient \"#12345\"",
+        "gradient \"#1234567\"",
+        "gradient \"#+12345\"",
+        "lines \"0,0\"",
+        "lines \"0,0 1,1.5\"",
+        "lines \"0,0 1,NaN\"",
+        "lines \"0,0 1,1 |\"",
+        "text \"a\" extra",
+    ];
+    refused
+        .map(|p| (format!("{HEAD}// @picture {p}\n"), 4))
+        .into()
+}
+
+#[test]
+fn declarations_refuse_an_unknown_or_malformed_picture() {
+    check_owned(&picture_cases());
+}
+
+negative_control!(
+    declarations_refuse_an_unknown_or_malformed_picture,
+    "with the picture check lifted, an unknown or malformed picture is accepted",
+    expected = "is not refused",
+    check_owned(&unchecked(&picture_cases()))
+);
+
+/// Pass criterion: each kind of picture is read as what it says, and the line changes no code key.
+fn check_picture(line: &str, want: Option<Pictogram>) {
+    let d = Declaration::parse(&format!("{HEAD}// @picture {line}\n")).expect("it parses");
+    assert_eq!(d.described.picture, want, "`{line}`");
+}
+
+#[test]
+fn declarations_read_each_picture() {
+    use Pictogram::*;
+    check_picture("text \"1−×\"", Some(Text("1−×".into())));
+    let two = vec![[0xde, 0x2d, 0x2d], [0, 0, 255]];
+    check_picture("steps \"#de2d2d #0000ff\"", Some(Steps(two.clone())));
+    check_picture("gradient \"#de2d2d  #0000ff\"", Some(Gradient(two)));
+    let lines = vec![vec![[0.0, 1.0], [0.5, 0.25]], vec![[0.0, 0.0], [1.0, 1.0]]];
+    check_picture("lines \"0,1 .5,.25 | 0,0 1,1\"", Some(Lines(lines)));
+}
+
+negative_control!(
+    declarations_read_each_picture,
+    "a picture read as another kind must fail",
+    expected = "`text \"ab\"`",
+    check_picture("text \"ab\"", Some(Pictogram::Text("a".into())))
 );
 
 fn malformed_cases() -> Vec<(String, usize)> {

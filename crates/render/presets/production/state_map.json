@@ -37,5 +37,6 @@
       }
     ]
   },
-  "name": "State map"
+  "name": "State map",
+  "shows": "outcomes"
 }
