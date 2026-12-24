@@ -1903,11 +1903,23 @@ validation::negative_control!(
 
 // ----- the check allocates nothing per frame for a valid trace -----
 
-/// Counts the allocations made on each thread, so tests running in parallel don't see each other's.
+/// Counts the allocations made on each thread and the bytes it holds, so tests running in parallel don't see each
+/// other's.
 struct CountingAlloc;
 
 thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    static HELD: Cell<isize> = const { Cell::new(0) };
+}
+
+/// The bytes this thread has allocated and not freed, less those it freed for another: what a value holds is the
+/// difference across its making, where one thread makes and frees all of it.
+pub(crate) fn held_bytes() -> isize {
+    HELD.with(Cell::get)
+}
+
+fn count_held(bytes: isize) {
+    let _ = HELD.try_with(|n| n.set(n.get() + bytes));
 }
 
 fn count_allocation() {
@@ -1919,23 +1931,27 @@ fn count_allocation() {
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         count_allocation();
+        count_held(layout.size() as isize);
         // SAFETY: the caller's guarantees for `layout` are `System.alloc`'s.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         count_allocation();
+        count_held(layout.size() as isize);
         // SAFETY: as for `alloc`.
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         count_allocation();
+        count_held(new_size as isize - layout.size() as isize);
         // SAFETY: `ptr` came from this allocator, which is `System`'s, with `layout`.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        count_held(-(layout.size() as isize));
         // SAFETY: as for `realloc`.
         unsafe { System.dealloc(ptr, layout) }
     }

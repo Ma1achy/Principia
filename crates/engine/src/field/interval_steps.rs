@@ -6,8 +6,11 @@
 // The plan is unclear here; chose accepted steps because the payload's own total counts them, so the intervals' counts
 // add up to it.
 
-use super::{Cancel, FieldError, Kept, Stored, NO_STEPS};
+use super::{Cancel, FieldError, Kept, Step, Stored, NO_STEPS};
 use crate::checkerboard::Checker;
+
+/// A landing, the samples' totals there and the steps of the interval that ends there, empty where they were not counted.
+type Totals = (u32, Vec<u32>, Vec<u32>);
 
 /// A kept march that also gives each landing's interval steps ([the module](self)): [`Stored::steps`] of every landing
 /// it stores, but under a checker, whose texels last marched two landings back, and outside the chart's domain, where
@@ -19,10 +22,14 @@ use crate::checkerboard::Checker;
 /// A landing cancelled on the way keeps the totals it was to be counted from, so it is counted when it is asked for
 /// again: the march then stands on it, and the landing before can't be read any more. One cancelled in the first of two
 /// goes keeps none: the march may then stand on the landing before, and that one, asked for next, is not counted.
+///
+/// A share at a time ([`Kept::step`]) the two goes are calls of their own, and which one is in hand is read from where
+/// the march stands and the totals held. Don't leave `step` to the trait's default: it marches a landing whole, on the
+/// worker pool a page has not got.
 pub struct Counted {
     inner: Box<dyn Kept>,
-    /// The last landing whose texels all stand on it, their totals there and the steps of the interval that ends there.
-    last: Option<(u32, Vec<u32>, Vec<u32>)>,
+    /// The last landing whose texels all stand on it.
+    last: Option<Totals>,
     #[cfg(feature = "controls")]
     forgets: bool,
 }
@@ -53,6 +60,37 @@ impl Counted {
         #[cfg(not(feature = "controls"))]
         false
     }
+
+    /// The landing asked for, where its steps are counted.
+    fn counts(&self, landing: Option<u32>, checker: Option<Checker>) -> Option<u32> {
+        let at = landing.unwrap_or(self.top());
+        let checkered = checker.is_some() && landing.is_some_and(|k| k > 0);
+        (!checkered && at <= self.top() && !self.outside()).then_some(at)
+    }
+
+    /// The landing before `at`, where the march has still to be read there before it goes on to `at`.
+    fn first_go(&self, at: u32) -> Option<u32> {
+        let held = |k: u32| self.last.as_ref().is_some_and(|l| l.0 == k);
+        at.checked_sub(1)
+            .filter(|&k| !held(k) && !held(at) && self.stands().is_none_or(|s| s <= k))
+    }
+
+    /// Gives `stored`, the records at `at`, their steps, and keeps its totals.
+    fn count(&mut self, at: u32, stored: &mut Stored) {
+        let now = totals(stored);
+        let steps = match self.last.take() {
+            Some((k, _, steps)) if k == at && steps.len() == now.len() => Some(steps),
+            Some((k, before, _)) if k + 1 == at => Some(
+                now.iter()
+                    .zip(before)
+                    .map(|(n, b)| n.checked_sub(b).unwrap_or(NO_STEPS))
+                    .collect(),
+            ),
+            _ => (at == 0).then(|| vec![0; now.len()]),
+        };
+        self.last = steps.clone().map(|s| (at, now, s));
+        stored.steps = steps;
+    }
 }
 
 fn totals(stored: &Stored) -> Vec<u32> {
@@ -78,44 +116,59 @@ impl Kept for Counted {
         checker: Option<Checker>,
         cancel: &Cancel,
     ) -> Result<Option<Stored>, FieldError> {
-        let at = landing.unwrap_or(self.top());
-        let checkered = checker.is_some() && landing.is_some_and(|k| k > 0);
-        if checkered || at > self.top() || self.outside() {
+        let Some(at) = self.counts(landing, checker) else {
             self.last = None;
             return self.inner.to_checkered(landing, checker, cancel);
-        }
-        let mut last = self.last.take();
+        };
         let mut go = cancel.clone();
-        if let Some(before) = at.checked_sub(1) {
-            let held = |k: u32| last.as_ref().is_some_and(|l| l.0 == k);
-            if !held(before) && !held(at) && self.stands().is_none_or(|k| k <= before) {
-                go = cancel.part();
-                let Some(stored) = self.inner.to(Some(before), &go)? else {
-                    return Ok(None);
-                };
-                last = Some((before, totals(&stored), Vec::new()));
-            }
+        if let Some(before) = self.first_go(at) {
+            self.last = None;
+            go = cancel.part();
+            let Some(stored) = self.inner.to(Some(before), &go)? else {
+                return Ok(None);
+            };
+            self.last = Some((before, totals(&stored), Vec::new()));
         }
         let Some(mut stored) = self.inner.to_checkered(landing, None, &go)? else {
-            if !self.forgets() {
-                self.last = last;
+            if self.forgets() {
+                self.last = None;
             }
             return Ok(None);
         };
-        let now = totals(&stored);
-        let steps = match last {
-            Some((k, _, steps)) if k == at => Some(steps),
-            Some((k, before, _)) if k + 1 == at => Some(
-                now.iter()
-                    .zip(before)
-                    .map(|(n, b)| n.checked_sub(b).unwrap_or(NO_STEPS))
-                    .collect(),
-            ),
-            _ => (at == 0).then(|| vec![0; now.len()]),
-        };
-        self.last = steps.clone().map(|s| (at, now, s));
-        stored.steps = steps;
+        self.count(at, &mut stored);
         Ok(Some(stored))
+    }
+
+    /// The count never reads as whole: a share cannot tell a job's one go from its second.
+    fn step(
+        &mut self,
+        landing: Option<u32>,
+        checker: Option<Checker>,
+        work: u64,
+        cancel: &Cancel,
+    ) -> Result<Step, FieldError> {
+        let Some(at) = self.counts(landing, checker) else {
+            self.last = None;
+            return self.inner.step(landing, checker, work, cancel);
+        };
+        let go = cancel.part();
+        if let Some(before) = self.first_go(at) {
+            self.last = None;
+            let step = self.inner.step(Some(before), None, work, &go)?;
+            self.last = step.stored.map(|s| (before, totals(&s), Vec::new()));
+            // The second go is the next call's, so that a page reads its clock between them.
+            return Ok(Step {
+                work: step.work,
+                stored: None,
+            });
+        }
+        let mut step = self.inner.step(landing, None, work, &go)?;
+        if let Some(stored) = &mut step.stored {
+            self.count(at, stored);
+        } else if cancel.is_set() && self.forgets() {
+            self.last = None;
+        }
+        Ok(step)
     }
 
     fn texels(&self) -> &[u32] {
