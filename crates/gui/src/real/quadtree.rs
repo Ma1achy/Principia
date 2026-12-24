@@ -164,11 +164,12 @@ pub fn span_rect(map: &engine::quadtree::ViewMap, span: [f64; 4]) -> [f64; 4] {
 
 /// How many quads the grid of `n × n` texel quads may hold: [`MAX_QUADS`], or fewer where the cache's byte budget (a quad
 /// the view shows must not be evicted by another it shows, or each frame computes again) or the canvas's `max_samples`
-/// (one picture of all of them) would be passed. At least one.
+/// (one picture of all of them) would be passed. At least the four a view across a corner of the grid needs: don't
+/// allow fewer, or no level covers that view and [`level_within`] runs off the coarsest.
 pub fn max_quads(n: usize, budget: usize, max_samples: usize) -> usize {
     let per = engine::quadtree::cache::quad_bytes(n).max(1);
     MAX_QUADS
         .min(budget / per)
         .min(max_samples / n.saturating_mul(n).max(1))
-        .max(1)
+        .max(engine::memory::budget::least_leaves())
 }

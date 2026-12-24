@@ -732,16 +732,14 @@ const SIM_KEY: [&str; 1] = ["sim_key_version"];
 /// bit the table holds, so it is not hashed; and the survey's quad side, which lane marches a sample, which changes no bit
 /// either; the dispatch chunk's work bound and a call's fixed cost, which split a march and change no bit; the interval's
 /// step cap, which changes a march only past a cap hit, and a capped march says so in its own `budget_bits` bit 31; and
-/// the quad cache's byte budget, which decides which quads stay resident and no bit one holds; and the march's worker
-/// count and first stride, which decide which thread marches a quad and in what order its samples are, and no bit one
-/// holds; and the kept marches' byte budget, which decides which quads march from 0 and no bit one holds; and the
+/// the march's worker count and first stride, which decide which thread marches a quad and in what order its samples are,
+/// and no bit one holds; and the kept marches' byte budget, which decides which quads march from 0 and no bit one holds; and the
 /// survey's tile side, which decides which dispatch marches a slot, and no bit it writes; and the telemetry file's idle
 /// thinning, which decides which frame records are written.
-const SCHEDULING: [&str; 11] = [
+const SCHEDULING: [&str; 10] = [
     "forward_table_chunk",
     "survey_quad_side",
     "survey_tile_side",
-    "quad_cache_bytes",
     "dispatch_chunk_substeps",
     "dispatch_chunk_work",
     "dispatch_call_work",
@@ -752,12 +750,18 @@ const SCHEDULING: [&str; 11] = [
 ];
 
 /// The memory estimate's: the counts of render targets, the process's fixed part and the fit's margin, which decide
-/// whether a view is offered and no bit it holds, so they are not hashed.
-const MEMORY: [&str; 4] = [
+/// whether a view is offered and no bit it holds, so they are not hashed; and the quad cache's cap, where its pressure
+/// begins, the memory taken for a device that reports none and a page's share of a machine's, which decide which quads
+/// are resident.
+const MEMORY: [&str; 8] = [
     "display_targets",
     "render_targets",
     "memory_fixed_bytes",
     "memory_fit_margin",
+    "memory_cap_fraction",
+    "memory_pressure_onset",
+    "memory_assumed_bytes",
+    "memory_page_share",
 ];
 
 /// The blend chart's and path's: the mass hold's step bound, the patched quad's bound and the fold indicator's area

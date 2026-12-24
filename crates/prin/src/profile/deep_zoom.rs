@@ -18,6 +18,7 @@ use engine::contract::profile::{
 use engine::contract::sim_config::{Horizon, Plane, SimConfig};
 use engine::exact;
 use engine::field_service::Body;
+use engine::memory::{budget, device::Available};
 use engine::quadtree::cache::{QuadCache, QuadKey, Source};
 use engine::quadtree::grid::{assemble, cell_bodies, Grid};
 use engine::quadtree::march::Stepped;
@@ -136,7 +137,8 @@ impl Zoom {
             },
             band: QuadBand::new(BAND.0, BAND.1).ok_or("the band is under an octave")?,
             level: None,
-            cache: QuadCache::default(),
+            // A device that reports nothing, so a profile's evictions are the same on every machine.
+            cache: QuadCache::with_budget(budget::cap(Available::assumed().bytes)),
             source: Stepped::new(SAMPLES_A_FRAME),
             in_flight: Vec::new(),
         })

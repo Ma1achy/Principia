@@ -268,11 +268,20 @@ fn real_play_draws_every_landing() {
     );
 }
 
+/// The least cache whose budget lets a view of the root and its four children, each its centre and one copy, be held at
+/// the landing shown and the one coming in: less than four landings of it.
+fn two_landings() -> usize {
+    let quad = engine::quadtree::cache::quad_bytes(N);
+    let quads = (1..)
+        .find(|quads| engine::memory::budget::leaves_within(quads * quad, N, 2) >= 4)
+        .expect("a cache that holds it");
+    assert!(quads < 4 * 5 * 2, "nothing would be let go");
+    quads * quad
+}
+
 fn check_refined(wait: u64, adapt: impl FnOnce(RealSide) -> RealSide) {
-    // One landing of the view is the root and its four children, each its centre and one copy.
-    let landing = 5 * 2 * engine::quadtree::cache::quad_bytes(N);
     let mut rig = Rig::new(started(1.0), |s| {
-        adapt(s.play_waiting(Duration::from_secs(wait))).with_cache_of(landing * 3 / 2)
+        adapt(s.play_waiting(Duration::from_secs(wait))).with_cache_of(two_landings())
     });
     rig.app.windows.run.refine = true;
     rig.app.windows.run.quality.custom.e = 1;
@@ -450,11 +459,10 @@ enum Back {
 }
 
 fn check_back_to_zero(back: Back, ahead: bool) {
-    let landing = 5 * 2 * engine::quadtree::cache::quad_bytes(N);
     let source = Threaded::with_workers(Arc::new(Hiding { ahead }), 2);
     let mut rig = Rig::on(started(0.5), source, N, |s| {
         s.play_waiting(Duration::from_secs(60))
-            .with_cache_of(landing * 3 / 2)
+            .with_cache_of(two_landings())
     });
     rig.app.windows.run.refine = true;
     rig.app.windows.run.quality.custom.e = 1;
