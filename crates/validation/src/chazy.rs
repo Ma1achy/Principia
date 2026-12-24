@@ -261,6 +261,25 @@ pub fn two_stage() -> State {
     )
 }
 
+/// §5.5's transient overlap state: equal masses, bodies 0 and 1 at `(0, ∓0.5)` separating
+/// along y with pair `K/U = 6.75` (unbound), body 2 at `(10, 0)`, `ρ = 10`, receding radially with outer `K/U = 0.5`.
+/// `E ≈ +0.628`; the hierarchy step's gate passes but its pair is unbound and its outer body bound, so `classify`
+/// falls through to transient.
+pub fn transient_overlap() -> State {
+    let m = THIRDS;
+    let mu = m[0] * m[1] / (m[0] + m[1]);
+    // K/U = 6.75 at d = 1: ½ μ v_rel² = 6.75 m_0 m_1.
+    let v_rel = (2.0 * 6.75 * m[0] * m[1] / mu).sqrt();
+    let mb = m[0] + m[1];
+    let mu_out = m[2] * mb / (m[2] + mb);
+    let v_out = (2.0 * 0.5 * (m[2] * mb / 10.0) / mu_out).sqrt();
+    State::com(
+        m,
+        [[0.0, -0.5], [0.0, 0.5], [10.0, 0.0]],
+        [[0.0, -0.5 * v_rel], [0.0, 0.5 * v_rel], [v_out, 0.0]],
+    )
+}
+
 /// The equilateral directions scaled: positions `pos ×` and velocities `vel ×` them (§12.1's flying-apart, transient
 /// and at-rest states).
 pub fn equilateral_state(pos: f64, vel: f64) -> State {

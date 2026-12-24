@@ -237,13 +237,18 @@ where
     [f64s, f32s]
 }
 
-/// The perturbed construction's decode of `chart` at `(s, t)`, natively at f32 ([`Perturb::KMinNotSubtracted`]).
-fn perturbed<C: InvariantChart<Param = f32>>(chart: &C, s: f32, t: f32) -> DecodeOut<f32> {
+/// The construction's decode of `chart` at `(s, t)`, natively at f32, perturbed where asked ([`Perturb`]).
+fn native<C: InvariantChart<Param = f32>>(
+    chart: &C,
+    [s, t]: [f32; 2],
+    perturb: Option<Perturb>,
+) -> DecodeOut<f32> {
     let targets = chart.invariant().targets(s, t);
-    let mut blocks = InvariantBlocks::<Defaults, f32>::new(
-        targets.lz,
-        targets.k + targets.lz * targets.lz / 2.0,
-    );
+    let extra = match perturb {
+        Some(Perturb::KMinNotSubtracted) => targets.lz * targets.lz / 2.0,
+        None => 0.0,
+    };
+    let mut blocks = InvariantBlocks::<Defaults, f32>::new(targets.lz, targets.k + extra);
     let d = dec::decode_with(&mut blocks, &chart.map(s, t).z);
     DecodeOut {
         ic: d.ic,
@@ -253,9 +258,9 @@ fn perturbed<C: InvariantChart<Param = f32>>(chart: &C, s: f32, t: f32) -> Decod
 }
 
 /// Measures one frozen configuration on the chart variant `V`, its widening `wide` the f64 reference, the decodes the
-/// GPU's, or the perturbed construction's.
+/// GPU's, or with no device the construction's natively at f32, perturbed where asked.
 fn measure_one<V, W>(
-    h: Option<(&GpuHarness, &DecodeStage<V>)>,
+    h: Result<(&GpuHarness, &DecodeStage<V>), Option<Perturb>>,
     chart: &V::Chart,
     wide: &W,
     n: u32,
@@ -267,13 +272,10 @@ where
 {
     let points = grid(n);
     let outs: Vec<DecodeOut<f32>> = match h {
-        Some((h, stage)) => stage
+        Ok((h, stage)) => stage
             .run(h.device(), h.queue(), chart, DecodeMode::Full, &points)
             .map_err(|e| e.to_string())?,
-        None => points
-            .iter()
-            .map(|p| perturbed(chart, p[0], p[1]))
-            .collect(),
+        Err(perturb) => points.iter().map(|p| native(chart, *p, perturb)).collect(),
     };
     let key = physics_key();
     let reference = points
@@ -338,7 +340,7 @@ where
     };
     if input.perturb.is_some() {
         let out = charts()
-            .map(|(c, w)| measure_one::<V, W>(None, &c, &w, input.grid))
+            .map(|(c, w)| measure_one::<V, W>(Err(input.perturb), &c, &w, input.grid))
             .collect::<Result<_, _>>()?;
         return Ok((
             out,
@@ -349,9 +351,34 @@ where
     let stage =
         DecodeStage::<V>::new(h.device(), wgsl, FastMath::default()).map_err(|e| e.to_string())?;
     let out = charts()
-        .map(|(c, w)| measure_one::<V, W>(Some((&h, &stage)), &c, &w, input.grid))
+        .map(|(c, w)| measure_one::<V, W>(Ok((&h, &stage)), &c, &w, input.grid))
         .collect::<Result<_, _>>()?;
     Ok((out, h.adapter_info().to_string()))
+}
+
+/// `input`'s worst measures with no device, the construction natively at f32, perturbed where `input` asks.
+pub fn measure_native(input: &Input) -> Result<Measurement, String> {
+    fn over<V, W>(input: &Input, (chart, wide): Charts<V::Chart, W>) -> Result<Vec<Field>, String>
+    where
+        V: DecodeVariant,
+        V::Chart: InvariantChart<Param = f32> + UniformChart,
+        W: InvariantChart<Param = f64> + ChartDecode,
+    {
+        input
+            .frozen
+            .iter()
+            .map(|f| {
+                let c = invariant_of(f);
+                measure_one::<V, W>(Err(input.perturb), &chart(c), &wide(widen(&c)), input.grid)
+                    .map(|m| m.field)
+            })
+            .collect()
+    }
+    let fields = match input.chart {
+        Which::LzE => over::<InvariantLEDefaults, _>(input, (InvariantLE, InvariantLE))?,
+        Which::LzK => over::<InvariantLKDefaults, _>(input, (InvariantLK, InvariantLK))?,
+    };
+    Ok(measure(&fields))
 }
 
 /// The `invariant-gradient` gate.

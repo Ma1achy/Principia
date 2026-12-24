@@ -512,7 +512,7 @@ negative_control!(
 /// since TASK-M3-41), the hatch's numbers, the hue
 /// wheel's, the diverging fields' `x₀` (TASK-M7-05) and the custom-stop ramp's OKLab bound (TASK-M7-11). None decides
 /// a stored bit, so none is hashed (dd_generation_root §3.8, "The hash").
-const PRESENTATION: [&str; 46] = [
+const PRESENTATION: [&str; 48] = [
     "log_floor_d_min",
     "log_floor_dE_max",
     "log_floor_dE_reg_max",
@@ -559,6 +559,8 @@ const PRESENTATION: [&str; 46] = [
     "chart_slot_disp_span",
     "chart_slot_tile_same",
     "chart_slot_tile_left",
+    "lut_sphere_kappa",
+    "lut_sphere_tolerance",
 ];
 
 /// The calibrations the register holds: the M1 gate's (R-433), `r_pole`, the pole hold's radius, a march parameter that
@@ -575,9 +577,9 @@ const PRESENTATION: [&str; 46] = [
 /// decides whether `C` rescales, not what a stored bit means; and the arctangent generator's `arctan_sum_bits`
 /// (TASK-M2-26), whose values write the same file across their range, and which no stored bit depends on; and the
 /// closure's departure threshold `delta_dep` (TASK-M3-11; REQ-VAL-055), which decides which value `closure_min`,
-/// `closure_step` and the departed bit take, not what their bits mean, as `r_pole` does for `θ̃`. None is among the
+/// `closure_step` and the departed bit take, not what their bits mean, as `r_pole` does for `θ̃`; and the two cross-checks' tolerances, tests'. None is among the
 /// entries §3.8 hashes ("The hash"), so none is hashed.
-const CALIBRATIONS: [&str; 20] = [
+const CALIBRATIONS: [&str; 22] = [
     "r_pole",
     "n_norm_tol",
     "shape_vec_js_tol",
@@ -586,6 +588,8 @@ const CALIBRATIONS: [&str; 20] = [
     "lock_tolerance",
     "lock_solve_tolerance",
     "near_match_tolerance",
+    "invariant_gradient_tol_eps",
+    "welford_slope_tol_eps",
     "decode_sanity",
     "zero_class",
     "literature_import_tol",
@@ -732,32 +736,43 @@ const SIM_KEY: [&str; 1] = ["sim_key_version"];
 /// bit the table holds, so it is not hashed; and the survey's quad side, which lane marches a sample, which changes no bit
 /// either; the dispatch chunk's work bound and a call's fixed cost, which split a march and change no bit; the interval's
 /// step cap, which changes a march only past a cap hit, and a capped march says so in its own `budget_bits` bit 31; and
-/// the quad cache's byte budget, which decides which quads stay resident and no bit one holds; and the march's worker
-/// count and first stride, which decide which thread marches a quad and in what order its samples are, and no bit one
-/// holds; and the kept marches' byte budget, which decides which quads march from 0 and no bit one holds; and the
+/// the march's worker count, which decides which thread marches a quad, and no bit one holds; and the kept marches' byte
+/// budgets, which decide which quads march from 0 and no bit one holds; and the
 /// survey's tile side, which decides which dispatch marches a slot, and no bit it writes; and the telemetry file's idle
-/// thinning, which decides which frame records are written.
-const SCHEDULING: [&str; 11] = [
+/// thinning, which decides which frame records are written; and the GPU's jobs in flight and the readback's poll interval,
+/// which decide when a quad's words are read and no bit of them; and the measurement grid's sides, which decide how many
+/// samples a statistic takes and no bit of one.
+const SCHEDULING: [&str; 14] = [
     "forward_table_chunk",
     "survey_quad_side",
     "survey_tile_side",
-    "quad_cache_bytes",
     "dispatch_chunk_substeps",
     "dispatch_chunk_work",
     "dispatch_call_work",
     "march_workers",
+    "gpu_jobs_in_flight",
+    "readback_poll_micros",
+    "measure_grid_side",
+    "measure_quad_side",
     "kept_march_bytes",
-    "march_first_stride",
+    "page_kept_march_bytes",
     "telemetry_idle_keep",
 ];
 
 /// The memory estimate's: the counts of render targets, the process's fixed part and the fit's margin, which decide
-/// whether a view is offered and no bit it holds, so they are not hashed.
-const MEMORY: [&str; 4] = [
+/// whether a view is offered and no bit it holds, so they are not hashed; and the quad cache's cap, where its pressure
+/// begins, the memory taken for a device that reports none and a page's share of a machine's, which decide which quads
+/// are resident; and the bytes a lock boxes, which a budget counts.
+const MEMORY: [&str; 9] = [
     "display_targets",
     "render_targets",
     "memory_fixed_bytes",
     "memory_fit_margin",
+    "memory_cap_fraction",
+    "memory_pressure_onset",
+    "memory_assumed_bytes",
+    "memory_page_share",
+    "lock_box_bytes",
 ];
 
 /// The blend chart's and path's: the mass hold's step bound, the patched quad's bound and the fold indicator's area
@@ -818,6 +833,13 @@ const CHAZY: [&str; 4] = [
     "chazy_h_far",
     "chazy_os_ratio",
     "chazy_delta",
+];
+
+/// The Chazy time stains' calibrations: how a class is drawn, never a stored bit, so they are not hashed.
+const CHAZY_TIME: [&str; 3] = [
+    "chazy_decided_pale",
+    "chazy_decided_dark",
+    "chazy_unchanged_dim",
 ];
 
 /// The hover trace's sampling and fade numbers, the CPU / GPU comparison's two marks and the Inspector's two-path
@@ -889,6 +911,7 @@ fn schema_version_hashes_the_registers_stored_bits_entries() {
                 || REFINE.contains(&k.name)
                 || DEEP.contains(&k.name)
                 || CHAZY.contains(&k.name)
+                || CHAZY_TIME.contains(&k.name)
                 || JACOBI_AC.contains(&k.name)
                 || TRACE.contains(&k.name)
                 || MEMBRANE.contains(&k.name)

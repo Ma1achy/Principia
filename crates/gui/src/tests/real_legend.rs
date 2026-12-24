@@ -307,7 +307,7 @@ fn real_legend_a_capture_shows_the_keys_it_draws() {
 }
 
 /// A quad source that never delivers: the window's first frames, before any quad lands.
-struct Never(u64);
+pub(super) struct Never(pub(super) u64);
 
 impl QuadSource for Never {
     fn submit(&mut self, _: &Request) -> JobId {

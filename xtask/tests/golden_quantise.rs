@@ -549,7 +549,7 @@ mod fragment_quantise {
                 let bits: Vec<String> =
                     values.iter().map(|v| format!("{}u", v.to_bits())).collect();
                 src.push_str(&format!(
-                    "var<private> QA_{y}_{c}: array<u32, 256> = array<u32, 256>({});\n",
+                    "const QA_{y}_{c}: array<u32, 256> = array<u32, 256>({});\n",
                     bits.join(", ")
                 ));
             }

@@ -4,7 +4,12 @@
 //!
 //! **Criterion, written before the run.** Over a seeded sweep of chart points on the latent plane in both frames, on the
 //! sphere's both hemispheres, and every status, 0 of the colours differ in their bits, the colour node given the view's
-//! window as the host gives it. Control: the slot's default base taken as other than the one-to-one gradient fails.
+//! window as the host gives it. Controls: the slot's default base taken as other than the one-to-one gradient, and the
+//! sphere's points each one unit in the last place off, fail.
+//!
+//! **The sphere's points** are read as bits from `data/state_map_sphere_points.txt`, 400 seeded and uniform. Don't compute
+//! them here: the record's `sinf` and `cosf` are neither the correctly rounded values nor the pinned libm's (each differs
+//! at 9 of the 400), and a platform's own can change with the optimisation level.
 //!
 //! The criterion first counted every case. After the first run, the simplex's drawn points (on, left, past the edge)
 //! were taken out of the count: the baseline drew them with the plane's map, and the slot gives the simplex its own by
@@ -20,6 +25,7 @@ use render::chart_position::{
 use validation::negative_control;
 
 const BASELINE: &str = include_str!("data/state_map_default_baseline.txt");
+const SPHERE_POINTS: &str = include_str!("data/state_map_sphere_points.txt");
 const BACKGROUND: [f32; 3] = [0.01, 0.02, 0.03];
 const ENDED: [f32; 3] = [0.6926, 0.2379, 0.0113];
 
@@ -37,9 +43,23 @@ fn seeded(n: usize) -> Vec<f32> {
         .collect()
 }
 
+/// The sphere's points `n̂`, from their stored bits.
+fn sphere_points() -> Vec<[f32; 3]> {
+    SPHERE_POINTS
+        .lines()
+        .map(|l| {
+            let n: Vec<f32> = l
+                .split(' ')
+                .map(|h| f32::from_bits(u32::from_str_radix(h, 16).expect("a coordinate's bits")))
+                .collect();
+            [n[0], n[1], n[2]]
+        })
+        .collect()
+}
+
 /// Each case's colour, one line a case: its label and the colour's bits in hex, or `none`; and whether it changes by
 /// design (a point the simplex's map draws, or a View-frame left axis under a negative half-width).
-fn record(params: &NodeParams) -> Vec<(String, bool)> {
+fn record(params: &NodeParams, sphere_points: &[[f32; 3]]) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     let r = seeded(20000);
     let mut at = 0;
@@ -136,14 +156,11 @@ fn record(params: &NodeParams) -> Vec<(String, bool)> {
         target: TARGET_SPHERE,
         ..base
     };
-    for i in 0..400 {
-        let z = 2.0 * next() - 1.0;
-        let phi = std::f32::consts::TAU * next();
-        let rr = (1.0 - z * z).max(0.0).sqrt();
+    for (i, &n) in sphere_points.iter().enumerate() {
         let smp = Sample {
             state: 1,
             forbidden: false,
-            n: [rr * phi.cos(), rr * phi.sin(), z],
+            n,
         };
         let none = Placed {
             point: [0.0; 2],
@@ -159,8 +176,8 @@ fn record(params: &NodeParams) -> Vec<(String, bool)> {
     out
 }
 
-fn check(params: &NodeParams) {
-    let now = record(params);
+fn check(params: &NodeParams, sphere_points: &[[f32; 3]]) {
+    let now = record(params, sphere_points);
     if std::env::var_os("PRINCIPIA_BLESS_STATE_MAP").is_some() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -197,15 +214,37 @@ fn check(params: &NodeParams) {
 
 #[test]
 fn state_map_default_bitwise() {
-    check(&NodeParams::default());
+    check(&NodeParams::default(), &sphere_points());
 }
 
-negative_control!(
-    state_map_default_bitwise,
-    "the default taken as other than the record's must fail",
-    expected = "State map colours differ",
-    check(&NodeParams {
-        gradient: 2,
-        ..NodeParams::default()
-    })
-);
+mod control_state_map_default_gradient {
+    use super::*;
+    negative_control!(
+        state_map_default_bitwise,
+        "the default taken as other than the record's must fail",
+        expected = "State map colours differ",
+        check(
+            &NodeParams {
+                gradient: 2,
+                ..NodeParams::default()
+            },
+            &sphere_points()
+        )
+    );
+}
+
+mod control_state_map_default_points {
+    use super::*;
+    negative_control!(
+        state_map_default_bitwise,
+        "the sphere's points one unit off, as another platform's sine and cosine leave some, must fail",
+        expected = "State map colours differ",
+        {
+            let off: Vec<[f32; 3]> = sphere_points()
+                .into_iter()
+                .map(|[x, y, z]| [x.next_up(), y.next_up(), z])
+                .collect();
+            check(&NodeParams::default(), &off)
+        }
+    );
+}

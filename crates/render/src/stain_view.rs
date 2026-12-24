@@ -48,6 +48,7 @@ use crate::headless::{read_back, Image, Target};
 use crate::pipeline_cache::{
     bytes, CompileError, FrameInputs, NodeKey, PipelineCache, RequestError, Requested,
 };
+use crate::sample_lane::Lane;
 
 pub use crate::assemble::Stain;
 
@@ -83,6 +84,9 @@ pub struct Records<'a> {
     pub word: &'a [u8],
     /// The `ICDescriptor` buffer's elements.
     pub ic: &'a [u8],
+    /// Each sample's steps in the interval that ends at the records' landing, one u32 a sample
+    /// ([`crate::interval_steps`]), where they are known.
+    pub steps: Option<&'a [u8]>,
 }
 
 /// The size in bytes of one element of the ledger's struct `name`.
@@ -117,7 +121,13 @@ impl Records<'_> {
                 ));
             }
         }
-        Ok(())
+        match self.steps.map(<[u8]>::len) {
+            Some(len) if len != samples * 4 => Err(format!(
+                "the interval steps are {len} B; {samples} samples of 4 B are {} B",
+                samples * 4
+            )),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -142,6 +152,8 @@ pub struct StainView {
     inputs: FrameInputs,
     place: Place,
     uploads: u64,
+    /// Whether a Chazy lane is set for the records held.
+    chazy: bool,
     /// The canvas background, 8-bit sRGB.
     background: [u8; 3],
     /// The copies of each sample the records hold, at least 1.
@@ -205,6 +217,7 @@ impl StainView {
             inputs,
             place,
             uploads: 0,
+            chazy: false,
             background: crate::present::CANVAS_BACKGROUND_SRGB8,
             copies,
             blur: Vec::new(),
@@ -237,6 +250,7 @@ impl StainView {
     }
 
     /// Replaces the field's records with `records`, of the same size and tier: new buffers, bound with the next draw.
+    /// The Chazy lane goes with the old records: until [`StainView::set_chazy`], no sample is measured.
     /// Refused, the old records kept, for records of another length.
     pub fn set_records(&mut self, records: Records<'_>) -> Result<(), String> {
         let [w, h] = self.size;
@@ -261,8 +275,35 @@ impl StainView {
         self.render
             .set_sim(buffer("stain view simstate", records.simstate), word);
         self.render.set_ic(buffer("stain view ic", records.ic));
+        self.render.set_lane(Lane::Steps, records.steps);
+        if self.chazy {
+            self.render.set_lane(Lane::Chazy, None);
+            self.chazy = false;
+        }
         self.uploads += 1;
         Ok(())
+    }
+
+    /// Sets the Chazy lane of the records held ([`crate::chazy_lane::bytes`]), an element a sample in the records'
+    /// order. Refused, the lane as it was, for another length.
+    pub fn set_chazy(&mut self, lane: &[u8]) -> Result<(), String> {
+        let [w, h] = self.size;
+        let samples = w as usize * h as usize * self.copies as usize;
+        if lane.len() != samples * crate::chazy_lane::STRIDE {
+            return Err(format!(
+                "the Chazy lane is {} B; {samples} samples are {} B",
+                lane.len(),
+                samples * crate::chazy_lane::STRIDE
+            ));
+        }
+        self.render.set_lane(Lane::Chazy, Some(lane));
+        self.chazy = true;
+        Ok(())
+    }
+
+    /// Whether the records held have their Chazy lane.
+    pub fn has_chazy(&self) -> bool {
+        self.chazy
     }
 
     /// How many times records have been uploaded: once at [`StainView::new`] and once per [`StainView::set_records`].

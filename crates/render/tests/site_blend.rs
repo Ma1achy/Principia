@@ -964,7 +964,7 @@ negative_control!(
 
 // ── The drawn node ────────────────────────────────────────────────────────────────────────────────────────────────
 
-mod gpu {
+pub mod gpu {
     use super::*;
     use ledger::gen::prelude;
     use render::pipeline_cache::{block_layout, encode};

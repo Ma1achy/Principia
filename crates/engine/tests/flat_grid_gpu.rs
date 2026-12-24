@@ -2247,6 +2247,69 @@ mod quad_source {
         }
     }
 
+    /// Two different quads asked for before either is polled, each against the same quad marched with nothing beside it,
+    /// every sample's outcome and record bit for bit; `whose` is the lone quad an answer is held to.
+    fn check_two_at_once(whose: fn(usize) -> usize) {
+        const SIDE: usize = 8;
+        let mut source = gpu(false);
+        let anchor = anchor();
+        let asks = [0, 1].map(|i| {
+            let address = QuadAddress { level: 1, i, j: 0 };
+            let quad = Quad { address, n: SIDE };
+            Request {
+                quad,
+                sim: quad.sim(&anchor),
+                key: QuadKey::from(&anchor, &quad, Source::Real(source.device())),
+                checker: None,
+            }
+        });
+        let mut march = |asks: &[Request]| -> Vec<Stored> {
+            // No march kept from the time before, or the second time would only read it again.
+            source.keep(&[]);
+            let jobs: Vec<_> = asks.iter().map(|r| source.submit(r)).collect();
+            let mut got: Vec<Option<Stored>> = jobs.iter().map(|_| None).collect();
+            let end = Instant::now() + WAIT;
+            while got.iter().any(Option::is_none) {
+                for d in source.poll(usize::MAX) {
+                    let at = jobs
+                        .iter()
+                        .position(|j| *j == d.job)
+                        .expect("a job asked for");
+                    match d.result.unwrap_or_else(|e| panic!("{e}")) {
+                        Body::Stored(s) => got[at] = Some(s),
+                        Body::Outcomes { why, .. } => panic!("no records: {why}"),
+                    }
+                }
+                assert!(Instant::now() < end, "the quads were never delivered");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            got.into_iter().flatten().collect()
+        };
+        let alone = [march(&asks[..1]).remove(0), march(&asks[1..]).remove(0)];
+        assert!(alone[0].records != alone[1].records, "the quads are alike");
+        for (i, together) in march(&asks).iter().enumerate() {
+            let alone = &alone[whose(i)];
+            assert!(
+                together.field == alone.field && together.records == alone.records,
+                "a quad marched beside another is not the quad marched alone"
+            );
+        }
+    }
+
+    #[test]
+    fn two_quads_at_once_on_the_gpu_are_each_as_marched_alone() {
+        check_two_at_once(|i| i);
+    }
+
+    validation::negative_control!(
+        two_quads_at_once_on_the_gpu_are_each_as_marched_alone,
+        "the two answers taken for each other",
+        expected = "a quad marched beside another is not the quad marched alone",
+        {
+            check_two_at_once(|i| 1 - i);
+        }
+    );
+
     /// What the agreement counted.
     #[derive(Debug, Default)]
     struct Agreement {

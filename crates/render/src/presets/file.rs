@@ -97,6 +97,7 @@ pub fn group_of(id: &str) -> Option<DebugGroup> {
         "s_depth" | "s_impurity" | "s_state" | "s_spread" | "s_suspect" | "s_priority"
         | "s_coherence" | "s_ancestor_gap" => DebugGroup::QuadStructure,
         "s_cache_age" => DebugGroup::Profiling,
+        "accumulators/interval_steps" => DebugGroup::Profiling,
         r if r.starts_with("derived/total_substeps") => DebugGroup::Profiling,
         _ => DebugGroup::Diagnostic,
     })
@@ -158,6 +159,10 @@ files! {
     Production / "production" / "fate_time_chaos",
     Production / "production" / "outcome_ftle",
     Production / "production" / "outcome_t_end",
+    Production / "production" / "chazy_final_energy",
+    Production / "production" / "chazy_structure_energy",
+    Production / "production" / "chazy_when_decided",
+    Production / "production" / "chazy_just_changed",
     Production / "production" / "state_map",
     Production / "production" / "time_to_event",
     Production / "production" / "ftle",
@@ -173,6 +178,9 @@ files! {
     Production / "production" / "fibonacci",
     Production / "production" / "soft_voronoi",
     Production / "production" / "viridis_sphere",
+    Production / "production" / "collision_distance",
+    Production / "production" / "landmark_cells",
+    Production / "production" / "harmonic_field",
     Debug / "debug" / "uv_screen",
     Debug / "debug" / "uv_quad",
     Debug / "debug" / "coordinate_uv",

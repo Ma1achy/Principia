@@ -651,8 +651,6 @@ struct Whole {
     hold: std::sync::atomic::AtomicBool,
     /// How many held passes were stopped by a cancel.
     stopped: std::sync::atomic::AtomicUsize,
-    /// The centre of each pass's window, in the order the passes began.
-    seen: Mutex<Vec<[f64; 2]>>,
 }
 
 impl FieldBackend for Whole {
@@ -680,10 +678,6 @@ impl FieldBackend for Whole {
     ) -> Result<Option<Stored>, engine::field::FieldError> {
         use std::sync::atomic::Ordering::SeqCst;
         self.entered.fetch_add(1, SeqCst);
-        self.seen
-            .lock()
-            .expect("the seen lock")
-            .push(sim.chart.window.centre);
         while self.hold.load(SeqCst) {
             if cancel.is_set() {
                 self.stopped.fetch_add(1, SeqCst);
@@ -1276,23 +1270,54 @@ fn pan_quads(side: &mut RealSide, anchor: &engine::contract::sim_config::Plane, 
     });
 }
 
+/// A backend that writes down the centre of each pass's window, in the order the passes begin, and marches nothing: it
+/// keeps no records and its outcomes are blank.
+///
+/// Don't march here: only the order is read, and a march runs on a pool of a thread a core. Beside other tests' marches,
+/// each on a pool of its own, the passes then take minutes and reach [`settle`]'s deadline.
+#[derive(Default)]
+struct Order {
+    seen: Mutex<Vec<[f64; 2]>>,
+}
+
+impl FieldBackend for Order {
+    fn field(
+        &self,
+        _: &engine::contract::sim_config::SimConfig,
+        size: [usize; 2],
+    ) -> Result<Field, engine::field::FieldError> {
+        Ok(Field {
+            size,
+            outcomes: vec![Default::default(); size[0] * size[1]],
+        })
+    }
+
+    fn stored(
+        &self,
+        sim: &engine::contract::sim_config::SimConfig,
+        _: [usize; 2],
+    ) -> Result<Stored, engine::field::FieldError> {
+        let centre = sim.chart.window.centre;
+        self.seen.lock().expect("the seen lock").push(centre);
+        Err(engine::field::FieldError::NoRecords)
+    }
+}
+
 /// Pass criteria, written before the run: on the grid of nine quads (the plane zoomed out to twice its side, the cells
 /// -1 to 1), the passes begin nearest the view's centre first: the first pass is the cell holding the centre and each
 /// later pass's window is no nearer the centre than the one before. Control: the cells in row-major order.
 fn check_passes_begin_at_the_centre(row_major: bool) {
-    let backend = Arc::new(Whole::default());
+    let backend = Arc::new(Order::default());
     // One worker: the source starts its jobs in the order they were submitted, which is the order checked. Don't use
     // the register's count: two workers that take the centre and a neighbour in turn reach the backend in either order.
     let (mut side, _canvas) = side_on_source(Threaded::with_workers(backend.clone(), 1));
-    // The order is the property, not the field: a short horizon keeps nine quads marched one at a time cheap.
-    set_horizon(&mut side, 0.5);
     // The first frame anchors the view; the zoom then shows its neighbours.
     frame(&mut side);
     let anchor = side.engine().snapshot().sim.plane;
     zoom_to(&mut side, 2.0);
     settle(&mut side);
-    assert_eq!(entered_by(&backend), 9, "a pass for each of nine quads");
     let mut seen = backend.seen.lock().expect("the seen lock").clone();
+    assert_eq!(seen.len(), 9, "a pass for each of nine quads");
     assert_eq!(
         anchor.q1.map(|x| x * 2.0),
         side.engine().snapshot().sim.plane.q1,

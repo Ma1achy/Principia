@@ -37,14 +37,21 @@ use crate::side::EngineSide;
 
 thread_local! {
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+    static LARGEST: Cell<usize> = const { Cell::new(0) };
 }
 
 struct Counting;
+
+/// Notes an allocation of `bytes` on this thread.
+fn note_size(bytes: usize) {
+    let _ = LARGEST.try_with(|l| l.set(l.get().max(bytes)));
+}
 
 // SAFETY: every call forwards to `System`, which upholds `GlobalAlloc`'s contract.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let _ = ALLOCATIONS.try_with(|c| c.set(c.get() + 1));
+        note_size(layout.size());
         unsafe { System.alloc(layout) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -52,12 +59,20 @@ unsafe impl GlobalAlloc for Counting {
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         let _ = ALLOCATIONS.try_with(|c| c.set(c.get() + 1));
+        note_size(new_size);
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
+
+/// The bytes of the largest single allocation `op` makes on this thread, granted or refused.
+pub(super) fn largest_allocation(op: impl FnOnce()) -> usize {
+    LARGEST.set(0);
+    op();
+    LARGEST.get()
+}
 
 fn allocations(op: impl FnOnce()) -> usize {
     let before = ALLOCATIONS.with(Cell::get);

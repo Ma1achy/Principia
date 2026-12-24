@@ -51,6 +51,7 @@ use crate::assemble::{
 };
 use crate::compositor::{checked, full_target_vertex, LAYER_FORMAT};
 use crate::custom::{settle, Settled};
+use crate::sample_lane::{Lane, LANES};
 
 /// A node's identity across edits, the caller's (the engine's stable node id): what the per-node last-valid state is
 /// kept by. It is not in the canonical form or the key.
@@ -412,13 +413,15 @@ impl CompiledStain {
         }))
     }
 
-    /// The bind group 2: the frame's block, and the target chart's decode uniform `projection` where the stain reads
-    /// Chart position's projection ([`crate::chart_position::binds`]).
+    /// The bind group 2: the frame's block, the target chart's decode uniform `projection` where the stain reads
+    /// Chart position's projection ([`crate::chart_position::binds`]), and each of `lanes`, in [`Lane::ALL`]'s order,
+    /// where it reads that ([`Lane::binds`]).
     pub fn frame_group(
         &self,
         device: &wgpu::Device,
         frame: &wgpu::Buffer,
         projection: &wgpu::Buffer,
+        lanes: &[wgpu::Buffer; LANES],
     ) -> wgpu::BindGroup {
         let mut entries = vec![wgpu::BindGroupEntry {
             binding: 0,
@@ -429,6 +432,14 @@ impl CompiledStain {
                 binding: crate::chart_position::UNIFORM_BINDING,
                 resource: projection.as_entire_binding(),
             });
+        }
+        for (lane, buffer) in Lane::ALL.into_iter().zip(lanes) {
+            if lane.binds(&self.source) {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: lane.binding(),
+                    resource: buffer.as_entire_binding(),
+                });
+            }
         }
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("stain frame"),
@@ -535,6 +546,11 @@ fn objects(
     let mut frame_entries = vec![uniform_entry(0)];
     if crate::chart_position::binds(source) {
         frame_entries.push(uniform_entry(crate::chart_position::UNIFORM_BINDING));
+    }
+    for lane in Lane::ALL {
+        if lane.binds(source) {
+            frame_entries.push(buffer_entry(lane.binding(), read_only));
+        }
     }
     let layout = |label: &str, entries: &[wgpu::BindGroupLayoutEntry]| {
         device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

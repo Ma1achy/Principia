@@ -156,6 +156,7 @@ mod tests {
     mod preview_aspect;
     mod quad_grain_agree;
     mod reachability;
+    mod real_chazy;
     mod real_copies;
     mod real_curved;
     mod real_device_key;
@@ -165,6 +166,7 @@ mod tests {
     mod real_keyboard;
     mod real_legend;
     mod real_lock_compass_time;
+    mod real_memory;
     mod real_navigation;
     mod real_planner;
     mod real_play;
@@ -180,6 +182,7 @@ mod tests {
     mod saved_latent_chart;
     mod saved_tilted_chart_tilt;
     mod scope_tab_order_mock;
+    mod stain_colour_options;
     mod stain_key;
     mod stain_off_thread;
     mod stain_preview_field;

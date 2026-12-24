@@ -94,12 +94,15 @@ FieldRamp {
 - **payload** — any per-pixel kernel output: `state`, `ftle`, `energy_drift`, `Lz_drift`,
   `diffusion`, `d_min`, `word`/hash, decoded-IC quantities (E₀, K₀, V₀, L_z, virial, mass ratios,
   Jacobi ρ magnitudes/ratio/angle, min-pair-dist, …).
-- **geometry-of-n̂** — `n_z`, `‖n̂‖`, azimuth/polar, `stability` = ½(1 − max_j n̂·b̂ⱼ) (BC distance),
-  spherical harmonic `Yℓm(n̂)`, the 3-fold Turing wave-triple, 3-D value-noise octaves.
+- **geometry-of-n̂** — `n_z`, `‖n̂‖`, azimuth/polar, `stability` = ½(1 − max_j n̂·b̂ⱼ) (BC distance, ½ at most),
+  spherical harmonic `Yℓm(n̂)`, the Turing wave-triple, 3-D value-noise octaves.
 - **ctx lanes** — `quad.depth`, `quad.impurity`, `quad.spread`, `quad.priority`, `quad.cache_age`,
   `screen.uv`, `quad.uv`, etc. (§3). This is what dissolves the structural debug views.
-- **derived operators** — `gradient_magnitude(map)` (finite-difference of another colour node —
-  three evaluations at ±ε), `topk_margin(sites)` = `d_1 − d_2` (drives soft-Voronoi/basin edges).
+- **derived operators** — the Slope map, the gradient: how fast a colour or a value changes with n̂ (three evaluations: at n̂
+  and a step along each of two tangents), and the Site margin map, `d_1 − d_2` over the landmarks (drives
+  soft-Voronoi/basin edges).
+
+Each is a node of the graph: a map of the direction wired into it, or, for a landmark, a source of its direction.
 
 **Ramp** (scalar → colour): `lut(name)`, `lerp(c0,c1)`, `diverging(c−,c0,c+)` (through a neutral),
 `bands(field, n, line_col, base)` (a **band-mask**: line colour where the field falls in a periodic
@@ -410,9 +413,9 @@ a uniform array):
   slice axis (or a tilt) touches a `z_μ` dimension the masses are **per-pixel state**, so there is no
   per-slice constant to bake even in principle.
 
-**Hoist optimisation.** When neither basis axis nor any active tilt touches a mass dimension, masses
-are constant across the slice; the codegen detects this and hoists physics sites to uniforms —
-**semantics per-pixel, cost per-slice** when possible, per-pixel otherwise.
+**Cost.** The sites are computed per pixel from the sample's masses whatever the slice: at most three Euler roots of four
+Newton steps each. They are not hoisted to uniforms where the masses are constant, because the code would then
+change with the axes, and a tilt that touches a mass would recompile the stain.
 
 **Preview corollary.** A shape-sphere / equirect preview is a single sphere and therefore renders at
 **one mass point**. Default: the slice-centre masses `z₀`. When a pixel is inspected, the inspected
@@ -885,7 +888,7 @@ the LUT sphere, the CVD method (R-78) and the physics overlay's blob blend are i
 |---|---|
 | VMF OKLAB | six vMF poles at $\{\pm\hat x, \pm\hat y, \pm\hat z\}$, full-OKLab hue table (dd_colouring §3.2) |
 | VMF Okabe–Ito | the same engine with the Okabe–Ito CB-safe hue table |
-| LUT spheres: Viridis, Cividis, Plasma, Magma, Inferno, Twilight, Cool-warm, Principia, Cubehelix | the seamless LUT sphere: 16 LUT samples as equatorial poles, the LUT endpoints at the north and south poles, blended as Eq. 5 in RGB. Twilight is cyclic. Cool-warm is diverging. The Principia palette is indigo → teal → gold. Cubehelix is generated analytically (hue spirals, lightness monotone increasing). **LUT data (R-122):** the published matplotlib tables for Viridis, Cividis, Plasma, Magma, Inferno and Twilight; Cubehelix's reference is the analytic form with dd_colouring §3.8's parameters (s = 0.5, λ = 1.5, h = 1), and matplotlib's cubehelix function, called with the same parameters, is a cross-check only (R-151); Moreland's table for Cool-warm; the Principia palette's stops are the explorer's (`principia_colour_explorer.html` :108, `LUT.principia`, eight stops). |
+| LUT spheres: Viridis, Cividis, Plasma, Magma, Inferno, Twilight, Cool-warm, Principia, Cubehelix | the seamless LUT sphere: 16 LUT samples as equatorial poles, the LUT endpoints at the north and south poles, blended as Eq. 5 in RGB. Twilight is cyclic. Cool-warm is diverging. The Principia palette is indigo → teal → gold. Cubehelix is generated analytically (hue spirals, lightness monotone increasing). **LUT data:** the published tables for Viridis, Plasma, Magma and Inferno (CC0), Cividis from its authors' article (CC0); Twilight is not offered, because no licence for its table is stated that the repository takes; Cubehelix's reference is the analytic form with dd_colouring §3.8's parameters (s = 0.5, λ = 1.5, h = 1), and matplotlib's cubehelix function, called with the same parameters, is a cross-check only (R-151); Moreland's table for Cool-warm; the Principia palette's stops are the explorer's (`principia_colour_explorer.html` :108, `LUT.principia`, eight stops). |
 | Turbo | a 1-D colour LUT from Google's published Turbo table (Mikhailov 2019, Apache-2.0; R-139), shown among the additional colour map modes |
 | Direction cosines | each Cartesian component of $\hat{\mathbf n}$ to its own RGB channel (lightness is not uniform) |
 
@@ -904,20 +907,20 @@ $(\hat{\mathbf n}, \text{params}, \text{palette}) \mapsto [R, G, B]$.
 | | Soft Voronoi | sigmoid blend between the two nearest poles, $t = \sigma(k_s(d_1 - d_2))$ |
 | Lattices | Fibonacci lattice | $N$ golden-angle points, $n_{z,i} = 1 - 2i/(N-1)$, $r_i = \sqrt{1 - n_{z,i}^2}$, $\phi_i = \pi(\sqrt5 - 1)\,i$; golden-angle hue spacing so adjacent cells contrast |
 | | Dot lattice | the Fibonacci points drawn as coloured dots of angular radius $\rho = \cos(1.4/\sqrt N)$ on a dark background |
-| Stripes | Checkerboard | with $\varphi = \arccos n_z$ (polar), $\theta = \operatorname{atan2}(n_y, n_x) + \pi$ (azimuth; R-14's names): even $= (\lfloor f\varphi/\pi\rfloor + \lfloor f\theta/2\pi\rfloor) \bmod 2$; seam-free for integer $f$ |
+| Stripes | Checkerboard | with $\varphi = \arccos n_z$ (polar), $\theta = \operatorname{atan2}(n_y, n_x) + \pi$ (azimuth): even $= (\lfloor f\varphi/\pi\rfloor + \lfloor f\theta/2\pi\rfloor) \bmod 2$; an odd $f$ takes $f + 1$ columns round the equator, since an odd number of alternating columns meets itself at the seam |
 | | Latitude stripes | $\cos(f \arccos n_z) > 0$ (no atan2) |
 | | Longitude stripes | $\sin(f\,\operatorname{atan2}(n_y, n_x)) > 0$ (seamless for integer $f$) |
-| | Truchet mosaic | each patch cell $(c_i, c_j)$ gets a deterministic diagonal split from $h = \operatorname{frac}(\sin(127.1c_i + 311.7c_j)\cdot 43758.5)$; colour by the side of the diagonal |
+| | Truchet mosaic | each patch cell $(c_i, c_j)$ gets a deterministic diagonal split from an integer hash of $(c_i, c_j)$, the same on every GPU; colour by the side of the diagonal |
 | Overlays | Grid overlay | pixels within $\epsilon = 0.04$ of a grid line take the line colour; the base map is unchanged elsewhere |
 | | Iso-hue contours | lines of constant vMF hue $\psi = \operatorname{atan2}(b_{\mathrm{vmf}}, a_{\mathrm{vmf}})$, uniformly spaced in hue |
-| | Gradient magnitude | $\lvert\nabla c\rvert \approx \tfrac12\sqrt{\lVert c(\hat{\mathbf n} + \varepsilon\hat x) - c(\hat{\mathbf n})\rVert^2 + \lVert c(\hat{\mathbf n} + \varepsilon\hat y) - c(\hat{\mathbf n})\rVert^2}$ |
+| | Gradient magnitude | $\lvert\nabla c\rvert \approx \tfrac{1}{\varepsilon\sqrt3}\sqrt{\lVert c(\hat{\mathbf n}_u) - c(\hat{\mathbf n})\rVert^2 + \lVert c(\hat{\mathbf n}_v) - c(\hat{\mathbf n})\rVert^2}$, $\hat{\mathbf n}_u = \cos\varepsilon\,\hat{\mathbf n} + \sin\varepsilon\,\hat u$, with $\hat u$, $\hat v$ unit tangents at $\hat{\mathbf n}$ at right angles: per radian, a grey's its value's. Not $\hat x$ and $\hat y$: at $\hat{\mathbf n} = \hat x$ a step along $\hat x$ changes nothing |
 | | Perlin noise | 4-octave 3-D value noise in Cartesian coordinates (no seam), $v = \sum_{k=0}^{3} 2^{-k}\omega(2^k s\,\hat{\mathbf n}) \big/ \sum_{k=0}^{3} 2^{-k}$ |
 | | Checker + VMF | the checkerboard over the vMF map |
 | Special | Real spherical harmonics | $v = Y_{\ell m}/\max\lvert Y_{\ell m}\rvert$, blended between the positive- and negative-lobe colours in proportion to $\lvert v\rvert$, grey on the nodal lines. Forms for $\ell \in \{1,2,3\}$ include $Y_{10} = \sqrt{3/4\pi}\,n_z$, $Y_{11} = \sqrt{3/4\pi}\,n_x$, $Y_{20} = \sqrt{5/16\pi}\,(2n_z^2 - n_x^2 - n_y^2)$, $Y_{22} = \sqrt{15/16\pi}\,(n_x^2 - n_y^2)$, $Y_{33} = \sqrt{35/32\pi}\,n_x(n_x^2 - 3n_y^2)$ |
 | | Turing-like standing waves | $v = \tfrac13\left[\sin(f n_x) + \sin\!\left(f(\tfrac12 n_x + \tfrac{\sqrt3}{2} n_y)\right) + \sin\!\left(f(\tfrac12 n_x - \tfrac{\sqrt3}{2} n_y)\right)\right]$ |
 | | Custom N-pole VMF | $N$ poles on a tilted great circle, $\hat{\mathbf p}_i = (\cos(\varphi_0 + 2\pi i/N)\cos\psi, \sin(\varphi_0 + 2\pi i/N)\cos\psi, \sin\psi)$, $\psi = \text{tilt}\cdot\pi/2$ |
 | | Basin blend | soft interpolation between the two nearest Fibonacci cells, $c = t\,\text{pal}[i_1] + (1-t)\,\text{pal}[i_2]$, $t = \sigma(k_s(d_1 - d_2 - 0.04))$ |
-| Physics | Physics overlay | vMF blobs at the binary collisions, Euler and Lagrange points (dd_colouring §3.4, blob blend; $\kappa = 11$ BC, 9 Euler/Lagrange), strength $s$; landmark positions per R-14, mass-weighted (R-50) |
+| Physics | Physics overlay | vMF blobs at the binary collisions, Euler and Lagrange points (dd_colouring §3.4, blob blend; $\kappa = 11$ BC, 9 Euler/Lagrange), strength $s$; mass-weighted landmark positions |
 
 ---
 
@@ -968,20 +971,18 @@ map's expression tree (§1), where its `base` is the sub-tree wired to it.
 **9.3 Physics is an overlay op.** The physics overlay is `site_overlay(base, SiteBlend{ sites = physics(m), kernel =
 vmf(κ), colours = per-site })` with per-blob strength `s` (§1.3): Family A used as a combinator, not a distinct node.
 Its sites are §2's physics generators, `BC(m)`, `Euler(m)` and `Lagrange(m)`, evaluated per pixel from the decoded
-IC's masses and hoisted to uniforms only when no slice axis or tilt touches a mass dimension (§2). Its preset is the
+IC's masses (§2). Its preset is the
 overlay with κ = 11 for the binary collisions and 9 for the Euler and Lagrange points (§7, §7.1), blended as a
-sequential clamped mix (§1.3, R-122). It is evaluated per fragment, never baked (render contract Part 4, R-121).
+sequential clamped mix (§1.3). It is evaluated per fragment, never baked (render contract Part 4).
 
 **9.4 Gradient magnitude is a ramp over a derived field.** The "Gradient magnitude" map is
 `FieldRamp{ gradient_magnitude(map), lerp }` (§7): `gradient_magnitude` is §1.2's derived operator, the finite
-difference of another colour node from three evaluations at ±ε on the sphere, and the ramp is an ordinary §1.2 ramp,
+difference of another node, a colour's or a value's, from three evaluations on the sphere, and the ramp is an ordinary §1.2 ramp,
 so it is a field through a ramp, not a mode of its own. The gradient magnitude of the rendered *map* is a different
 thing: a map, a screen-space finite difference over the colour buffer, distinct from the |∇c| evaluated on
-the sphere (render contract Part 4). §16's item is this reading alone (R-546, RQ-282 (a)). Render GUI spec §9's
-custom-stop ramp, the gradient editor's "built-in LUT or custom stops, cyclic", is defined separately, here, by
-TASK-M7-11 when its graph model needs it (R-72, REQ-COL-140): its stops, their positions, its interpolation space and
-how `cyclic` applies. *Was:* "Whether the item also means that the GUI's gradient editor, "built-in LUT or custom
-stops, cyclic" (render GUI spec §9), unifies §1.2's ramps, and so what a ramp of custom stops is, is RQ-282."
+the sphere (render contract Part 4). §16's item is this reading alone. Render GUI spec §9's
+custom-stop ramp, the gradient editor's "built-in LUT or custom stops, cyclic", is defined separately, below: its
+stops, their positions, its interpolation space and how `cyclic` applies.
 
 **The custom-stop ramp (R-72, R-546; REQ-COL-140; TASK-M7-11).** The gradient editor's ramp of custom stops is a
 `colour` node's param, its `ramp`, serialised with the node in `RenderState` (gui_state_contract §2, §5), and is set

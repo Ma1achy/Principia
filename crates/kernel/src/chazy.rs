@@ -676,6 +676,41 @@ impl<R: ChazyReal> ImaxLatch<R> {
     }
 }
 
+/// When it was decided (§10.8.1): the time the committed coarse class the run is in was first committed. Forward-only:
+/// fed the label at each playhead in turn, it holds from the class's first commit, starts again whenever the class
+/// changes, and holds nothing while the label is a working state, so at a run's end it is when the final class settled
+/// for good. Offline only: nothing stores it, and a stored sample alone cannot give it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DecidedLatch<R> {
+    held: Option<(Motion, R)>,
+}
+
+impl<R: ChazyReal> DecidedLatch<R> {
+    /// The latch of a run nobody has read yet.
+    #[inline]
+    pub fn new() -> Self {
+        DecidedLatch { held: None }
+    }
+
+    /// Reads the label at the playhead `t`.
+    #[inline]
+    pub fn observe(&mut self, label: Motion, t: R) {
+        // Coarse: a parabolic label is a band its hyperbolic neighbour passes through, no change of class.
+        let class = label.coarse();
+        self.held = match self.held {
+            _ if !class.committed() => None,
+            Some((held, since)) if held == class => Some((held, since)),
+            _ => Some((class, t)),
+        };
+    }
+
+    /// The time the class was first committed; `None` while the run is undecided.
+    #[inline]
+    pub fn decided(&self) -> Option<R> {
+        self.held.map(|(_, t)| t)
+    }
+}
+
 /// The read side's `chazy_class` (§5.1; payload §5): the label's code of a stored sample, from its masses `m`, its live
 /// positions `r` and momenta `p`, `E_0`, `R_0` and the stored level of `I_max`, decoded against `I_0 = M·R_0²`, under the
 /// defaults with no previous snapshot (settling off). It reads nothing else.

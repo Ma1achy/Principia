@@ -1,4 +1,4 @@
-//! The marches a source keeps between landings ([`super::keep`], [`Threaded`]). Pass criteria, written before the first
+//! The marches a source keeps between landings ([`super::keep`], [`Threaded`], [`Stepped`]). Pass criteria, written before the first
 //! run:
 //!
 //! - **`keep_names_the_live_trees_quads_most_useful_first`.** A pass that asks for the root alone, the tree holding two
@@ -20,7 +20,7 @@ use super::adaptive::live::Live;
 use super::adaptive::{self, Floor, Held, Policy};
 use super::cache::{QuadKey, Source};
 use super::keep;
-use super::march::Threaded;
+use super::march::{Stepped, Threaded};
 use super::planner::{Camera, QuadSource, Request, Settings};
 use super::{Quad, QuadAddress};
 use crate::contract::sim_config::{Horizon, SimConfig, Window};
@@ -117,6 +117,7 @@ fn check_live(afresh: bool) {
     five.extend(root.children().expect("the root's children"));
     five.sort_by_key(|a| (a.level, a.j, a.i));
     let policy = Policy {
+        grows: true,
         grain: N,
         max_rel_depth: 30,
         floor: Floor::Trigger,
@@ -218,13 +219,14 @@ fn budget() -> usize {
     largest * 5 / 2
 }
 
-fn check_budget(source: Threaded) {
+fn check_budget(source: impl Fn(usize) -> Box<dyn QuadSource>) {
     let budget = budget();
-    let mut source = source.with_kept_budget(budget);
+    let mut source = source(budget);
+    let source = source.as_mut();
     let order: Vec<QuadKey> = quads().iter().rev().map(|&a| key(a, 0)).collect();
     source.keep(&order);
     for a in quads() {
-        marched(&mut source, a, 2);
+        marched(source, a, 2);
     }
     source.keep(&order);
     let count = source.marched();
@@ -240,7 +242,7 @@ fn check_budget(source: Threaded) {
             .expect("the quad's march")
             .expect("a march nothing cancelled");
         assert!(
-            marched(&mut source, a, 3) == payload(&own),
+            marched(source, a, 3) == payload(&own),
             "{a:?}: a record differs from the march from 0's"
         );
         let count = source.marched();
@@ -262,35 +264,48 @@ fn check_budget(source: Threaded) {
 
 #[test]
 fn keep_drops_the_least_useful_marches_past_the_budget() {
-    check_budget(Threaded::with_workers(Arc::new(Cpu), 1));
+    check_budget(|b| Box::new(Threaded::with_workers(Arc::new(Cpu), 1).with_kept_budget(b)));
+    check_budget(|b| Box::new(Stepped::new(37).with_kept_budget(b)));
 }
 
 #[cfg(feature = "controls")]
 mod no_budget {
+    use super::super::march::Fault;
     use super::*;
     validation::negative_control!(
         keep_drops_the_least_useful_marches_past_the_budget,
         "a source that never drops a march for the budget",
         expected = "past the budget of",
-        check_budget(Threaded::faulty(
-            Arc::new(Cpu),
-            1,
-            crate::quadtree::march::Fault::NoKeptBudget
+        check_budget(|b| Box::new(
+            Threaded::faulty(Arc::new(Cpu), 1, Fault::NoKeptBudget).with_kept_budget(b)
         ))
     );
 }
 
 #[cfg(feature = "controls")]
 mod ignores_keep {
+    use super::super::march::Fault;
     use super::*;
     validation::negative_control!(
         keep_drops_the_least_useful_marches_past_the_budget,
         "a source that drops no quad that left",
         expected = "the quad that left the keep is still kept",
-        check_budget(Threaded::faulty(
-            Arc::new(Cpu),
-            1,
-            crate::quadtree::march::Fault::IgnoreKeep
+        check_budget(|b| Box::new(
+            Threaded::faulty(Arc::new(Cpu), 1, Fault::IgnoreKeep).with_kept_budget(b)
+        ))
+    );
+}
+
+#[cfg(feature = "controls")]
+mod stepped_no_budget {
+    use super::super::march::Fault;
+    use super::*;
+    validation::negative_control!(
+        keep_drops_the_least_useful_marches_past_the_budget,
+        "the calling thread's source never drops a march for the budget",
+        expected = "past the budget of",
+        check_budget(|b| Box::new(
+            Stepped::faulty(Arc::new(Cpu), 37, Fault::NoKeptBudget).with_kept_budget(b)
         ))
     );
 }

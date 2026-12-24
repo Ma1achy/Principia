@@ -6,6 +6,7 @@
 
 pub mod cross_backend;
 pub mod cross_backend_inputs;
+pub mod cross_checks;
 pub mod decode_agreement;
 pub mod decode_f32_eps;
 pub mod descriptor_inputs;

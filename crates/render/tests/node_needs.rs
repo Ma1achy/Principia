@@ -48,7 +48,11 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
         "map/angle_value",
         "map/two_channels",
         "map/chart_position_result",
+        "map/chazy_decided_lightness",
+        "map/chazy_energy",
+        "map/chazy_has_energy",
         "map/class_value",
+        "map/colour_map_sphere",
         "map/hue_wheel",
         "map/length_value",
         "map/lightness_of",
@@ -57,7 +61,20 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
         "map/palette",
         "map/plane_blend",
         "map/site_blend",
-        "map/sphere_pattern",
+        "map/azimuth",
+        "map/checkers",
+        "map/gradient_size",
+        "map/harmonic",
+        "map/height",
+        "map/latitude_stripes",
+        "map/longitude_stripes",
+        "map/nearness",
+        "map/noise",
+        "map/polar_angle",
+        "map/site_margin",
+        "map/stability",
+        "map/truchet",
+        "map/waves",
         // The combiners, constants and maths read only their inputs and uniforms: no sample, no pixel place.
         "combiner/add",
         "combiner/chroma_times_lightness",
@@ -86,7 +103,15 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
         "math/remap",
         "math/step",
         "math/subtract",
+        // The Chazy fields are the sample's own, from the lane the host writes beside its records.
+        "source/chazy_final",
+        "source/chazy_q",
+        "source/chazy_status",
+        "source/chazy_structure",
         "source/field",
+        "source/site_collision",
+        "source/site_euler",
+        "source/site_lagrange",
         "source/zero",
         "debug/derived/retrograde",
         "debug/derived/total_substeps_log2",
@@ -135,6 +160,8 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     ] {
         m.insert(leak(format!("debug/generated/{id}")), &["range"]);
     }
+    m.insert("source/chazy_changed", &["previous", "pure"]);
+    m.insert("source/chazy_decided", &["decided", "pure"]);
     m.insert("debug/generated/ftle", &["ftle", "range"]);
     m.insert("debug/derived/ftle", &["ftle"]);
     m.insert("debug/generated/length", &["word", "range"]);
@@ -147,6 +174,8 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     m.insert("debug/generated/t_dmin_step", &["range", "time"]);
     m.insert("debug/generated/t_end_step", &["range", "time"]);
     m.insert("debug/accumulators/diffusion_slope", &["time"]);
+    m.insert("debug/checks/diffusion", &["time"]);
+    m.insert("debug/checks/word", &["word", "pure"]);
     m.insert("debug/accumulators/ftle_running", &["time"]);
     for id in [
         "s_ancestor_gap",
@@ -185,6 +214,7 @@ fn words(n: &Needs) -> Vec<&'static str> {
         ("range", n.measured_range),
         ("time", n.time),
         ("previous", n.previous_class),
+        ("decided", n.decided),
         ("quad", n.quad),
         ("pure", n.pure_in_n),
     ]

@@ -470,13 +470,76 @@ pub const MARCH_WORKERS: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
+/// The quads the GPU's source marches at once, 2: each has one dispatch round on the device at a time, so this many rounds
+/// at most are queued there ahead of a frame's own draw (`engine::quadtree::gpu`). The smallest number in the policy's 1
+/// to 4 within 5% of the best throughput of them on a software adapter (`engine/examples/gpu_in_flight.rs`): more only
+/// make a moved view wait longer. A scheduling bound, no physical value: each quad is marched
+/// in buffers of its own, and which are marched together changes no bit of any. Provisional: to be
+/// measured on a GPU. Admissible as expressed in canonical units: a job count.
+pub const GPU_JOBS_IN_FLIGHT: ConstantBuilder = ConstantBuilder {
+    name: "gpu_jobs_in_flight",
+    value: Some(Value::Exact(2.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "scheduler_contract Part 6: the job limit within 1 to 4, by throughput and pan latency on a GPU",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// How long a worker thread sleeps between asking whether a GPU readback is in, 100 µs (`engine::dispatch::readback`).
+/// Sleeping holds no lock of the device, which waiting in the driver would. A schedule, no physical value: it changes
+/// when words are read, never the words. Admissible as expressed in canonical units: a count of microseconds.
+pub const READBACK_POLL_MICROS: ConstantBuilder = ConstantBuilder {
+    name: "readback_poll_micros",
+    value: Some(Value::Exact(100.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_caching_contract.md",
+        section: "Part 6 — The responsiveness invariant: the main thread never waits",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The measurement path's grid, 256 samples a side of the region (`engine::dispatch::measure`): a share of its 65,536
+/// samples has a standard error of at most 0.2 %. A resolution, no physical value: each sample is a whole simulation
+/// whatever the grid. Admissible as expressed in canonical units: a sample count.
+// The plan is unclear here; chose 256 because the Measure tool's finest level but one is as fine.
+pub const MEASURE_GRID_SIDE: ConstantBuilder = ConstantBuilder {
+    name: "measure_grid_side",
+    value: Some(Value::Exact(256.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_scheduler_contract.md",
+        section: "Part 2 — Refinement density is not probability density (enforced here, because this is where it would break)",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
+/// The side of one quad of the measurement path's grid, 64 samples: one dispatch of the GPU survey, so each round of a
+/// measurement is one dispatch between the view's. A dispatch shape, no physical value. Admissible as expressed in
+/// canonical units: a sample count.
+pub const MEASURE_QUAD_SIDE: ConstantBuilder = ConstantBuilder {
+    name: "measure_quad_side",
+    value: Some(Value::Exact(64.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Corpus {
+        file: "docs/contracts/principia_scheduler_contract.md",
+        section: "Part 2 — Refinement density is not probability density (enforced here, because this is where it would break)",
+    }),
+    relative_basis: None,
+    provisional: None,
+};
+
 /// The byte budget of the marches a quad source keeps between landings, 640 MiB (`engine::quadtree::march`): past it the
 /// marches least useful to the view are dropped, and their quads march from 0 when next asked for. The refined view of a
 /// 1024² figure at `N = 64` with 3 copies beside each quad is up to 84 marches (1 + 4 + 16 quads of 4 planes), each asked
-/// on at every landing: 595 MiB at the CPU's 7.1 MiB a march, 132 MiB at the GPU survey's 1.6. Don't set it under that
-/// view's: its quads past the budget march from 0 at every landing. A memory bound, no physical value: a march begun
-/// again gives the same records. Admissible as expressed in canonical units: a byte count.
-// The plan is unclear here; chose a budget of the marches' own over the quad cache's 128 MiB, which holds 18 of the 84.
+/// on at every landing: 623 MiB at the 7.4 MiB a CPU march takes on a Mac, whose locks each hold 64 bytes more than
+/// elsewhere, and 135 MiB at the GPU survey's 1.6. Don't set it under that view's: its quads past the budget march from
+/// 0 at every landing. A memory bound, no physical value: a march begun again gives the same records. Admissible as expressed in canonical units: a byte count.
+// The plan is unclear here; chose a budget of the marches' own beside the quad cache's.
 pub const KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
     name: "kept_march_bytes",
     value: Some(Value::Exact(671_088_640.0)),
@@ -489,28 +552,29 @@ pub const KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
     provisional: None,
 };
 
-/// The coarsest lattice spacing of the calling-thread march's first pass, 8 samples: each later pass halves it down to 1,
-/// the whole field (`engine::quadtree::march::strides`), so the first picture comes from 1/64 of the work. A schedule, no
-/// physical value: the order the samples are computed in changes no bit of any. Admissible as expressed in canonical
-/// units: a sample count, no unit.
-pub const MARCH_FIRST_STRIDE: ConstantBuilder = ConstantBuilder {
-    name: "march_first_stride",
-    value: Some(Value::Exact(8.0)),
+/// What a mutex holds outside itself from its first lock on Apple's systems, where std boxes a `pthread_mutex_t`, 64
+/// bytes on a 64-bit one; it holds nothing outside itself elsewhere. A memory count, no physical value: it decides which
+/// marches a budget keeps and no bit one holds. Admissible as expressed in canonical units: a byte count.
+pub const LOCK_BOX_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "lock_box_bytes",
+    value: Some(Value::Exact(64.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Corpus {
-        file: "docs/contracts/principia_scheduler_contract.md",
-        section: "Part 8 — Continuous refinement & the live-to-live handoff",
+        file: "docs/design/principia_dd_telemetry_and_tiers.md",
+        section: "6.2a Budgeting before allocating",
     }),
     relative_basis: None,
     provisional: None,
 };
 
-/// The quad cache's byte budget, 128 MiB: the computed quads `engine::quadtree::cache` keeps for a view to come back to,
-/// least recently used out first once their stored words and outcomes exceed it. A memory bound, no physical value:
-/// which quads are resident changes no bit a quad holds. Admissible as expressed in canonical units: a byte count.
-pub const QUAD_CACHE_BYTES: ConstantBuilder = ConstantBuilder {
-    name: "quad_cache_bytes",
-    value: Some(Value::Exact(134_217_728.0)),
+/// The byte budget of the marches a page keeps between landings (`engine::quadtree::march`'s `Stepped`), 144 MiB. A quad
+/// copy's at `N = 64` is 6.85 MiB on wasm32: the root and its four children, every one of High's four copies, are 137.0
+/// MiB. Play draws the coarsest whole picture at each landing, which is the root's; the default view at rest is 69
+/// marches, 473 MiB, past what a page should hold of a memory that never shrinks, and what is dropped marches from 0.
+/// Admissible as expressed in canonical units: a byte count.
+pub const PAGE_KEPT_MARCH_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "page_kept_march_bytes",
+    value: Some(Value::Exact(150_994_944.0)),
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Corpus {
         file: "docs/design/principia_dd_telemetry_and_tiers.md",
@@ -568,6 +632,66 @@ pub const MEMORY_FIT_MARGIN: ConstantBuilder = ConstantBuilder {
     class: Some(Admissibility::CanonicalUnits),
     citation: Some(Citation::Calibration(
         "memory_tiers §7: the memory-fit safety margin",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// The share of the memory a device has free that the computed quads and their kept marches may hold: the hard cap
+/// (`engine::memory::budget`). Measured by `cargo xtask bench process-memory`. A memory bound, no physical value: which
+/// quads are resident changes no bit a quad holds.
+// The plan is unclear here; chose one share for every tier because the tier already sets how much a view needs, and the
+// memory the rest of the machine needs is the same whichever tier runs.
+pub const MEMORY_CAP_FRACTION: ConstantBuilder = ConstantBuilder {
+    name: "memory_cap_fraction",
+    value: Some(Value::Exact(0.5)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "memory_tiers §4.1: the share of the free memory the cache may hold",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// The share of its cap past which the quad cache is under pressure (`engine::memory::pressure`): the tree stops
+/// growing there. The room above it holds the quads one frame may land, so the cache is never past its cap before the
+/// tree has stopped. Measured by `cargo xtask bench process-memory`.
+pub const MEMORY_PRESSURE_ONSET: ConstantBuilder = ConstantBuilder {
+    name: "memory_pressure_onset",
+    value: Some(Value::Exact(0.9)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "dd_telemetry_and_tiers 6.2a: where the tree stops growing",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// The free memory taken for a device that does not say, 1 GiB: every browser but Chromium's, and an operating system
+/// whose reading fails.
+// The plan is unclear here; chose 1 GiB because half of it holds the default tier's whole view and a phone's browser
+// ends a page that takes much more.
+pub const MEMORY_ASSUMED_BYTES: ConstantBuilder = ConstantBuilder {
+    name: "memory_assumed_bytes",
+    value: Some(Value::Exact(1_073_741_824.0)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "memory_tiers §7: the memory of a device that does not report it",
+    )),
+    relative_basis: None,
+    provisional: Some("M5"),
+};
+
+/// The share of a machine's memory taken as free to a browser's page, which is told what the machine has and not what is
+/// free of it (`engine::memory::device`).
+// The plan is unclear here; chose a half because the system, the browser and its other pages hold much of a phone's
+// memory, and no page can read how much.
+pub const MEMORY_PAGE_SHARE: ConstantBuilder = ConstantBuilder {
+    name: "memory_page_share",
+    value: Some(Value::Exact(0.5)),
+    class: Some(Admissibility::CanonicalUnits),
+    citation: Some(Citation::Calibration(
+        "memory_tiers §7: the share of a machine's memory free to a page",
     )),
     relative_basis: None,
     provisional: Some("M5"),
@@ -1576,6 +1700,28 @@ pub const DIVERGING_X0: [(&str, ConstantBuilder); 2] =
 /// M1 gate (R-433), one entry in place of two test files' definitions.
 pub const N_NORM_TOL: ConstantBuilder = confirmed("n_norm_tol", 1.0 / 262_144.0, R433);
 
+/// The cross-check of the invariant charts' gradient: how far a pixel's `E₀` may lie from its row's target, and a row
+/// from constant, in f32 `ε` of `max(|E|, 1)`. The decode's own rounding measures 4.5; the solve that forgets the rigid
+/// rotation's energy, 8.4e6.
+pub const INVARIANT_GRADIENT_TOL_EPS: ConstantBuilder = proposed(
+    "invariant_gradient_tol_eps",
+    256.0,
+    Admissibility::CanonicalUnits,
+    "render contract Part 6, Cross-check views: the chart gradient's tolerance",
+    "M4",
+);
+
+/// The cross-check of the diffusion slope: how far the streamed slope may lie from the least-squares line through the
+/// same landings, in f32 `ε` of the steepest slope `n` landings can hold, `6/(n·Δ_sync)`. At 80 landings a `y`'s own
+/// rounding, at most about 28 `ε`, tilts the line by up to 14, and the running sums, one rounding a landing, add about 40.
+pub const WELFORD_SLOPE_TOL_EPS: ConstantBuilder = proposed(
+    "welford_slope_tol_eps",
+    64.0,
+    Admissibility::CanonicalUnits,
+    "render contract Part 6, Cross-check views: the diffusion slope's tolerance",
+    "M4",
+);
+
 // ── The shape-sphere chart's calibrations (REQ-CHART-049, REQ-CHART-053; R-71, R-181, R-427) ────────────────────
 //
 // Two tolerances TASK-M2-08 proposes with their evidence, each provisional until the M2 gate (R-427) and read from
@@ -2208,6 +2354,29 @@ pub const CHART_SLOT_TILE_LEFT: ConstantBuilder = proposed(
     "M7",
 );
 
+/// The calibration the colour-map sphere's two values are proposed under: dd_colouring §5 unit test 4.
+const LUT_SPHERE: &str = "dd_colouring unit test 4: the LUT sphere's blend";
+
+/// The colour-map sphere's default vMF sharpness, 4: the colour explorer's. The larger it is the nearer the equator is to
+/// the map and the harder the edge where a map that is not cyclic closes.
+pub const LUT_SPHERE_KAPPA: ConstantBuilder = proposed(
+    "lut_sphere_kappa",
+    4.0,
+    Admissibility::CanonicalUnits,
+    LUT_SPHERE,
+    "M7",
+);
+
+/// How far the colour-map sphere's equator may be from its map, an OKLab distance, at the default sharpness: 0.06. The
+/// largest over the offered maps is 0.050, cubehelix's, away from where the ring closes.
+pub const LUT_SPHERE_TOLERANCE: ConstantBuilder = proposed(
+    "lut_sphere_tolerance",
+    0.06,
+    Admissibility::CanonicalUnits,
+    LUT_SPHERE,
+    "M7",
+);
+
 /// The bound on a custom-stop ramp's OKLab `a` and `b`, each in `[−1, 1]` (colour_composition §9.4, "The custom-stop
 /// ramp"; R-72, REQ-COL-140): within it the OKLab→linear conversion's cubes stay at most 13.5 in magnitude, so the
 /// ramp's linear sRGB is finite, and every sRGB colour lies inside it. Admissible as expressed in canonical units: an
@@ -2435,6 +2604,36 @@ pub const CHAZY_DELTA: ConstantBuilder = proposed(
     "REQ-EVT-029",
     "M7",
 );
+
+/// A calibration of a Chazy time stain, citing the `section` of the Chazy drill-down that gives it.
+const fn chazy_time(name: &'static str, value: f64, section: &'static str) -> ConstantBuilder {
+    ConstantBuilder {
+        name,
+        value: Some(Value::Exact(value)),
+        class: Some(Admissibility::CanonicalUnits),
+        citation: Some(Citation::Corpus {
+            file: "docs/design/principia_dd_chazy_final_motion.md",
+            section,
+        }),
+        relative_basis: None,
+        provisional: None,
+    }
+}
+
+/// The time by which a class that settled is drawn palest in the "when it was decided" stain, 10 (chazy drill-down
+/// §10.8.1). Its shader's `t_pale`.
+pub const CHAZY_DECIDED_PALE: ConstantBuilder =
+    chazy_time("chazy_decided_pale", 10.0, "10.8.1 When it was decided");
+
+/// The time from which a class that settled is drawn darkest in the "when it was decided" stain, 800 (chazy drill-down
+/// §10.8.1). Its shader's `t_dark`.
+pub const CHAZY_DECIDED_DARK: ConstantBuilder =
+    chazy_time("chazy_decided_dark", 800.0, "10.8.1 When it was decided");
+
+/// How far the "what just changed" stain dims a sample whose class did not change: its class's linear colour times 0.25,
+/// which is OKLab lightness times 0.63.
+pub const CHAZY_UNCHANGED_DIM: ConstantBuilder =
+    chazy_time("chazy_unchanged_dim", 0.25, "10.8.2 What just changed");
 
 const ONE_CLOCK: Citation = Citation::Corpus {
     file: "docs/design/principia_one_march.md",
@@ -2892,14 +3091,22 @@ pub const REGISTER: &[ConstantBuilder] = &[
     FORWARD_TABLE_CHUNK,
     SURVEY_QUAD_SIDE,
     SURVEY_TILE_SIDE,
-    QUAD_CACHE_BYTES,
     DISPLAY_TARGETS,
     RENDER_TARGETS,
     MEMORY_FIXED_BYTES,
     MEMORY_FIT_MARGIN,
+    MEMORY_CAP_FRACTION,
+    MEMORY_PRESSURE_ONSET,
+    MEMORY_ASSUMED_BYTES,
+    MEMORY_PAGE_SHARE,
     MARCH_WORKERS,
+    GPU_JOBS_IN_FLIGHT,
+    READBACK_POLL_MICROS,
+    MEASURE_GRID_SIDE,
+    MEASURE_QUAD_SIDE,
     KEPT_MARCH_BYTES,
-    MARCH_FIRST_STRIDE,
+    PAGE_KEPT_MARCH_BYTES,
+    LOCK_BOX_BYTES,
     TELEMETRY_IDLE_KEEP,
     DISPATCH_CHUNK_SUBSTEPS,
     DISPATCH_CALL_WORK,
@@ -2998,6 +3205,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     CHART_SLOT_DISP_SPAN,
     CHART_SLOT_TILE_SAME,
     CHART_SLOT_TILE_LEFT,
+    LUT_SPHERE_KAPPA,
+    LUT_SPHERE_TOLERANCE,
     R_POLE,
     THETA_REF_STEPS,
     THETA_REF_NONE,
@@ -3009,6 +3218,8 @@ pub const REGISTER: &[ConstantBuilder] = &[
     LOCK_TOLERANCE,
     LOCK_SOLVE_TOLERANCE,
     NEAR_MATCH_TOLERANCE,
+    INVARIANT_GRADIENT_TOL_EPS,
+    WELFORD_SLOPE_TOL_EPS,
     DECODE_SANITY,
     ZERO_CLASS,
     LITERATURE_IMPORT_TOL,
@@ -3040,6 +3251,9 @@ pub const REGISTER: &[ConstantBuilder] = &[
     CHAZY_H_FAR,
     CHAZY_OS_RATIO,
     CHAZY_DELTA,
+    CHAZY_DECIDED_PALE,
+    CHAZY_DECIDED_DARK,
+    CHAZY_UNCHANGED_DIM,
     DELTA_SYNC,
     DELTA_SYNC_MIN,
     R_COLL,

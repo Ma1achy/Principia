@@ -11,10 +11,14 @@ pub mod budget;
 pub mod change10;
 pub mod chart_position;
 pub mod chazy;
+pub mod chazy_scene;
+pub mod check_scene;
 pub mod compare;
 pub mod control;
 pub mod convergence;
 pub mod cross_backend;
+pub mod cross_check_tolerances;
+pub mod cross_checks;
 pub mod decode_agreement;
 pub mod decode_f32_eps;
 pub mod decode_preset;
@@ -73,6 +77,10 @@ pub mod warp_time;
 /// through this dev-dependency (systems_architecture §7.1).
 pub use engine::synthetic;
 
+/// The correctly rounded maths, re-exported for the render crate's tests, as the harness is: the inputs of a test that
+/// compares with recorded bits take their sines and cosines from it, never from the platform.
+pub use engine::exact;
+
 /// The kernel's `times` packing (payload §2, §6), for ledger's round-trip test, which reaches the kernel only through
 /// this dev-dependency.
 pub use kernel::payload::{pack_times, set_t_dmin_step, tm_t_dmin_step, tm_t_end_step};
@@ -87,6 +95,9 @@ pub use engine::dispatch::validate::{validate as validate_dispatch, DispatchErro
 /// through it to build the co-moments a fixture's diffusion view reads, and reach the kernel only through this
 /// dev-dependency.
 pub use kernel::driver::welford;
+
+/// The Chazy classifier, for the render crate's tests, which reach the kernel only through this dev-dependency.
+pub use kernel::chazy as classifier;
 
 /// The coordinate presets and the stain graph they are (TASK-M1-07), re-exported for the render crate's tests, as the
 /// harness is.

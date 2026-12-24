@@ -4,6 +4,7 @@
 //! and names this file as a `[[test]]`; a file in this folder that no `mod` here reaches compiles into nothing, so
 //! its tests would stop running without a word.
 
+pub mod chazy_energy_golden;
 pub mod compute_fast_math;
 pub mod debug_scenes;
 pub mod decode_preset_golden;
@@ -16,5 +17,6 @@ pub mod roundtrip_preset;
 pub mod roundtrip_preset_golden;
 pub mod shape_scene;
 pub mod structural_scene;
+mod substep_heatmap;
 pub mod supersample_picture;
 pub mod tier_b;

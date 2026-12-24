@@ -57,7 +57,7 @@ computed quad under `(sim key, quad address, N, device, landing)`, the landing t
 the digest of the payload schema and the build's constants) with the anchor's window reset since the address is the
 rectangle, and the device (`engine::quadtree::device`: the CPU, or the GPU's API, adapter, vendor, driver and module hash,
 which its quad source reports) so a quad is served only to the device that wrote it; `RealSide` looks the quad up when the key changes, draws a hit on that frame with no pass and keeps each finished pass. A byte budget
-(`QUAD_CACHE_BYTES`, 128 MiB, counting outcomes and stored records) evicts the unpinned quad that is cheapest to rebuild and longest unused; only whole `N × N` quads are kept, and
+(its share of the memory cap, `engine::memory::budget`, counting outcomes and stored records) evicts the unpinned quad that is cheapest to rebuild and longest unused; only whole `N × N` quads are kept, and
 a cancelled pass delivers nothing, so it leaves no entry. It is in memory, the same code native and in the browser; the
 quad lines overlay says whether each quad came from the cache and how full it is. Of the full cache (the sim key and
 signature, the current-state cache, eviction) this is the identity half and eviction; resume points and preview versus
@@ -72,7 +72,7 @@ goes finer while a quad is at least the band's top across and coarser while unde
 its level, and the start view is one quad at any figure size. It is the
 quad's size on screen that is chosen, not a texel size, so the Run window's `N` still sets the resolution. `Grid::covering` takes the view's rectangle of the anchor's plane and gives the fewest whole cells that hold it
 (an edge within a thousand-millionth of a cell of a seam is on it), at most `MAX_QUADS` of them, 25 (five across a square
-view): each quad is a pass and the cache holds `128 MiB / (N² × record size)` of them, which the cap also keeps under (a
+view): each quad is a pass and the cache holds its budget over `N² × record size` of them, which the cap also keeps under (a
 view that needs more than the cache would evict its own quads and compute them again each frame), and the canvas's
 `max_samples` bounds the one picture. Past the cap the grid is the block around the view's centre and the rest of the
 figure is blank where the cap holds the view past it. `RealSide` asks its source for the missing quads, up to the planner's in-flight limit (4),
@@ -82,7 +82,7 @@ width computes only the new column. The canvas draws one picture, `grid::assembl
 texels where it belongs on the one lattice `s/N` apart across seams, a blank texel for a quad not yet computed. Cancel
 halts the queue until the grid moves; a quad whose pass failed is not asked for again until the view's key changes. The
 overlay draws every quad's border (by state: computed, from cache, computing, queued, failed), its address and the cache
-use. The browser build's stepped march runs the same planner, a share of samples a frame. Below the cover the side grows the adaptive tree
+use. The browser build's stepped march runs the same planner, a share of its frame's time. Below the cover the side grows the adaptive tree
 (`engine::quadtree::adaptive`): each resolved quad's `decide`, per 8 × 8 block of texels, keeps it, splits it or stops it.
 In view above the screen floor the camera splits (a trigger: every quad in view reaches one pixel a texel;
 `engine/examples/adaptive_measure.rs` measures it against the veto, the grain and the copies). At or below the floor, and
@@ -97,7 +97,9 @@ and labels a leaf a merge re-formed. The planner's queue is the persistent front
 (`engine::quadtree::frontier`): held across frames, bucketed by `P_complexity`, the camera's terms derived at query time,
 updated only when the tree is decided again and checked against the planner's from-scratch rank after every update; the
 quad lines read its size, its margin and the check. In play each quad copy of the live tree goes on from the landing before (`engine::quadtree::keep`), its march kept
-within a byte budget (`KEPT_MARCH_BYTES`, 640 MiB): past it the quads least useful to the view march from `t = 0` again.
+within a byte budget (its share of the memory cap, at most `KEPT_MARCH_BYTES`, 640 MiB; in the browser, whose march on
+its one thread keeps them by the same rule, at most `PAGE_KEPT_MARCH_BYTES`, 144 MiB): past it the quads least useful to
+the view march from `t = 0` again.
 Not built: the stain-graph quad lines on the overlay pass. Next slice step: the stain
 graph colouring the real quads (their records, not the outcome palette alone).
 
@@ -370,7 +372,13 @@ only integrates the starting systems the CPU hands it.
 - Checkerboard march: a per-pixel phase mask over whole sample bundles (TASK-M4-11)
 - Checkerboard self-erasing: catch-up at rest, the three-state control and export force-off (TASK-M4-12)
 - FTLE on the GPU: the f32 shadow form and the horizon map (TASK-M4-13)
-- Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14)
+- Seam cross-check views on GPU payloads, and the live steps-per-interval heatmap (TASK-M4-14). Built: the views are
+  locked Debug stains, `validation::cross_checks` follows every landing of a kept march on the CPU and on a device, and
+  `gate cross-check-tolerances` holds the two tolerances. The heatmap hatches under the checkerboard, where no
+  interval is counted, and counting stops each quad's first march to a landing once at the one
+  before, a readback not yet measured on a GPU; the winding view does not check the phase against the current shape's
+  longitude, the word view cannot see a length out by leading `a`s, and the diffusion view sees only a co-moment no fit
+  can reach: the marched checks hold the phase, the accumulators, and every word empty at landing 0
 - The closure field on the Config α×β z_q = 0 plane: free-fall orbits light up (TASK-M4-15)
 - The pixel inspector's engine side: f64 trace, f32 GPU trace and the divergence overlay (TASK-M4-16). Built
   (`engine::inspector::traces`, `cargo xtask gate f32-horizon`); the horizon is measured on the CPU's lanes and lavapipe,
@@ -443,8 +451,12 @@ table.
   quad's cost is its march's time from `t = 0`, ages out when unused, and the view's quads and its baseline chain are
   pinned; the backdrop's and a Sequence preview's pins wait for those features
 - Memory estimator: payload, word buffer and render targets (TASK-M5-10). Built as
-  `engine::memory::estimate`; nothing calls it until the budgets and the tier controller do
-- Memory budgets, the hard cap and continuous pressure (TASK-M5-11)
+  `engine::memory::estimate`; the budgets call it, the tier controller does not yet
+- Memory budgets, the hard cap and continuous pressure (TASK-M5-11). Built (`engine::memory::{budget, pressure,
+  device}`): the quads and the kept marches share a cap of half the memory the device has free, read once a second, and
+  a tier that does not fit runs with fewer copies, then with a smaller `N`, said in the Run window. Past nine tenths of the cache's share the
+  tree stops growing; at the cap quads are let go down to eight tenths. A browser reports no free memory: the page takes
+  half what `navigator.deviceMemory` says the machine has, else 1 GiB. The render targets are counted in the fit and not capped
 - Blast radius: what each knob invalidates, and r_coll on the sim key (TASK-M5-12). Built (`engine::contract::invalidate`,
   read off the keys; the Run window sends `r_coll`). The warning beside each setting (TASK-M8-03) is not
 - Navigation as chart-uniform edits: in-plane re-addressing and new identities (TASK-M5-13). Built
@@ -454,7 +466,11 @@ table.
   2⁴⁰ zoom) passes for a pan
 - The quad source seam: submit, poll and cancel by job; a source never blocks, the browser's read is `Poll::Pending`,
   and the planner holds the in-flight limit (TASK-M5-14). The seam, the real march on worker threads and on the calling thread (several jobs in flight, each cancelled by
-  its own id, `engine::quadtree::march`), and the stand-in source are built; the GPU backend's positional readback and the measurement path are not
+  its own id, `engine::quadtree::march`), the stand-in source, the GPU's positional readback, polled so that it never holds the
+  frame (`engine::dispatch::readback`), its bound on quads at once (`gpu_jobs_in_flight`, to be confirmed on a real GPU
+  with `engine/examples/gpu_in_flight.rs`), the planner's word on which quads the view has left (`planner::superseded`)
+  and the measurement path (`engine::dispatch::measure`, a uniform grid with every sample, the outcome shares in the
+  Measure window) are built; the browser's GPU source is not: its page marches on the CPU
 - Baseline-first tier and display-only ancestor fallback (TASK-M5-15). The ancestor fallback is built as a draw list
   (a missing cell is drawn from its finest held ancestor, marked stale); the baseline-first tier is not
 - Ensemble copies: Halton offsets and copies as scheduler leaves (TASK-M5-16)
@@ -567,7 +583,8 @@ Built-in and custom stain nodes are made and shown one way: `docs/design/princip
 where it differs from an older task below, it stands.
 
 - Site-blend: kernels, blend space, swatches, static site sets and the vMF engine (TASK-M7-06)
-- The seamless LUT sphere and analytic Cubehelix (TASK-M7-07)
+- The seamless LUT sphere and analytic Cubehelix (TASK-M7-07): one node, its map chosen in the inspector; Twilight is
+  not offered, because no licence for its table is stated that the repository takes
 - ScalarField sources, derived operators and the physics site generators (TASK-M7-09)
 - Combinators and the physics blobs (blob blend), as combiner and map modes of the graph (TASK-M7-10)
 - A node's own source describes it: name, group, glyph and controls, the same for built-in and custom (TASK-M7-76)
@@ -664,7 +681,8 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   Left its starting tile need the t = 0 point, which no stain input carries; their CPU twins are built), the cylinder
   in the shader (no app chart reaches it), and the per-outcome palette after its end
 - Chart position's Picture base, the fade off the slice and the ensemble's nominal copy, and the wrap mode named in the legend's readout (TASK-M7-49)
-- Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), off by default (TASK-M7-50)
+- Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), then down to
+  the gamut's edge where a colour is still out, off by default (TASK-M7-50)
 - The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's
   nearest point, one Rust source for Chart position and the trace (TASK-M7-52)
 - The schema version hashes only the layout and kernel columns; a ledger scale edit re-styles with zero recompute

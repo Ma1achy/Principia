@@ -235,6 +235,10 @@ impl Image {
                 field: field(&s.field),
                 records: (0..n * n).map(|i| s.records[pick(i)]).collect(),
                 read: s.read,
+                steps: s
+                    .steps
+                    .as_ref()
+                    .map(|t| (0..n * n).map(|i| t[pick(i)]).collect()),
             }),
             Body::Outcomes { field: f, why } => Body::Outcomes {
                 field: field(f),

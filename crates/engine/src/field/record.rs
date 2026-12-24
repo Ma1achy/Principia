@@ -102,7 +102,14 @@ pub struct Stored {
     pub records: Vec<Record>,
     /// The read side's values for these records (the module's note, "The grid the counts are on").
     pub read: ReadParams,
+    /// Each sample's steps in the interval that ends at these records' landing ([`super::interval_steps`]), in the
+    /// field's order, [`NO_STEPS`] where a sample's are not known; `None` where no sample's are. Beside the records,
+    /// not in them: a march's own record holds the running total alone.
+    pub steps: Option<Vec<u32>>,
 }
+
+/// The [`Stored::steps`] of a sample whose interval was not counted.
+pub const NO_STEPS: u32 = u32::MAX;
 
 /// The three per-sample buffers' bytes, little-endian, each element at the ledger's layout: for `render::bind::Payload`'s
 /// `simstate`, `word` and `ic`.
@@ -117,6 +124,13 @@ pub struct RecordBytes {
 }
 
 impl Stored {
+    /// The landing the records are read at. Not their tick, which past `T = 65.535` stretches with the horizon: the ends
+    /// of two such runs have one tick and two times.
+    pub fn landing(&self) -> u32 {
+        let r = &self.read;
+        kernel::payload::landings(r.horizon_steps, r.delta_sync, r.dt_macro)
+    }
+
     /// The record of sample `(x, y)`, `y` up from the bottom row.
     pub fn record(&self, x: usize, y: usize) -> &Record {
         &self.records[y * self.field.size[0] + x]

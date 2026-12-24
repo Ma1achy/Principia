@@ -55,9 +55,11 @@ use crate::contract::sim_config::SimConfig;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
 pub mod chart;
+pub mod chazy;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;
+pub mod interval_steps;
 pub mod kept;
 pub mod links;
 pub mod measured;
@@ -69,11 +71,11 @@ pub use dispatch::{call_work, Batch, Dispatch, Lanes, Poll, SlotBuffers, CALL_WO
 
 pub use ensemble::Supersampled;
 pub use error::{check_steps, FieldError};
-pub(crate) use kept::check_landing;
-pub use kept::{CpuKept, Kept};
+pub(crate) use kept::{check_landing, stopped};
+pub use kept::{CpuKept, Kept, Step};
 /// The escape rule a march takes when none is named, for a front end that shows the default.
 pub use kernel::detect::escape_rule::DefaultRule;
-pub use record::{ColumnRefused, Record, RecordBytes, Stored};
+pub use record::{ColumnRefused, Record, RecordBytes, Stored, NO_STEPS};
 
 /// How one sample ends: its outcome class's `state` and `detail` (payload §2).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -82,6 +84,18 @@ pub struct Outcome {
     pub state: u32,
     /// `sd_detail`.
     pub detail: u32,
+}
+
+impl Outcome {
+    /// The class its outcome is counted in, in `SWATCHES`' order; `None` where the sample is not a system (a decode
+    /// failure), which leaves every share and the total.
+    // No chart classification is bound to a sample, so none reads as forbidden: the decode is the test.
+    pub fn class(self) -> Option<usize> {
+        match shown(self.state, self.detail, false) {
+            Shown::Swatch(k) => Some(k),
+            Shown::Forbidden | Shown::DecodeFailed => None,
+        }
+    }
 }
 
 /// A field: an [`Outcome`] per sample of a `w × h` quad, row by row from the bottom left.
@@ -109,12 +123,11 @@ impl Field {
         counts.into_iter().collect()
     }
 
-    /// How many samples the outcome palette draws in each of its classes, in `SWATCHES`' order; a sample it draws as
-    /// the canvas background (a decode failure) is in none.
+    /// How many samples count in each outcome class ([`Outcome::class`]); their sum is the systems counted.
     pub fn classes(&self) -> [usize; K] {
         let mut counts = [0; K];
         for o in &self.outcomes {
-            if let Shown::Swatch(k) = shown(o.state, o.detail, false) {
+            if let Some(k) = o.class() {
                 counts[k] += 1;
             }
         }
@@ -238,7 +251,17 @@ pub trait FieldBackend: Send + Sync {
 /// A flag a job in flight reads to know it is no longer wanted, and the count of its samples done over the samples it
 /// will march, which whoever shows the job reads. Clones share both.
 #[derive(Clone, Debug, Default)]
-pub struct Cancel(std::sync::Arc<Shared>);
+pub struct Cancel(std::sync::Arc<Shared>, Ticks);
+
+/// What a [`Cancel`]'s ticks count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Ticks {
+    /// Every sample of the job.
+    #[default]
+    Whole,
+    /// All but the last, which waits for [`Cancel::finished`].
+    Part,
+}
 
 #[derive(Debug, Default)]
 struct Shared {
@@ -253,6 +276,13 @@ impl Cancel {
     /// A flag not set, with no samples counted.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The same flag and count, for a march that is one of the several its job makes. Its ticks never bring the count to
+    /// the whole: only [`Cancel::finished`] does. Don't give such a march the job's own flag: the first would count every
+    /// sample, and the job would read as done with the rest still to march.
+    pub fn part(&self) -> Self {
+        Self(self.0.clone(), Ticks::Part)
     }
 
     /// Sets the flag.
@@ -274,9 +304,20 @@ impl Cancel {
 
     /// One sample marched. A backend that cannot say so leaves the count at nothing until [`Cancel::finished`].
     pub fn tick(&self) {
-        self.0
-            .done
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        use std::sync::atomic::Ordering::Relaxed;
+        match self.1 {
+            Ticks::Whole => {
+                self.0.done.fetch_add(1, Relaxed);
+            }
+            Ticks::Part => {
+                let total = self.0.total.load(Relaxed);
+                // Refused at the last sample: the count is as far as a part may bring it.
+                let _ = self
+                    .0
+                    .done
+                    .fetch_update(Relaxed, Relaxed, |d| (d + 1 < total).then_some(d + 1));
+            }
+        }
     }
 
     /// The job is delivered: its `samples` count whole, whether or not they were ticked.
@@ -470,6 +511,7 @@ impl FieldBackend for Cpu {
             field: Field { size, outcomes },
             records,
             read,
+            steps: None,
         };
         check_steps(sim, &stored.read)?;
         Ok(Some(stored))
@@ -522,6 +564,7 @@ impl Cpu {
             field: Field { size, outcomes },
             records,
             read,
+            steps: None,
         })
     }
 
@@ -905,6 +948,7 @@ impl Marcher {
             },
             records,
             read,
+            steps: None,
         })
     }
 
@@ -924,6 +968,7 @@ impl Marcher {
             },
             records,
             read,
+            steps: None,
         })
     }
 }

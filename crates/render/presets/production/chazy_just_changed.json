@@ -1,0 +1,130 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": 0,
+        "kind": "out",
+        "occupant": "none",
+        "params": {}
+      },
+      {
+        "id": 1,
+        "kind": "source",
+        "occupant": {
+          "builtin": "chazy_final"
+        },
+        "params": {}
+      },
+      {
+        "id": 2,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_final_motion"
+        },
+        "params": {}
+      },
+      {
+        "id": 3,
+        "kind": "constant",
+        "occupant": {
+          "builtin": "number"
+        },
+        "params": {
+          "value": [
+            0.25
+          ]
+        }
+      },
+      {
+        "id": 4,
+        "kind": "combiner",
+        "occupant": {
+          "builtin": "multiply"
+        },
+        "params": {}
+      },
+      {
+        "id": 5,
+        "kind": "source",
+        "occupant": {
+          "builtin": "chazy_changed"
+        },
+        "params": {}
+      },
+      {
+        "id": 6,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_changed_mark"
+        },
+        "params": {}
+      },
+      {
+        "id": 7,
+        "kind": "map",
+        "occupant": {
+          "builtin": "chazy_is_marked"
+        },
+        "params": {}
+      },
+      {
+        "id": 8,
+        "kind": "combiner",
+        "occupant": {
+          "builtin": "mask"
+        },
+        "params": {}
+      }
+    ],
+    "wires": [
+      {
+        "from": 8,
+        "port": 0,
+        "to": 0
+      },
+      {
+        "from": 1,
+        "port": 0,
+        "to": 2
+      },
+      {
+        "from": 2,
+        "port": 0,
+        "to": 4
+      },
+      {
+        "from": 3,
+        "port": 1,
+        "to": 4
+      },
+      {
+        "from": 5,
+        "port": 0,
+        "to": 6
+      },
+      {
+        "from": 5,
+        "port": 0,
+        "to": 7
+      },
+      {
+        "from": 6,
+        "port": 0,
+        "to": 8
+      },
+      {
+        "from": 4,
+        "port": 1,
+        "to": 8
+      },
+      {
+        "from": 7,
+        "port": 2,
+        "to": 8
+      }
+    ]
+  },
+  "measure": "White where the final-motion class changed since the previous playhead; elsewhere the class's own hue, dimmed.",
+  "name": "What just changed",
+  "shows": "outcomes"
+}

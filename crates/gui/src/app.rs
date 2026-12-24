@@ -905,6 +905,7 @@ impl<S: EngineSide> App<S> {
         self.collect_png_note();
         if self.is_open(Window::Measure) {
             self.dimension.follow(&self.snapshot.sim);
+            self.dimension.backend = self.side.measure_backend();
             if self.dimension.run() {
                 ctx.request_repaint();
             }
@@ -3032,6 +3033,7 @@ impl<S: EngineSide> App<S> {
         });
         self.side.show_span(drawn.span);
         self.windows.run.marched = self.side.marched();
+        self.windows.run.memory = self.side.memory();
         self.windows.run.checkerboard = crate::side::checkerboard();
     }
 

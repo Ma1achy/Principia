@@ -9,6 +9,10 @@
 //!   hold no platform maths call (`f64::sin`, `x.exp2()`, `Float::ln`) outside `KEPT`, each kept one with why: the rest
 //!   take the pinned libm, `engine::exact` or `kernel::Real`'s. Its control plants an `exp2` in the manifold view;
 //!   `platform_maths_scan` holds the scan's cases.
+//! - `platform_maths_in_recorded_tests`: no test file that compares with a record holds a platform maths call outside
+//!   `KEPT_IN_TESTS`. Such an input's last bit is the platform's, and at some platforms the optimisation level's, so the
+//!   test passes only where its record was written, and no CI job runs these suites on a Mac to show it. Its controls
+//!   plant a `.cos()` in one and leave the files unread.
 //! - `transcendental_pin_scan`: the scan's own cases: what it flags (a `Float::`, `f64::`, `R::` or `libm::` path, a
 //!   method call, a function named as a value) and what it passes (comments, strings, char literals, `sqrt`, the
 //!   `Real` methods, a longer name, a field); its control is a scan that reads comments as code.
@@ -371,7 +375,7 @@ negative_control!(
 const PRODUCTION: [&str; 5] = ["engine", "render", "gui", "prin", "ledger"];
 
 /// Each platform maths call the production crates may keep, by file and token, how many, and why: each feeds no decoded
-/// state, no edit and no stored record, or is not maths. Every other call is the pinned libm's (`libm::`), the
+/// state and no edit, or is not maths, and any stored record it reaches is named with it. Every other call is the pinned libm's (`libm::`), the
 /// engine's correctly rounded `engine::exact`, or `kernel::Real`'s.
 const KEPT: &[(&str, &str, usize, &str)] = &[
     (
@@ -506,31 +510,32 @@ const KEPT: &[(&str, &str, usize, &str)] = &[
         "render/src/colour/space.rs",
         "powf",
         3,
-        "sRGB's transfer curve, a pixel colour",
+        "sRGB's transfer curve, a pixel colour; it reaches two records: `site_blend_presets` decodes the Okabe-Ito and \
+         Viridis colours bit for bit, and `shape_n_unchanged` bounds its error",
     ),
     (
         "render/src/colour/space.rs",
         "cbrt",
         1,
-        "OKLab's cube root, a pixel colour",
+        "OKLab's cube root at f32, a pixel colour; at f64, where the site-blend preset files record it, it is libm's",
     ),
     (
         "render/src/colour/space.rs",
         "atan2",
         2,
-        "OKLCh's hue, a pixel colour",
+        "OKLCh's hue, a pixel colour; the recorded swatches take theirs from the pinned libm",
     ),
     (
         "render/src/colour/space.rs",
         "cos",
         2,
-        "OKLCh's hue, a pixel colour",
+        "OKLCh's hue, a pixel colour; the recorded swatches take theirs from the pinned libm",
     ),
     (
         "render/src/colour/space.rs",
         "sin",
         2,
-        "OKLCh's hue, a pixel colour",
+        "OKLCh's hue, a pixel colour; the recorded swatches take theirs from the pinned libm",
     ),
     (
         "render/src/present.rs",
@@ -631,18 +636,23 @@ fn without_tests(src: &str, code: &mut [u8]) {
     }
 }
 
-/// Each platform maths call in `src`, a production file, as `(line, token)`: a transcendental's name as a method call or
-/// on a float's path (`f64::sin`, `Float::ln`, `<f32>::cos`); a `libm::` or `engine::exact::` path is pinned, and a
-/// module's path (`crate::log`) is not a call.
+/// Each platform maths call in `src`, a production file, its test code left out ([`calls`]).
 fn platform_calls(src: &str) -> Vec<(usize, String)> {
     let mut code = blank(src, true);
     without_tests(src, &mut code);
+    calls(&code)
+}
+
+/// Each platform maths call in the blanked `code`, as `(line, token)`: a transcendental's name as a method call or on a
+/// float's path (`f64::sin`, `Float::ln`, `<f32>::cos`); a `libm::` or `engine::exact::` path is pinned, and a module's
+/// path (`crate::log`) is not a call.
+fn calls(code: &[u8]) -> Vec<(usize, String)> {
     let line = |at: usize| 1 + code[..at].iter().filter(|&&c| c == b'\n').count();
     let mut found = Vec::new();
     let mut i = 0;
     while i < code.len() {
         let start = i;
-        if !(code[i].is_ascii_alphabetic() || code[i] == b'_') || ident(&code, i) {
+        if !(code[i].is_ascii_alphabetic() || code[i] == b'_') || ident(code, i) {
             i += 1;
             continue;
         }
@@ -723,7 +733,6 @@ fn production_sources() -> Vec<(String, String)> {
 /// Panics naming every platform maths call in `files` past [`KEPT`]'s count for its file and token, and every kept
 /// entry no longer there in full.
 fn check_production(files: &[(String, String)]) {
-    use std::collections::BTreeMap;
     assert!(
         files
             .iter()
@@ -736,15 +745,33 @@ fn check_production(files: &[(String, String)]) {
             .any(|(l, _)| l == "kernel/src/driver/benettin.rs"),
         "the scan reads the kernel's integrator layers"
     );
+    let calls = files
+        .iter()
+        .map(|(label, src)| (label.as_str(), platform_calls(src)));
+    check_kept(calls, KEPT, "production code", "KEPT");
+}
+
+/// Panics naming every call in `calls`, each file's by its label, past `kept`'s count for its file and token, and every
+/// entry of `kept`, the list `list`, no longer there in full. `place` says where the files are.
+fn check_kept<'a>(
+    calls: impl Iterator<Item = (&'a str, Vec<(usize, String)>)>,
+    kept: &[(&str, &str, usize, &str)],
+    place: &str,
+    list: &str,
+) {
+    use std::collections::BTreeMap;
     let mut counts: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
-    for (label, src) in files {
-        for (line, token) in platform_calls(src) {
-            counts.entry((label.clone(), token)).or_default().push(line);
+    for (label, found) in calls {
+        for (line, token) in found {
+            counts
+                .entry((label.to_owned(), token))
+                .or_default()
+                .push(line);
         }
     }
     let mut new = Vec::new();
     for ((label, token), lines) in &counts {
-        let kept = KEPT
+        let kept = kept
             .iter()
             .find(|k| k.0 == label && k.1 == token)
             .map_or(0, |k| k.2);
@@ -754,11 +781,11 @@ fn check_production(files: &[(String, String)]) {
     }
     assert!(
         new.is_empty(),
-        "a platform maths call in production code: {}; take `libm::`, `engine::exact` or `kernel::Real`'s, or keep it \
-         in KEPT with why",
+        "a platform maths call in {place}: {}; take `libm::`, `engine::exact` or `kernel::Real`'s, or keep it in {list} \
+         with why",
         new.join(", ")
     );
-    let gone: Vec<String> = KEPT
+    let gone: Vec<String> = kept
         .iter()
         .filter(|k| {
             counts
@@ -770,7 +797,7 @@ fn check_production(files: &[(String, String)]) {
         .collect();
     assert!(
         gone.is_empty(),
-        "KEPT lists calls no longer there: {}",
+        "{list} lists calls no longer there: {}",
         gone.join(", ")
     );
 }
@@ -839,3 +866,236 @@ negative_control!(
         out
     })
 );
+
+// ── The tests that compare with a record ─────────────────────────────────────────────────────────────────────────
+
+/// What marks a test file as comparing with a record, in its code or strings: the switch that writes the record, or a
+/// file of a `tests/data` folder.
+const RECORD_MARKS: [&str; 4] = ["BLESS", "tests/data", "\"data/", "\"../data/"];
+
+/// Each platform maths call a test file that compares with a record may keep, as [`KEPT`]'s: none reaches the values
+/// compared with the record.
+const KEPT_IN_TESTS: &[(&str, &str, usize, &str)] = &[
+    (
+        "engine/tests/field_record.rs",
+        "hypot",
+        1,
+        "picks the free-fall pixels, whose two marches are compared with each other",
+    ),
+    (
+        "engine/tests/field_record.rs",
+        "atan",
+        2,
+        "the free-fall pixels, as `hypot`",
+    ),
+    (
+        "engine/tests/field_record.rs",
+        "atan2",
+        1,
+        "the free-fall pixels, as `hypot`",
+    ),
+    (
+        "engine/tests/field_record.rs",
+        "ln",
+        1,
+        "the free-fall pixels, as `hypot`",
+    ),
+    (
+        "engine/tests/field_record.rs",
+        "exp",
+        1,
+        "the free-fall pixels, as `hypot`",
+    ),
+    (
+        "engine/tests/field_record.rs",
+        "tan",
+        2,
+        "the free-fall pixels, as `hypot`",
+    ),
+    (
+        "engine/tests/field_record.rs",
+        "cos",
+        1,
+        "the free-fall pixels, as `hypot`",
+    ),
+    (
+        "engine/tests/field_record.rs",
+        "sin",
+        1,
+        "the free-fall pixels, as `hypot`",
+    ),
+    (
+        "engine/tests/producer.rs",
+        "cos",
+        1,
+        "the expanding triangle's start, whose marches are compared with each other and with declared ranges",
+    ),
+    (
+        "engine/tests/producer.rs",
+        "sin",
+        1,
+        "the expanding triangle's start, as `cos`",
+    ),
+    (
+        "engine/tests/producer.rs",
+        "hypot",
+        2,
+        "a check's own distances, compared within a bound",
+    ),
+    (
+        "gui/src/tests/node_editor.rs",
+        "powf",
+        1,
+        "a slider's expected value, compared within 1e-9; the file read is a shader's text",
+    ),
+    (
+        "render/tests/prelude.rs",
+        "cos",
+        3,
+        "a reference colour, compared within a bound",
+    ),
+    (
+        "render/tests/prelude.rs",
+        "sin",
+        3,
+        "a reference colour, compared within a bound",
+    ),
+    (
+        "render/tests/prelude.rs",
+        "cbrt",
+        3,
+        "a reference colour, compared within a bound",
+    ),
+    (
+        "render/tests/prelude.rs",
+        "powf",
+        3,
+        "a reference colour and the log view's inputs, compared within a bound",
+    ),
+    (
+        "render/tests/prelude.rs",
+        "ln",
+        1,
+        "the log view's expected place, compared within a bound",
+    ),
+    (
+        "render/tests/prelude.rs",
+        "log2",
+        1,
+        "the size of a rounding bound",
+    ),
+    (
+        "render/tests/prelude.rs",
+        "hypot",
+        1,
+        "a grey's chroma, held under 1e-4",
+    ),
+    (
+        "render/tests/support/palettes.rs",
+        "cos",
+        1,
+        "cubehelix's colours, whose distances are held over a threshold",
+    ),
+    (
+        "render/tests/support/palettes.rs",
+        "sin",
+        1,
+        "cubehelix's colours, as `cos`",
+    ),
+];
+
+/// Whether the test file `src` compares with a record ([`RECORD_MARKS`]), its comments not read.
+fn compares_with_a_record(src: &str) -> bool {
+    src.lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .any(|l| RECORD_MARKS.iter().any(|m| l.contains(m)))
+}
+
+/// Every crate's test files that compare with a record, each labelled `<crate>/<path>`: those under its `tests`, and
+/// those of its `src` in a `tests` folder or named `tests.rs`.
+fn recorded_test_sources() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the crates' folder");
+    let mut files = Vec::new();
+    let mut stack = vec![crates.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).expect("a source directory") {
+            let path = entry.expect("a directory entry").path();
+            let rel = path
+                .strip_prefix(crates)
+                .expect("below crates")
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                stack.push(path);
+            } else if rel.ends_with(".rs")
+                && rel.split('/').any(|s| s == "tests" || s == "tests.rs")
+            {
+                let text = fs::read_to_string(&path).expect("a source file");
+                if compares_with_a_record(&text) {
+                    files.push((rel, text));
+                }
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Panics as [`check_kept`] does on the test files `files`, or where they leave out one known to compare with a record.
+fn check_recorded_tests(files: &[(String, String)]) {
+    for known in [
+        "render/tests/shape_n_unchanged.rs",
+        "render/tests/state_map_default.rs",
+        "engine/tests/site_blend_presets.rs",
+    ] {
+        assert!(
+            files.iter().any(|(l, _)| l == known),
+            "the scan reads {known}, which compares with a record"
+        );
+    }
+    let calls = files
+        .iter()
+        .map(|(label, src)| (label.as_str(), calls(&blank(src, true))));
+    check_kept(
+        calls,
+        KEPT_IN_TESTS,
+        "a test that compares with a record",
+        "KEPT_IN_TESTS",
+    );
+}
+
+#[test]
+fn platform_maths_in_recorded_tests() {
+    check_recorded_tests(&recorded_test_sources());
+}
+
+mod control_recorded_tests_planted {
+    use super::*;
+    negative_control!(
+        platform_maths_in_recorded_tests,
+        "a planted `.cos()` in a test that compares with recorded bits",
+        expected = "a platform maths call in a test that compares with a record: render/tests/shape_n_unchanged.rs",
+        {
+            let mut files = recorded_test_sources();
+            let test = files
+                .iter_mut()
+                .find(|(l, _)| l == "render/tests/shape_n_unchanged.rs")
+                .expect("the Shape n\u{302} test");
+            test.1
+                .push_str("\nfn planted(phi: f64) -> f64 {\n    phi.cos()\n}\n");
+            check_recorded_tests(&files)
+        }
+    );
+}
+
+mod control_recorded_tests_unread {
+    use super::*;
+    negative_control!(
+        platform_maths_in_recorded_tests,
+        "a rule that takes no file for one that compares with a record",
+        expected = "which compares with a record",
+        check_recorded_tests(&[])
+    );
+}

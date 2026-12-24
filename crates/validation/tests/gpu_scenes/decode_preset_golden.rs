@@ -32,7 +32,7 @@ fn suite() -> PathBuf {
 }
 
 /// The 8-bit RGB pixels of the PNG at `path`, with its size.
-fn read_png(path: &Path) -> Result<(u32, u32, Vec<[u8; 3]>), String> {
+pub(crate) fn read_png(path: &Path) -> Result<(u32, u32, Vec<[u8; 3]>), String> {
     let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut reader = png::Decoder::new(std::io::BufReader::new(file))
         .read_info()
@@ -52,7 +52,7 @@ fn read_png(path: &Path) -> Result<(u32, u32, Vec<[u8; 3]>), String> {
 }
 
 /// Writes `pixels`, `width` × `height`, as an 8-bit RGB PNG at `path`.
-fn write_png(path: &Path, width: u32, height: u32, pixels: &[[u8; 3]]) {
+pub(crate) fn write_png(path: &Path, width: u32, height: u32, pixels: &[[u8; 3]]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let file = fs::File::create(path).unwrap();
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);

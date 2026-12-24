@@ -10,6 +10,8 @@
 //!   table's result: on the mirror, in the generated `shade()`'s text, and drawn through the assembled stain on the
 //!   GPU (`combiner_none_identity_*`).
 //!
+//! - Keep in gamut, Replace-L's option (`replace_l_chroma_*`): the criteria are at those tests.
+//!
 //! Every check takes its subject as an argument, and its negative control runs it on a wrong one (R-176).
 
 use ledger::gen::prelude;
@@ -297,6 +299,7 @@ const ENTRY: &str = r"
 struct CombinerUniforms {
     l_min: f32,
     l_max: f32,
+    keep_in_gamut: u32,
 }
 @group(1) @binding(0) var<uniform> uniforms: CombinerUniforms;
 @group(2) @binding(0) var<storage, read> cases: array<u32>;
@@ -351,6 +354,16 @@ const MULTIPLY_FILE: File<'static> = File {
 /// Each `(op, colour, b, L)` evaluated on the GPU after the prelude, `colour_space.wgsl` and `file`, the combiner's
 /// uniforms `range`: one draw, a pixel per case.
 fn run(file: File, range: LRange, cases: &[(u32, [f32; 3], f32, f32)]) -> Vec<[f32; 3]> {
+    run_at(file, range, false, cases)
+}
+
+/// [`run`] with keep in gamut `keep`.
+fn run_at(
+    file: File,
+    range: LRange,
+    keep: bool,
+    cases: &[(u32, [f32; 3], f32, f32)],
+) -> Vec<[f32; 3]> {
     let gpu = GpuHarness::new().expect("a GPU device");
     let module = format!(
         "{}\n{COLOUR_SPACE}\n{CONTEXT}\n{}\n{}",
@@ -376,7 +389,7 @@ fn run(file: File, range: LRange, cases: &[(u32, [f32; 3], f32, f32)]) -> Vec<[f
     let uniforms = [
         (range.l_min as f32).to_bits(),
         (range.l_max as f32).to_bits(),
-        0,
+        u32::from(keep),
         0,
     ];
     let width = cases.len().min(CASE_WIDTH);
@@ -536,7 +549,7 @@ negative_control!(
         File {
             text: &replaced(
                 REPLACE_L,
-                "    return oklab_to_linear(replace_l_lab(linear_to_oklab(rgb), ctx.inputs[1].x));",
+                "    return oklab_to_linear(lab);",
                 "    return rgb;",
             ),
             step: "replace_l_lab(x, b)",
@@ -1608,6 +1621,7 @@ mod combiner_truth_table {
                                         "qv" => b.to_bits(),
                                         "l_min" => (range.l_min as f32).to_bits(),
                                         "l_max" => (range.l_max as f32).to_bits(),
+                                        "keep_in_gamut" => 0,
                                         other => panic!("unexpected uniform `{other}`"),
                                     };
                                 }
@@ -1713,5 +1727,327 @@ mod combiner_truth_table {
         "Multiply has no lightness range",
         expected = "shipped defaults",
         check_shipped_defaults("multiply")
+    );
+}
+
+/// Keep in gamut (dd_colouring §3.5; state map SM15). The criteria, written before the runs:
+///
+/// - **On, in gamut.** Over every flat colour node of Chart position (each quotient's gradients, site blends and
+///   palettes) at the lightnesses 0.18, 0.30, 0.50, 0.78 and 0.84, 0 samples have a linear channel outside
+///   `[−EPS, 1 + EPS]`, and every sample's OKLab L is the lightness asked for within `EPS`: a clip of each channel is in
+///   gamut too, and moves L.
+/// - **Off, the default.** The declaration's default is off, and the node's picture is bit for bit that of the shader
+///   without the option, at every colour, brightness and range of this file.
+/// - **Any colour.** The same over a 9³ lattice of the whole sRGB cube at the lightnesses 0 to 1 by 0.05: 0 out of gamut,
+///   the lightness kept, and where the lightness scale alone is in gamut the result is that scale's within `EPS`.
+/// - **The shader on** is the CPU twin's within 1e-5 in OKLab: ten times `TOL_F32`, because where a colour is placed on
+///   the gamut's edge the channel rounding is divided by the channel's slope along the chroma.
+mod replace_l_chroma {
+    use super::*;
+    use render::chart_position::slot::{
+        offered_gradients, offered_tilings, Base, FlatSites, Geometry, Gradient, Lattice, Palette,
+        Point, Quotient, Slot, Spacing, Swatches,
+    };
+    use render::colour::site_blend::{Kernel, Space};
+
+    const LIGHTNESSES: [f64; 5] = [0.18, 0.30, 0.50, 0.78, 0.84];
+    /// Ten times the published OKLab matrices' own rounding: white comes back 1 + 1e-7.
+    const EPS: f64 = 1e-6;
+
+    fn points() -> Vec<Point> {
+        const N: i32 = 13;
+        let mut out = Vec::new();
+        for i in 0..N {
+            for j in 0..N {
+                let [x, y] = [i, j].map(|k| f64::from(k) / f64::from(N - 1));
+                out.push(Point::chart([3.0 * x - 1.0, 3.0 * y - 1.0]));
+                out.push(Point::Cylinder {
+                    theta: std::f64::consts::TAU * (x - 0.5),
+                    v: 4.0 * y - 2.0,
+                });
+                out.push(Point::simplex_uv([x, y]));
+            }
+        }
+        for u in [[f64::INFINITY, 0.3], [0.7, f64::NEG_INFINITY]] {
+            out.push(Point::chart(u));
+        }
+        out
+    }
+
+    /// Every flat colour node, each on the quotient it is offered on.
+    fn nodes() -> Vec<(Quotient, Slot)> {
+        let mut out = Vec::new();
+        for q in [Quotient::Plane, Quotient::Cylinder, Quotient::Simplex] {
+            let mut bases = Vec::new();
+            for &kind in offered_gradients(q) {
+                let repeats: &[u32] = if kind == Gradient::Torus {
+                    &[1, 3]
+                } else {
+                    &[1]
+                };
+                bases.extend(
+                    repeats
+                        .iter()
+                        .map(|&repeats| Base::Gradient { kind, repeats }),
+                );
+            }
+            for swatches in [Swatches::Index, Swatches::Golden] {
+                for lattice in [Lattice::Square, Lattice::Hex] {
+                    for kernel in [
+                        Kernel::Vmf { kappa: 3.0 },
+                        Kernel::TopK { k: 3, ks: 8.0 },
+                        Kernel::Nearest,
+                    ] {
+                        for space in [Space::Oklab, Space::Rgb] {
+                            bases.push(Base::FlatSites(FlatSites {
+                                lattice,
+                                swatches,
+                                kernel,
+                                space,
+                                ..FlatSites::default()
+                            }));
+                        }
+                    }
+                }
+                for &tiling in offered_tilings(q) {
+                    bases.push(Base::Palette(Palette {
+                        tiling,
+                        n: 6,
+                        swatches,
+                        spacing: Spacing::ChartUnits,
+                    }));
+                }
+            }
+            out.extend(bases.into_iter().map(|base| {
+                (
+                    q,
+                    Slot {
+                        base,
+                        geometry: Geometry::default(),
+                        ..Slot::default()
+                    },
+                )
+            }));
+        }
+        out
+    }
+
+    fn check_in_gamut(on: fn(LRange, [f64; 3], f64) -> [f64; 3]) {
+        let points = points();
+        let (mut samples, mut outside, mut moved) = (0, 0, 0);
+        for (q, slot) in nodes() {
+            for p in points.iter().filter(|p| p.quotient() == q) {
+                let rgb = slot.colour(p).unwrap_or_else(|e| panic!("{e}")).linear();
+                for l in LIGHTNESSES {
+                    let c = on(LRange::DEFAULT, rgb, l);
+                    samples += 1;
+                    outside += usize::from(!c.iter().all(|x| (-EPS..=1.0 + EPS).contains(x)));
+                    moved += usize::from((space::linear_to_oklab(c)[0] - l).abs() > EPS);
+                }
+            }
+        }
+        println!("{outside} of {samples} samples out of gamut, {moved} off their lightness");
+        assert!(samples > 50_000, "{samples} samples");
+        assert_eq!(outside, 0, "of {samples} samples, those out of gamut");
+        assert_eq!(moved, 0, "of {samples} samples, those off their lightness");
+    }
+
+    #[test]
+    fn replace_l_chroma_keeps_every_flat_node_in_gamut() {
+        check_in_gamut(combine::replace_l_in_gamut);
+    }
+
+    negative_control!(
+        replace_l_chroma_keeps_every_flat_node_in_gamut,
+        "Replace-L without the chroma scale leaves the gamut",
+        expected = "those out of gamut",
+        check_in_gamut(combine::replace_l)
+    );
+
+    mod replace_l_chroma_clipped {
+        use super::*;
+
+        negative_control!(
+            replace_l_chroma_keeps_every_flat_node_in_gamut,
+            "clipping each channel is in gamut and moves the lightness",
+            expected = "those off their lightness",
+            check_in_gamut(|r, c, b| combine::replace_l(r, c, b).map(|x| x.clamp(0.0, 1.0)))
+        );
+    }
+
+    /// The scale of the lightness alone.
+    fn by_lightness(range: LRange, rgb: [f64; 3], b: f64) -> [f64; 3] {
+        let [l, x, y] = combine::replace_l_oklab(range, rgb, b);
+        let k = combine::gamut_scale(l);
+        space::oklab_to_linear([l, k * x, k * y])
+    }
+
+    mod replace_l_chroma_by_lightness {
+        use super::*;
+
+        negative_control!(
+            replace_l_chroma_keeps_every_flat_node_in_gamut,
+            "the lightness scale alone leaves the one-axis gradients' yellow out",
+            expected = "those out of gamut",
+            check_in_gamut(by_lightness)
+        );
+    }
+
+    fn check_any_colour(on: fn(LRange, [f64; 3], f64) -> [f64; 3]) {
+        let level = |k: i32| space::srgb_to_linear(f64::from(k) / 8.0);
+        let (mut samples, mut shrunk) = (0, 0);
+        for i in 0..9 * 9 * 9 {
+            let rgb = [level(i % 9), level(i / 9 % 9), level(i / 81)];
+            for j in 0..=20 {
+                let l = f64::from(j) / 20.0;
+                let c = on(LRange::DEFAULT, rgb, l);
+                let inside = |c: [f64; 3]| c.iter().all(|x| (-EPS..=1.0 + EPS).contains(x));
+                assert!(inside(c), "{rgb:?} at {l} is out of gamut: {c:?}");
+                assert!(
+                    (space::linear_to_oklab(c)[0] - l).abs() <= EPS,
+                    "{rgb:?} loses its lightness {l}"
+                );
+                let plain = by_lightness(LRange::DEFAULT, rgb, l);
+                samples += 1;
+                if (0..3).all(|k| (0.0..=1.0).contains(&plain[k])) {
+                    assert!(
+                        (0..3).all(|k| (c[k] - plain[k]).abs() <= EPS),
+                        "{rgb:?} at {l} is changed though in gamut"
+                    );
+                } else {
+                    shrunk += 1;
+                }
+            }
+        }
+        println!("{shrunk} of {samples} colours are shrunk past the lightness scale");
+    }
+
+    #[test]
+    fn replace_l_chroma_keeps_any_colour_in_gamut() {
+        check_any_colour(combine::replace_l_in_gamut);
+    }
+
+    negative_control!(
+        replace_l_chroma_keeps_any_colour_in_gamut,
+        "the lightness scale alone",
+        expected = "is out of gamut",
+        check_any_colour(by_lightness)
+    );
+
+    fn cases() -> Vec<(u32, [f32; 3], f32, f32)> {
+        let mut out = Vec::new();
+        for rgb in colours() {
+            for b in BRIGHTNESSES {
+                out.push((COMBINE, f32s(rgb), b as f32, 0.0));
+            }
+        }
+        out
+    }
+
+    /// Replace-L without the option.
+    const WITHOUT: File<'static> = File {
+        text: "fn combine(ctx: Ctx) -> vec3<f32> {
+    let rgb = ctx.inputs[0].xyz;
+    if (ctx.input_count < 2u) { return rgb; }
+    let b = ctx.inputs[1].x;
+    let lab = linear_to_oklab(rgb);
+    return oklab_to_linear(vec3<f32>(uniforms.l_min * (1.0 - b) + uniforms.l_max * b, lab.y, lab.z));
+}
+",
+        step: "x",
+    };
+
+    fn check_off_by_default(default: f64) {
+        for range in [LRange::DEFAULT].iter().chain(&RANGES) {
+            let got = run_at(REPLACE_L_FILE, *range, default != 0.0, &cases());
+            let want = run(WITHOUT, *range, &cases());
+            for (k, (g, w)) in got.iter().zip(&want).enumerate() {
+                assert!(
+                    g.map(f32::to_bits) == w.map(f32::to_bits),
+                    "case {k} at {range:?}: {g:?} is not bitwise the node's without the option, {w:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn replace_l_chroma_is_off_by_default() {
+        let d = assemble::declaration(Kind::Combiner, &Occupant::Named("replace_l".into()))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let u = d
+            .uniforms
+            .iter()
+            .find(|u| u.name == "keep_in_gamut")
+            .expect("the option");
+        check_off_by_default(u.default[0]);
+    }
+
+    negative_control!(
+        replace_l_chroma_is_off_by_default,
+        "the option on by default changes the picture",
+        expected = "is not bitwise the node's without the option",
+        check_off_by_default(1.0)
+    );
+
+    fn check_twin(on: fn(LRange, [f32; 3], f32) -> [f32; 3]) {
+        let mut most = 0.0_f64;
+        for range in [LRange::DEFAULT].iter().chain(&RANGES) {
+            let got = run_at(REPLACE_L_FILE, *range, true, &cases());
+            for ((_, x, b, _), g) in cases().iter().zip(&got) {
+                let want = on(*range, *x, *b);
+                let [p, q] = [*g, want].map(|c| space::linear_to_oklab(wide(c)));
+                let off = (0..3).map(|k| (p[k] - q[k]).abs()).fold(0.0, f64::max);
+                most = most.max(off);
+                assert!(
+                    off <= 1e-5,
+                    "keep in gamut of {x:?} at {b}, {range:?}: {g:?} is not the twin's {want:?}"
+                );
+            }
+        }
+        println!("the shader is within {most:.2e} of the twin in OKLab");
+    }
+
+    #[test]
+    fn replace_l_chroma_shader_is_the_twin() {
+        check_twin(combine::replace_l_in_gamut);
+    }
+
+    negative_control!(
+        replace_l_chroma_shader_is_the_twin,
+        "the twin with the option off",
+        expected = "is not the twin's",
+        check_twin(combine::replace_l)
+    );
+
+    /// The scale at its knees, its ends and past them.
+    fn check_scale(scale: fn(f64) -> f64) {
+        for (l, want) in [
+            (-0.5, 0.0),
+            (0.0, 0.0),
+            (0.375, 0.5),
+            (0.65, 0.65 / 0.75),
+            (0.75, 0.25 / 0.35),
+            (0.825, 0.5),
+            (1.0, 0.0),
+            (1.5, 0.0),
+        ] {
+            let got = scale(l);
+            assert!(
+                (got - want).abs() <= 1e-15,
+                "the scale at {l}: {got}, not {want}"
+            );
+        }
+    }
+
+    #[test]
+    fn replace_l_chroma_scale_is_its_formula() {
+        check_scale(combine::gamut_scale);
+    }
+
+    negative_control!(
+        replace_l_chroma_scale_is_its_formula,
+        "the bare formula is negative below black",
+        expected = "the scale at -0.5",
+        check_scale(|l| (l / 0.75).min((1.0 - l) / 0.35).min(1.0))
     );
 }

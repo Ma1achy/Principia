@@ -19,6 +19,10 @@
 //!   asked for the partly inside quad and for no other, the source counts every other job skipped with no landing and
 //!   no texel marched, and every delivery is bit for bit the CPU's march of that quad. Control: a source that gives its
 //!   backend every quad.
+//! - **A skipped quad costs its labels at every landing.** Each of the second criterion's quads through a threaded source
+//!   and a stepped one, landings 1 and 2: both count it skipped, landing 1 has nothing before it and a time above 0,
+//!   and landing 2's `before_ms` is at least landing 1's `rebuild_ms`. Control: sources that take a march standing
+//!   nowhere as one begun now.
 //! - **A backend that cannot be skipped is asked.** A quad outside the key's chart, through a threaded source: the survey
 //!   under an escape rule it refuses delivers the refusal, and the backend that decodes the area and perimeter chart
 //!   whatever the key names delivers its own field, not labels. Control: the same backends answering that they may be
@@ -38,11 +42,11 @@ use engine::field::{
 };
 use engine::field_service::Body;
 use engine::outcome_presets::Preset;
-use engine::quadtree::cache::{QuadKey, Source};
+use engine::quadtree::cache::{Cost, QuadKey, Source};
 use engine::quadtree::gpu::{OnCpu, SurveyField};
 #[cfg(feature = "controls")]
 use engine::quadtree::march::Fault;
-use engine::quadtree::march::Threaded;
+use engine::quadtree::march::{Stepped, Threaded};
 use engine::quadtree::planner::{QuadSource, Request};
 use engine::quadtree::{domain, Quad, QuadAddress};
 use kernel::chart::construction::NU0;
@@ -364,6 +368,65 @@ fn delivery(source: &mut Threaded, r: &Request) -> Result<Body, String> {
         assert!(start.elapsed() < Duration::from_secs(60), "no delivery");
         std::thread::sleep(Duration::from_millis(1));
     }
+}
+
+/// `r`'s cost in `source`, which has no other job, the quad counted skipped.
+fn skipped_cost(source: &mut dyn QuadSource, r: &Request) -> Cost {
+    let job = source.submit(r);
+    let start = Instant::now();
+    let done = loop {
+        if let Some(d) = source.poll(1).pop() {
+            break d;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "no delivery");
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    assert!(
+        done.job == job && done.result.is_ok(),
+        "not the quad's body"
+    );
+    assert_eq!(source.marched().skipped, 1, "not counted skipped");
+    done.cost
+}
+
+fn check_skipped_cost(source: impl Fn() -> Box<dyn QuadSource>) {
+    for (name, sim, address) in outside_quads() {
+        let mut source = source();
+        let [first, second] =
+            [1, 2].map(|k| skipped_cost(source.as_mut(), &request(&sim, address, 0, Some(k))));
+        assert!(
+            first.before_ms == 0.0 && first.job_ms > 0.0,
+            "{name}: {first:?}"
+        );
+        assert!(
+            second.before_ms >= first.rebuild_ms(),
+            "{name}: landing 2 leaves out landing 1's time: {first:?}, then {second:?}"
+        );
+    }
+}
+
+#[test]
+fn domain_skip_costs_its_labels_at_every_landing() {
+    check_skipped_cost(|| Box::new(Threaded::with_workers(Arc::new(Cpu), 1)));
+    check_skipped_cost(|| Box::new(Stepped::new(37)));
+}
+
+negative_control!(
+    domain_skip_costs_its_labels_at_every_landing,
+    "a threaded source that takes a march standing nowhere as one begun now",
+    expected = "landing 2 leaves out landing 1's time",
+    check_skipped_cost(|| Box::new(Threaded::faulty(Arc::new(Cpu), 1, Fault::NowhereBegins)))
+);
+
+#[cfg(feature = "controls")]
+mod stepped_cost {
+    use super::*;
+    negative_control!(
+        domain_skip_costs_its_labels_at_every_landing,
+        "a stepped source that takes a march standing nowhere as one begun now",
+        expected = "landing 2 leaves out landing 1's time",
+        check_skipped_cost(|| Box::new(Stepped::faulty(Arc::new(Cpu), 37, Fault::NowhereBegins)))
+    );
 }
 
 fn check_source(source: impl Fn(Arc<dyn FieldBackend>) -> Threaded) {
