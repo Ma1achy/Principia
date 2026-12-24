@@ -63,7 +63,13 @@ impl Readback {
     }
 
     /// Submits `encoder` with the copies after what it holds, and asks for the words.
-    pub fn submit(&self, queue: &wgpu::Queue, mut encoder: wgpu::CommandEncoder) -> Pending<'_> {
+    // Don't name it `submit`: the readback lint finds a caller by name, and every `queue.submit` beside a readback would
+    // read as one.
+    pub fn read_after(
+        &self,
+        queue: &wgpu::Queue,
+        mut encoder: wgpu::CommandEncoder,
+    ) -> Pending<'_> {
         let mut at = 0;
         for s in &self.sections {
             encoder.copy_buffer_to_buffer(&s.buffer, s.offset, &self.staging, at, s.size);

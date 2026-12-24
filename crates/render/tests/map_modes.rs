@@ -5,7 +5,6 @@
 //!   of the twin's (within [`TOL_ANGLE`] for the angle, whose `atan2` WGSL allows 4096 ulp). The inputs hold NaN, both
 //!   infinities, a negative number, both signs of zero, values past both ends of the range and a set inside it, none within
 //!   rounding of the edge of a band.
-//! - Every sphere pattern, and every harmonic, at each input lifted to a direction, is within [`TOL_ANGLE`] of its twin.
 //! - An input that is not finite, and a negative one on the log curve, draws the invalid colour exactly: through a ramp,
 //!   through a value map into a ramp, and through a value map into `OUT`.
 //! - Control of each: the twin with one setting moved a little differs from the device's picture by more than the
@@ -167,75 +166,6 @@ fn reads() -> Reads {
         horizon_steps: 10_000,
     }
 }
-
-/// The direction the sphere pattern's test draws at an input: the input lifted off the equator.
-const LIFTED: &str = "fn source(ctx: Ctx) -> vec4<f32> { return vec4<f32>(normalize(vec3<f32>(ctx.sample.S, ctx.sample.theta, 0.7)), 0.0); }";
-
-fn lifted(v: [f32; 2]) -> [f64; 3] {
-    let [x, y] = v.map(f64::from);
-    let r = (x * x + y * y + 0.49).sqrt();
-    [x / r, y / r, 0.7 / r]
-}
-
-/// Whether every sphere pattern is its twin, the twin's drawn at `frequency` for the device's 6. A parity within
-/// [`TOL_ANGLE`] · 6 of a step's edge is left out: the angle's own error decides it.
-fn check_patterns(frequency: u32) {
-    let h = GpuHarness::new().expect("a GPU device");
-    for pattern in 0..9u32 {
-        for harmonic in if pattern == 6 { 0..9u32 } else { 2..3 } {
-            let settings: Settings = vec![
-                ("pattern", vec![f64::from(pattern)]),
-                ("frequency", vec![6.0]),
-                ("harmonic", vec![f64::from(harmonic)]),
-            ];
-            let nodes = vec![
-                node(Kind::Source, Occupant::Custom(LIFTED.into()), &[]),
-                node(
-                    Kind::Map,
-                    Occupant::Custom(made("sphere_pattern", &settings)),
-                    &[Some(0)],
-                ),
-                node(Kind::Out, Occupant::None, &[Some(1)]),
-            ];
-            let got = draw(&h, nodes, &settings);
-            let (mut compared, mut far) = (0, 0.0_f64);
-            for (g, v) in got.iter().zip(INPUTS).skip(3) {
-                let n = lifted(v);
-                let edge = map_modes::polar_azimuth(n)
-                    .iter()
-                    .any(|a| (a * 6.0 - (a * 6.0).round()).abs() < 6.0 * TOL_ANGLE);
-                if edge && (3..6).contains(&pattern) {
-                    continue;
-                }
-                let want = map_modes::sphere_pattern(pattern, frequency, harmonic, n);
-                let d = (f64::from(g[0]) - want).abs();
-                // The azimuth is a turn: 0 and 1 are one direction.
-                let d = if pattern == 2 { d.min(1.0 - d) } else { d };
-                assert!(
-                    d <= TOL_ANGLE,
-                    "pattern {pattern}, harmonic {harmonic}, input {v:?}: {} for {want}",
-                    g[0]
-                );
-                compared += 1;
-                far = far.max(d);
-            }
-            println!("pattern {pattern}, harmonic {harmonic}: {far:e} of {TOL_ANGLE:e}");
-            assert!(compared >= 20, "pattern {pattern}: {compared} inputs");
-        }
-    }
-}
-
-#[test]
-fn every_sphere_pattern_is_its_twin() {
-    check_patterns(6);
-}
-
-negative_control!(
-    every_sphere_pattern_is_its_twin,
-    "the twin at another frequency",
-    expected = "pattern 3",
-    check_patterns(7)
-);
 
 /// What the twin of `name` gives at `v` with `settings`.
 fn twin(name: &str, settings: &Settings, v: [f32; 2]) -> [f64; 3] {

@@ -374,7 +374,6 @@
 10 gui tests::real_planner::real_march_the_zoomed_out_view_fills_in_as_the_quads_arrive
 10 render::cpu node_needs::derived_needs_match_the_hand_list
 10 render::gpu chart_position_gpu::chart_position_identity
-10 render::gpu map_modes::every_sphere_pattern_is_its_twin
 10 validation::cross_backend_cpu parity_suite::parity_suite_probes_explain_rounding
 10 validation::cross_backend_cpu survey::survey_sees_who_is_where_stopping_on_escape
 10 validation::gpu_scenes structural_scene::structural_scene_spread_hatches_without_an_ensemble

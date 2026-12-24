@@ -959,6 +959,7 @@ pub fn open_source(
 }
 
 #[cfg(test)]
+#[path = "gpu/tests/queue.rs"]
 mod queue_tests;
 #[cfg(test)]
 mod tests;

@@ -169,6 +169,10 @@ Names the read side gives the code. A function the source defines under the same
 |---|---|---|
 | `gradient<N>_at` | `gradient<N>_at(g, t)` | The gradient `g` at `t`, linear RGB. |
 | `lut<N>_at` | `lut<N>_at(l, x)` | The lut `l` at `x` in `[0, 1]`. |
+| `upstream` | `upstream(ctx)` | What arrives at the first input were the sample `ctx`: change `ctx.sample.n` to read it beside the sample's direction. |
+| `nhat_harmonic` | `nhat_harmonic(k, n)` | The `k`th real spherical harmonic at the direction `n`, from ℓ = 1, m = −1 to ℓ = 3, m = 3, over its largest magnitude. |
+| `noise_octaves` | `noise_octaves(n, f)` | Noise in `[0, 1)` at the direction `n`, finer for a larger `f`. |
+| `site_physics` | `site_physics(m, i)` | A landmark's direction at the masses `m`: `i` 0 to 2 the collision of bodies 2–3, 1–3 and 1–2, 3 to 5 Euler's with body 1, 2 and 3 between, 6 and 7 Lagrange's. |
 
 ### Fields
 
@@ -349,6 +353,10 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     let tint = mix(uniforms.cool, uniforms.warm, 0.5 + 0.5 * cos(uniforms.hue));
     let keep = vec3<f32>(f32(uniforms.mask & 1u), f32((uniforms.mask >> 1u) & 1u), f32((uniforms.mask >> 2u) & 1u));
     let pick = uniforms.sites.items[0u].xyz * f32(uniforms.sites.count) * f32(uniforms.picture);
-    return (ramp * tint + pick + mix(uniforms.first, uniforms.second, 0.0)) * keep + 0.0 * uniforms.measured.x;
+    var opposite = ctx;
+    opposite.sample.n = -ctx.sample.n;
+    let pattern = nhat_harmonic(5u, ctx.sample.n) * noise_octaves(ctx.sample.n, 4.0) * upstream(opposite).x;
+    let landmark = site_physics(vec3<f32>(ctx.ic.m0, ctx.ic.m1, ctx.ic.m2), 0u);
+    return (ramp * tint + 0.1 * pattern * landmark + pick + mix(uniforms.first, uniforms.second, 0.0)) * keep + 0.0 * uniforms.measured.x;
 }
 ```
