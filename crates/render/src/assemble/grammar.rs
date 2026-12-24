@@ -199,6 +199,26 @@ pub const READ_SIDE: &[Row] = &[
         "lut<N>_at(l, x)",
         "The lut `l` at `x` in `[0, 1]`.",
     ),
+    row(
+        "upstream",
+        "upstream(ctx)",
+        "What arrives at the first input were the sample `ctx`: change `ctx.sample.n` to read it beside the sample's direction.",
+    ),
+    row(
+        "nhat_harmonic",
+        "nhat_harmonic(k, n)",
+        "The `k`th real spherical harmonic at the direction `n`, from ℓ = 1, m = −1 to ℓ = 3, m = 3, over its largest magnitude.",
+    ),
+    row(
+        "noise_octaves",
+        "noise_octaves(n, f)",
+        "Noise in `[0, 1)` at the direction `n`, finer for a larger `f`.",
+    ),
+    row(
+        "site_physics",
+        "site_physics(m, i)",
+        "A landmark's direction at the masses `m`: `i` 0 to 2 the collision of bodies 2–3, 1–3 and 1–2, 3 to 5 Euler's with body 1, 2 and 3 between, 6 and 7 Lagrange's.",
+    ),
 ];
 
 /// The declaration words [`super::declare`] reads, in table order.

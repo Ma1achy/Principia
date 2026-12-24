@@ -94,7 +94,7 @@ impl Spin {
             let over = buffer(h, &[1, count]);
             let begun = Instant::now();
             Readback::whole(h.device(), &[&over])
-                .submit(h.queue(), self.record(h, &over))
+                .read_after(h.queue(), self.record(h, &over))
                 .wait(h.device())
                 .expect("the spin's words");
             if begun.elapsed() >= LONG * 2 {
@@ -112,7 +112,7 @@ fn check_holds_up_no_thread(wait: fn(super::Pending<'_>, &wgpu::Device)) {
     let readback = Readback::whole(h.device(), &[&over]);
     let (worst, dispatch) = std::thread::scope(|s| {
         let begun = Instant::now();
-        let pending = readback.submit(h.queue(), spin.record(&h, &over));
+        let pending = readback.read_after(h.queue(), spin.record(&h, &over));
         let device = h.device();
         let worker = s.spawn(move || {
             wait(pending, device);
@@ -185,13 +185,13 @@ fn check_positional(order: [usize; 4]) {
     let encoder = |h: &GpuHarness| h.device().create_command_encoder(&Default::default());
     let buffers: Vec<_> = order.iter().map(|&b| &all[b].1).collect();
     let got = Readback::whole(h.device(), &buffers)
-        .submit(h.queue(), encoder(&h))
+        .read_after(h.queue(), encoder(&h))
         .wait(h.device())
         .expect("the words");
     let want: Vec<_> = all.iter().map(|(w, _)| w.clone()).collect();
     assert_eq!(got, want, "a section holds another's words");
     let ranges = Readback::new(h.device(), &[(&all[2].1, 40, 8), (&all[0].1, 4, 12)])
-        .submit(h.queue(), encoder(&h))
+        .read_after(h.queue(), encoder(&h))
         .wait(h.device())
         .expect("the words");
     assert_eq!(
@@ -223,8 +223,8 @@ fn check_two_at_once(swapped: bool) {
         Readback::whole(h.device(), &[&all[0].1]),
         Readback::whole(h.device(), &[&all[2].1]),
     );
-    let one = first.submit(h.queue(), encoder(&h));
-    let two = second.submit(h.queue(), encoder(&h));
+    let one = first.read_after(h.queue(), encoder(&h));
+    let two = second.read_after(h.queue(), encoder(&h));
     let two = two.wait(h.device()).expect("the words");
     let one = one.wait(h.device()).expect("the words");
     let (one, two) = if swapped { (two, one) } else { (one, two) };
@@ -236,9 +236,9 @@ fn check_two_at_once(swapped: bool) {
         two[0], all[2].0,
         "a readback was answered with another's words"
     );
-    drop(first.submit(h.queue(), encoder(&h)));
+    drop(first.read_after(h.queue(), encoder(&h)));
     let again = first
-        .submit(h.queue(), encoder(&h))
+        .read_after(h.queue(), encoder(&h))
         .wait(h.device())
         .expect("a readback given up answers when used again");
     assert_eq!(
@@ -265,7 +265,7 @@ fn check_lost(give_up: fn(&Readback)) {
     let h = harness();
     let words = buffer(&h, &[1, 2, 3]);
     let readback = Readback::whole(h.device(), &[&words]);
-    let pending = readback.submit(
+    let pending = readback.read_after(
         h.queue(),
         h.device().create_command_encoder(&Default::default()),
     );

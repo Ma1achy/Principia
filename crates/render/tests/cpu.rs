@@ -33,6 +33,7 @@ mod node_needs;
 mod node_registry;
 mod not_yet_grey;
 mod outcome_palette_source;
+mod physics_sites;
 mod preset_load;
 mod print_graph_model;
 mod print_port_types;

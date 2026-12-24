@@ -1134,6 +1134,8 @@ pub struct Shader {
     /// Whether the text reads each declared uniform, by declaration order: a `field` is read as the field in the code, so
     /// it has no member to follow, and a read of it is counted as reaching the result.
     read: Vec<bool>,
+    /// Whether the text calls `upstream`, which reads what arrives at the first in-port whatever its type.
+    upstream: bool,
 }
 
 /// A shader's module, kept under its kind and code.
@@ -1376,7 +1378,7 @@ impl Shader {
         let ctx = Ctx::of(&self.compiled.module);
         let (values, context) = if self.shape.takes_colour() {
             (
-                vec![!proof.argument(&slot, 1).is_nothing()],
+                vec![self.upstream || !proof.argument(&slot, 1).is_nothing()],
                 proof.argument(&slot, 0),
             )
         } else {
@@ -1546,8 +1548,14 @@ pub fn shader(kind: Kind, text: &str) -> Result<Shader, AssembleError> {
                 text,
                 declaration.uniforms.as_slice(),
             )))?);
+            source.push_str(&crate::colour::scalar_field::library(std::iter::once(text)));
             source.push_str(&crate::sample_lane::placed(std::iter::once(text)).0);
             let mut extra = Vec::new();
+            if super::calls_by_name(text, &[super::UPSTREAM]) {
+                // Alone, a node has nothing behind it: its first input stands for what arrives there.
+                source.push_str(&upstream_alone("n0_"));
+                extra.push(super::UPSTREAM);
+            }
             // A baked uniform is read as it defaults, as the assembler reads it.
             let code = super::params::specialise(&code_text(text), &baked, &|u| u.default.clone())?;
             let block: Vec<&Uniform> = declaration
@@ -1593,7 +1601,16 @@ pub fn shader(kind: Kind, text: &str) -> Result<Shader, AssembleError> {
         shape,
         declaration,
         read,
+        upstream: super::calls_by_name(text, &[super::UPSTREAM]),
     })
+}
+
+/// `upstream`, its name after `prefix`, for a node's text compiled with no graph around it.
+pub fn upstream_alone(prefix: &str) -> String {
+    format!(
+        "\nfn {prefix}{}(at: Ctx) -> vec4<f32> {{ return at.inputs[0]; }}\n",
+        super::UPSTREAM
+    )
 }
 
 /// Every uniform and field input the source of a node of `kind`, the text `text`, declares that can never reach its

@@ -48,6 +48,7 @@ mod presentation_no_hatch;
 mod preset_twins;
 mod resolve;
 mod richer_params;
+mod scalar_fields;
 mod site_blend;
 mod stain_graph;
 mod stain_view;
