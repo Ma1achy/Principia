@@ -30,6 +30,21 @@ fn short(x: f64) -> String {
     }
 }
 
+/// The side ratios' name: the side-ratio plane's own coordinates, bodies counted from 1.
+pub const SIDE_RATIOS: &str = "r₂₃/r₁₃ · r₂₃/r₁₂";
+
+/// The two side ratios, a dash for one over a side of 0.
+pub fn side_ratios(ratios: [f64; 2]) -> String {
+    let one = |x: f64| {
+        if x.is_finite() {
+            format!("{x:.4}")
+        } else {
+            DASH.to_owned()
+        }
+    };
+    format!("{} · {}", one(ratios[0]), one(ratios[1]))
+}
+
 /// The readout row (trajectory_viewing §4's order), each `(name, value)`, of the IC `ic` as edited, its orbit and the
 /// picked pixel's F₂ word `word`.
 pub fn row(ic: &PlainIc, orbit: Option<&Orbit>, word: Option<&str>) -> Vec<(&'static str, String)> {
@@ -63,6 +78,7 @@ pub fn row(ic: &PlainIc, orbit: Option<&Orbit>, word: Option<&str>) -> Vec<(&'st
             "E · L_z",
             or_dash(&|c| format!("{:.3} · {:+.3}", c.energy, c.l_z)),
         ),
+        (SIDE_RATIOS, or_dash(&|c| side_ratios(c.side_ratios))),
         (
             "outcome",
             orbit.and_then(Orbit::state_name).unwrap_or(DASH).to_owned(),

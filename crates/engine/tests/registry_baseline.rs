@@ -97,6 +97,10 @@ pub fn words(flip: fn(&mut Ic<f64>)) -> BTreeMap<String, String> {
             ),
         ),
         (
+            "SideRatio".into(),
+            word(&path_support::side_ratio([1.0 / 3.0; 3]), &w, flip),
+        ),
+        (
             "JacobiAc".into(),
             word(
                 &charts::jacobi_ac::<f64>(),

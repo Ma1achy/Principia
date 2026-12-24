@@ -46,12 +46,40 @@ pub struct SideRatio<P> {
     pub half: [P; 2],
 }
 
+/// `t` where `c` holds, else `f`: both operands are computed before the choice, so it is a select, not a branch.
+#[inline]
+fn select<T: Copy>(c: bool, t: T, f: T) -> T {
+    if c {
+        t
+    } else {
+        f
+    }
+}
+
 /// The triangle's three gaps, `[S₂ + S₃ − S₁, S₁ + S₂ − S₃, S₁ + S₃ − S₂]` over the common factor: each is 0 where one body
 /// lies between the other two.
+///
+/// Don't write them all as sums with `pq`: at `p = 1`, `q > 1/ε` the first gap is exactly 1, and `(p + q) − pq` rounds it to
+/// 0, a collinear state in place of the collision. Near 0 it is the forms in `1 − p` that cancel, hence the choice by size.
 #[inline]
 pub fn gaps<R: Float>(p: R, q: R) -> [R; 3] {
-    let pq = p * q;
-    [(p + q) - pq, pq + (q - p), pq + (p - q)]
+    let one = R::one();
+    let g0 = if p < q {
+        p + q * (one - p)
+    } else {
+        q + p * (one - q)
+    };
+    let g1 = if p > one {
+        q + p * (q - one)
+    } else {
+        p * q + (q - p)
+    };
+    let g2 = if q > one {
+        p + q * (p - one)
+    } else {
+        p * q + (p - q)
+    };
+    [g0, g1, g2]
 }
 
 /// Whether `(p, q)` are the side ratios of a triangle, a collinear one included.
@@ -93,18 +121,15 @@ pub fn ratios_of<R: Real + Float>(ic: &Ic<R>) -> [R; 2] {
 
 /// The decode at the side ratios `(p, q)`: the rest state at [`plane_of`], through the one shared `C`.
 ///
-/// Where they are no triangle's, the tag says so, and the state is one fixed finite one (body 2 midway between the
-/// others), so a non-finite value never stands for the refusal.
+/// Where they are no triangle's, the tag says so, and the state is one fixed finite one below the axis, which no point of
+/// the chart shows, so neither a non-finite value nor a neighbour's state stands for the refusal.
 #[inline]
 pub fn decode_at<R: LinkReal + PayloadReal>(m: &Masses<R>, p: R, q: R) -> Decoded<R> {
     let zero = R::zero();
     let triangle = is_triangle(p, q);
-    // Not an `Option`: rust-gpu cannot lower one here.
-    let [xi, eta] = if triangle {
-        plane_of(p, q)
-    } else {
-        [zero, zero]
-    };
+    let at = plane_of(p, q);
+    let xi = select(triangle, at[0], zero);
+    let eta = select(triangle, at[1], -R::one());
     let mut d = third_body::decode_at(m, xi, eta, [zero; 4]);
     if !triangle {
         d.degenerate = Some(Degenerate::InvariantInfeasible);

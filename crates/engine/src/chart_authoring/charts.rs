@@ -303,7 +303,7 @@ where
                 statement: "released from rest",
             }],
             system_image: SystemImage::Bijective,
-            has_feasibility_boundary: true,
+            has_feasibility_boundary: false,
             coupling: Coupling::none(),
             annotation: false,
         }

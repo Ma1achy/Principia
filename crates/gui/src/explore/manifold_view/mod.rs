@@ -1711,11 +1711,12 @@ pub const NO_SLICE_CENTRE: &str = "none: every start is at rest, set by the wind
 pub const NO_TILT: &str = "none: the plane is the chart's own";
 
 /// Whether `sim`'s chart has no slice through the eight latent coordinates, so Slice centre and Tilt, which edit the
-/// latent plane, have nothing to edit: the free-fall plane places body 2 directly, its masses a part of the key, and the Šuvakov plane reads the outer bodies' velocity, its middle mass a part of the key.
+/// latent plane, have nothing to edit: the free-fall plane places body 2 directly, its masses a part of the key, the side-ratio plane places the three
+/// bodies by their sides, its masses likewise, and the Šuvakov plane reads the outer bodies' velocity, its middle mass a part of the key.
 pub fn has_no_slice(sim: &SimConfig) -> bool {
     matches!(
         sim.chart.id,
-        ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. }
+        ChartId::ThirdBody { .. } | ChartId::SideRatio { .. } | ChartId::SuvakovPlane { .. }
     )
 }
 

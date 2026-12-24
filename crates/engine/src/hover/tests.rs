@@ -967,6 +967,65 @@ negative_control!(
     check_free_fall_start(true)
 );
 
+// Pass criteria for a trace on the side-ratio plane, written before the run:
+// - Over the preset's window a trace starts at its texel's side ratios within 1e-12: the held window is exact at f32, so
+//   the decode and the encode back are each a few f64 eps. Control: the two ratios swapped.
+// - A texel whose sides close no triangle has no trace. Control: a texel that is one is not refused.
+
+fn side_ratio_anchor() -> SimConfig {
+    let mut sim = anchor(4.0);
+    sim.chart = crate::outcome_presets::Preset::SideRatio.sim().chart;
+    sim
+}
+
+fn check_side_ratio_start(swap: bool) {
+    let sim = side_ratio_anchor();
+    for texel in [[4, 5], [8, 8], [13, 9]] {
+        let t = trace(&coarse(key(&sim, 16, texel, Some(2))), &never).expect("a trace");
+        let p = plane_point(&Held::of(&sim).expect("the chart"), &t.ic64).expect("placed");
+        let at = if swap { [t.uv[1], t.uv[0]] } else { t.uv };
+        assert_eq!(
+            t.points.first().copied().flatten(),
+            Some(t.uv),
+            "texel {texel:?}: the line does not start at it"
+        );
+        assert!(
+            (p[0] - at[0]).abs() < 1e-12 && (p[1] - at[1]).abs() < 1e-12,
+            "texel {texel:?}: its state has the side ratios {p:?}, not {at:?}"
+        );
+    }
+}
+
+#[test]
+fn the_side_ratio_trace_starts_at_the_texel() {
+    check_side_ratio_start(false);
+}
+
+negative_control!(
+    the_side_ratio_trace_starts_at_the_texel,
+    "the two ratios swapped",
+    expected = "its state has the side ratios",
+    check_side_ratio_start(true)
+);
+
+fn check_side_ratio_refusal(texel: [usize; 2]) {
+    let sim = side_ratio_anchor();
+    let refused = trace(&coarse(key(&sim, 16, texel, Some(2))), &never).is_err();
+    assert!(refused, "texel {texel:?}, no triangle, has a trace");
+}
+
+#[test]
+fn no_triangle_has_no_trace() {
+    check_side_ratio_refusal([1, 14]);
+}
+
+negative_control!(
+    no_triangle_has_no_trace,
+    "the equilateral texel, a system",
+    expected = "has a trace",
+    check_side_ratio_refusal([8, 8])
+);
+
 // Pass criteria for a pinned IC and the free-fall plane, written before the run:
 // - A pinned IC is a latent point, so `trace_ic` of a free-fall key (which reads no plane) is refused with an error
 //   naming the latent chart, not marched from the window's centre. Control: the same call on the latent chart is not

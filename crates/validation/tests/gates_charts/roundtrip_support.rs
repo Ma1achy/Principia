@@ -346,6 +346,7 @@ fn check_registry(listed: Vec<&'static str>) {
         ("third_body", "ThirdBody"),
         ("jacobi_ac", "JacobiAc"),
         ("suvakov_plane", "SuvakovPlane"),
+        ("side_ratio", "SideRatio"),
     ];
     assert_eq!(
         listed,

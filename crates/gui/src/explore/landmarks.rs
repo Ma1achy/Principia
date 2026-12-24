@@ -16,9 +16,13 @@
 //! **The Šuvakov plane** ([`suvakov_requests`]) has its own: the markers of its preset (the rest start, a triple collision,
 //! and at equal masses the three orbits printed in Šuvakov & Dmitrašinović 2013), each at its velocity `(p₁, p₂)` of the
 //! plane, and the quarter circle `|p| = r` that bounds the region of negative energy, on the same two toggles.
+//!
+//! **The side-ratio plane** ([`side_ratio_requests`]) shows the free-fall plane's landmarks at their own side ratios, and the
+//! collinear edge, which is the equator there, on the same two toggles.
 
 use eframe::egui::Rect;
-use engine::contract::sim_config::SimConfig;
+use engine::contract::sim_config::{ChartId, SimConfig};
+use engine::outcome_presets::ratios_at;
 use engine::render::lines::draw::Request;
 use engine::render::lines::model::{Library, LineRef, DASHED_SECONDARY};
 use engine::render::lines::polyline::{Polyline, Pt};
@@ -182,8 +186,12 @@ pub fn requests(
     clip: Rect,
     span: [f64; 4],
 ) -> Vec<Request> {
-    let Some(m) = engine::outcome_presets::masses_of(sim) else {
-        return suvakov_requests(library, sim, (landmarks_on, equator_on), clip, span);
+    let m = match sim.chart.id {
+        ChartId::ThirdBody { masses } => masses,
+        ChartId::SideRatio { masses } => {
+            return side_ratio_requests(library, sim, masses, (landmarks_on, equator_on), clip, span)
+        }
+        _ => return suvakov_requests(library, sim, (landmarks_on, equator_on), clip, span),
     };
     let mut out = Vec::new();
     if equator_on {
@@ -219,6 +227,115 @@ pub fn requests(
     }
     if landmarks_on {
         for l in landmarks(m) {
+            out.extend(marker_requests(
+                library,
+                to_screen(sim, l.at, clip, span),
+                l.name,
+                clip,
+            ));
+        }
+    }
+    out
+}
+
+/// The label of the side-ratio plane's collinear edge.
+pub const COLLINEAR_LABEL: &str = "collinear";
+
+/// The landmarks of the side-ratio plane at the masses `m`: the free-fall plane's, each at its own side ratios. The mirror
+/// Lagrange point has the same sides and is not the chart's, and body 2 on body 0 is at infinity.
+pub fn side_ratio_landmarks(m: [f64; 3]) -> Vec<Landmark> {
+    landmarks(m)
+        .into_iter()
+        .filter(|l| l.at[1] >= 0.0)
+        .map(|l| Landmark {
+            name: l.name,
+            at: ratios_at(l.at[0], l.at[1]),
+        })
+        .filter(|l| l.at.iter().all(|x| x.is_finite()))
+        .collect()
+}
+
+/// The collinear edge's three branches where `r₂₃/r₁₂` is in `[low, high]`, each in `chords` chords: the images of the
+/// equator's three pieces, with body 1, body 2 and body 0 in the middle. On a branch each ratio rises or falls throughout.
+pub fn collinear_branches([low, high]: [f64; 2], chords: usize) -> [Vec<[f64; 2]>; 3] {
+    let piece = |from: f64, to: f64, xi: fn(f64) -> f64| -> Vec<[f64; 2]> {
+        let (from, to) = (low.max(from), high.min(to));
+        if from >= to {
+            return Vec::new();
+        }
+        (0..=chords)
+            .map(|k| ratios_at(xi(from + (to - from) * k as f64 / chords as f64), 0.0))
+            .filter(|p| p.iter().all(|x| x.is_finite()))
+            .collect()
+    };
+    [
+        piece(0.0, f64::INFINITY, |q| 0.5 + q),
+        piece(0.0, 1.0, |q| 0.5 - q),
+        piece(1.0, f64::INFINITY, |q| 0.5 - q),
+    ]
+}
+
+/// The chords each branch of the collinear edge is drawn in.
+const BRANCH_CHORDS: usize = 256;
+
+/// The requests of the side-ratio plane's landmarks and collinear edge over the figure `clip` showing `span`: each
+/// landmark a marker with its name, the edge's branches dashed, the first one in view labelled.
+fn side_ratio_requests(
+    library: &Library,
+    sim: &SimConfig,
+    m: [f64; 3],
+    (landmarks_on, edge_on): (bool, bool),
+    clip: Rect,
+    span: [f64; 4],
+) -> Vec<Request> {
+    let mut out = Vec::new();
+    if edge_on {
+        let w = &sim.chart.window;
+        let shown = |t: f64| w.centre[1] + (2.0 * t - 1.0) * w.half[1];
+        let inside = |p: &Pt| {
+            (f64::from(clip.min.x)..=f64::from(clip.max.x)).contains(&p[0])
+                && (f64::from(clip.min.y)..=f64::from(clip.max.y)).contains(&p[1])
+        };
+        let mut labelled = false;
+        for branch in collinear_branches([shown(span[1]), shown(span[3])], BRANCH_CHORDS) {
+            let points: Vec<Pt> = branch
+                .iter()
+                .map(|p| to_screen(sim, *p, clip, span))
+                .collect();
+            // The part in view and one point past each end of it, so the line reaches the figure's edge.
+            let (Some(first), Some(last)) = (
+                points.iter().position(inside),
+                points.iter().rposition(inside),
+            ) else {
+                continue;
+            };
+            let line = points[first.saturating_sub(1)..(last + 2).min(points.len())].to_vec();
+            let middle = points[(first + last) / 2];
+            let (Some(style), Some(label)) = (
+                library.resolve(&LineRef::named(DASHED_SECONDARY)),
+                label_style(library),
+            ) else {
+                continue;
+            };
+            out.push(Request {
+                line: Polyline::open(line),
+                style: style.clone(),
+                label: None,
+                text: None,
+            });
+            if !labelled {
+                labelled = true;
+                out.push(label_over(
+                    &label,
+                    [middle[0] + 6.0, middle[1] + 7.0],
+                    None,
+                    Some(COLLINEAR_LABEL.to_owned()),
+                ));
+            }
+        }
+    }
+    if landmarks_on {
+        for l in side_ratio_landmarks(m) {
             out.extend(marker_requests(
                 library,
                 to_screen(sim, l.at, clip, span),
@@ -295,7 +412,6 @@ pub fn suvakov_requests(
 mod tests {
     use super::*;
     use crate::tests::support::rejects;
-    use engine::contract::sim_config::ChartId;
     use engine::outcome_presets::Preset;
 
     const H: f64 = 0.866_025_403_784_438_6;

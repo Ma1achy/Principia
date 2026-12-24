@@ -2414,6 +2414,8 @@ mod readouts {
             ("β", c.beta),
             ("E", c.energy),
             ("L_z", c.l_z),
+            ("r₂₃/r₁₃", c.side_ratios[0]),
+            ("r₂₃/r₁₂", c.side_ratios[1]),
         ]);
         out.extend([("I", c.inertia)]);
         for k in 0..3 {

@@ -655,6 +655,11 @@ fn suvakov() -> kernel::chart::SuvakovPlane<f64> {
     engine::chart_authoring::suvakov::SuvakovPreset::equal().chart()
 }
 
+/// The side-ratio plane over its preset's window, at unequal masses.
+fn side_ratio() -> kernel::chart::SideRatio<f64> {
+    path_support::side_ratio([0.5, 0.3, 0.2])
+}
+
 /// Region D's preset at eq. 3's velocities, so the held `q̄` is not zero.
 fn region_d() -> kernel::chart::ThirdBody<f64> {
     use engine::chart_authoring::region_d::{RegionD, Velocities};
@@ -706,6 +711,7 @@ fn declared_kinds(name: &str, h: &str) -> [Option<engine::chart_authoring::AxisK
         "MassRatio" => mass_ratio().descriptor(),
         "JacobiAc" => jacobi_ac().descriptor(),
         "SuvakovPlane" => suvakov().descriptor(),
+        "SideRatio" => side_ratio().descriptor(),
         other => panic!("{other}: no descriptor"),
     };
     d.axes.map(|a| a.kind())
@@ -1112,6 +1118,8 @@ const CASES: [Case; 36] = [
     Case::Pair("c", "JacobiAc", PairAxis::V),
     Case::Pair("p₁", "SuvakovPlane", PairAxis::U),
     Case::Pair("p₂", "SuvakovPlane", PairAxis::V),
+    Case::Pair("r₂₃/r₁₃", "SideRatio", PairAxis::U),
+    Case::Pair("r₂₃/r₁₂", "SideRatio", PairAxis::V),
 ];
 
 /// How a case is broken, for the controls.
@@ -1320,6 +1328,7 @@ fn run_case(registry: &Registry, case: Case, m: Mutation) -> Result<(f64, f64), 
             "MassRatio" => pair_round_trip(&mass_ratio(), axis, m),
             "JacobiAc" => pair_round_trip(&jacobi_ac(), axis, m),
             "SuvakovPlane" => pair_round_trip(&suvakov(), axis, m),
+            "SideRatio" => pair_round_trip(&side_ratio(), axis, m),
             other => Err(format!("{other}: no round trip")),
         },
     }

@@ -38,7 +38,7 @@ use kernel::chart::physical::AxisE;
 use kernel::chart::{
     Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, EuclidPlane, InvariantLE, InvariantLK,
     JacobiAc, Latent, Mapped, Mapping, MassSimplex, Mixed, MixedEnergy, MixedMassRatio, ShapeMap,
-    ShapeSphere, SuvakovPlane, ThirdBody,
+    ShapeSphere, SideRatio, SuvakovPlane, ThirdBody,
 };
 use kernel::decode::{self, Decoded, Ic};
 use kernel::encode::{encode, Encoded, SimplexClamp};
@@ -292,7 +292,8 @@ on_section!(
     MassSimplex,
     ThirdBody,
     JacobiAc,
-    SuvakovPlane
+    SuvakovPlane,
+    SideRatio
 );
 
 impl<H, V, P> Reference for Mixed<H, V, P> {
@@ -401,6 +402,7 @@ macro_rules! registered_charts {
         $m!(third_body);
         $m!(jacobi_ac);
         $m!(suvakov_plane);
+        $m!(side_ratio);
     };
 }
 
@@ -608,6 +610,16 @@ pub mod charts {
         }
     }
 
+    /// The side-ratio plane at equal masses over its preset's window: `[0, 2]²`, the equilateral triangle at the centre.
+    pub fn side_ratio<P: Precision>() -> SideRatio<P> {
+        let w = engine::outcome_presets::Preset::SideRatio.window();
+        SideRatio {
+            m: [P::of(1.0 / 3.0); 3],
+            centre: of(w.centre),
+            half: of(w.half),
+        }
+    }
+
     /// `(L_z, K)` with its `K` axis linear (TASK-M2-37).
     pub fn mapped_invariant_lk<P: Precision>() -> Mapped<InvariantLK<P>, Defaults> {
         Mapped::new(InvariantLK(invariant()), [Mapping::Warped, Mapping::Linear])
@@ -759,5 +771,6 @@ pub fn composed() -> Vec<Box<dyn Registered>> {
         at!("composed mixed", "Mixed", mixed_mu1_alpha),
         at!("composed jacobi_ac", "JacobiAc", jacobi_ac),
         at!("composed suvakov_plane", "SuvakovPlane", suvakov_plane),
+        at!("composed side_ratio", "SideRatio", side_ratio),
     ]
 }

@@ -395,9 +395,11 @@ fn plane_overlays(
     sim: &engine::contract::sim_config::SimConfig,
 ) -> Option<crate::explore::overlays_menu::PlaneOverlays> {
     use crate::explore::overlays_menu::PlaneOverlays;
-    if engine::outcome_presets::masses_of(sim).is_some() {
-        Some(PlaneOverlays::FreeFall)
-    } else {
-        engine::outcome_presets::suvakov_m3_of(sim).map(|_| PlaneOverlays::Suvakov)
+    use engine::contract::sim_config::ChartId;
+    match sim.chart.id {
+        ChartId::ThirdBody { .. } => Some(PlaneOverlays::FreeFall),
+        ChartId::SideRatio { .. } => Some(PlaneOverlays::SideRatio),
+        ChartId::SuvakovPlane { .. } => Some(PlaneOverlays::Suvakov),
+        _ => None,
     }
 }

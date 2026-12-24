@@ -1,7 +1,7 @@
 //! The Inspector's measurement panel (ic_inspector_scratchpad § "Measurement readouts", § "Degeneracy routing"): the
 //! IC's measurements as edited, in two groups by the frame each is read in.
 //!
-//! - **class · canonical frame**: the pair separations, each body's distance from the centre of mass, the interior
+//! - **class · canonical frame**: the pair separations, the two side ratios, each body's distance from the centre of mass, the interior
 //!   angles, `α, β`, each `|pᵢ|`, the Jacobi momenta, `E`, `L_z` and `I`, read off the canonical representative, so
 //!   none moves under the four handles (`engine::inspector::readouts::Class`).
 //! - **gauge · as built**: the size `R = √I`, the total momentum `P` and the boost `v_com`, which are the gauge, and
@@ -36,6 +36,10 @@ pub fn rows(ic: &PlainIc) -> Vec<(String, String)> {
             let name = display::pair_name(k as u32).unwrap_or(DASH);
             out.push((format!("r {name}"), format!("{:.4}", c.separations[k])));
         }
+        out.push((
+            super::readouts::SIDE_RATIOS.into(),
+            super::readouts::side_ratios(c.side_ratios),
+        ));
         for k in 0..3 {
             out.push((
                 format!("{} from CoM", body(k)),

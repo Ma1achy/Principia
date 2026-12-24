@@ -44,7 +44,7 @@ use kernel::chart::physical::{AxisVirial, MixedEnergy};
 use kernel::chart::{
     Burrau, BurrauLattice, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane,
     InvariantLE, InvariantLK, JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere,
-    SuvakovPlane, ThirdBody, REGISTRY,
+    SideRatio, SuvakovPlane, ThirdBody, REGISTRY,
 };
 use kernel::decode::degenerate::Degenerate;
 use kernel::decode::energy_norm::largest;
@@ -58,7 +58,7 @@ use kernel::stage::decode::{
     BurrauThetaLzDefaults, DecodeMode, DecodeOut, DecodeVariant, EuclidPlaneDefaults,
     InvariantLEDefaults, InvariantLKDefaults, JacobiAcDefaults, LatentDefaults,
     LatentStickBreaking, MassSimplexDefaults, MixedAlphaVirialDefaults, MixedMu1AlphaDefaults,
-    ShapeSphereDefaults, SuvakovPlaneDefaults, ThirdBodyDefaults, UniformChart,
+    ShapeSphereDefaults, SideRatioDefaults, SuvakovPlaneDefaults, ThirdBodyDefaults, UniformChart,
 };
 use kernel::Real;
 use validation::decode_f32_eps::{
@@ -151,6 +151,7 @@ impl Case for BurrauLattice<f32> {}
 impl Case for ShapeSphere<f32> {}
 impl Case for ThirdBody<f32> {}
 impl Case for SuvakovPlane<f32> {}
+impl Case for SideRatio<f32> {}
 impl Case for JacobiAc<f32> {}
 
 fn short<R: Q + kernel::chart::invariant::WarpReal>(k: R, lz: R) -> Option<Degenerate> {
@@ -800,6 +801,7 @@ fn warm() {
             ShapeSphereDefaults,
             ThirdBodyDefaults,
             SuvakovPlaneDefaults,
+            SideRatioDefaults,
             JacobiAcDefaults
         );
     });
@@ -1004,6 +1006,27 @@ fn run_all(taint: Taint, energy: bool) -> Report {
             })
             .collect();
         run::<SuvakovPlaneDefaults>(h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
+    }
+    {
+        // Triangles well inside the plane, two mass sets, and a window that holds none, every pixel tagged. No pixel is near
+        // the collinear edge, where the height is a square root of the gap and a last bit of the gap is not a last bit of it.
+        let t3 = 1.0 / 3.0;
+        let planes: Vec<_> = [
+            ([t3; 3], [1.0; 2], 0.25f32),
+            ([0.5, 0.25, 0.25], [1.25, 1.0], 0.25),
+            ([0.125, 0.5, 0.375], [0.375, 2.75], 0.25),
+        ]
+        .into_iter()
+        .map(|(m, centre, h)| {
+            let chart = SideRatio {
+                m,
+                centre,
+                half: [h; 2],
+            };
+            (chart, points(&mut rng, 64))
+        })
+        .collect();
+        run::<SideRatioDefaults>(h, &wgsl, &mut r, ("fuzz", &planes), t, energy);
     }
     run::<ShapeSphereDefaults>(h, &wgsl, &mut r, (POLE, &pole), t, energy);
     for (domain, (e, k, at)) in &r.worst {

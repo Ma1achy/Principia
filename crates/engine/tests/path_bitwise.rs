@@ -1631,7 +1631,8 @@ mod chart_pictures {
                 "JacobiAc",
                 "Mixed",
                 "ThirdBody",
-                "SuvakovPlane"
+                "SuvakovPlane",
+                "SideRatio"
             ],
             "the charts the pictures cover"
         );

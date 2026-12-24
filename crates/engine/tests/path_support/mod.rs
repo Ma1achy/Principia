@@ -514,6 +514,17 @@ pub fn each_chart(v: &mut impl Visit) {
         engine::chart_authoring::suvakov::SuvakovPreset::equal().chart(),
         sq,
     );
+    v.chart("SideRatio", side_ratio([1.0 / 3.0; 3]), sq);
+}
+
+/// The side-ratio plane at the masses `m`, holding its preset's window, so the unit square reads all of it.
+pub fn side_ratio(m: [f64; 3]) -> kernel::chart::SideRatio<f64> {
+    let w = engine::outcome_presets::Preset::SideRatio.window();
+    kernel::chart::SideRatio {
+        m,
+        centre: w.centre,
+        half: w.half,
+    }
 }
 
 /// The free-fall plane's window: `(ξ, η) ∈ [−1.5, 1.5]²`.

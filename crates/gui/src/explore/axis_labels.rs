@@ -63,7 +63,7 @@ pub fn axes_over(plane: &Plane, span: [f64; 4]) -> [Axis; 2] {
 }
 
 /// The window of a chart whose parameter is its coordinates (the free-fall plane's `(ξ, η)`, the Šuvakov plane's
-/// `(p₁, p₂)`), over its registry names: the key's own window, which is what the quads are cells of. `None` on the
+/// `(p₁, p₂)`, the side-ratio plane's two ratios), over its registry names: the key's own window, which is what the quads are cells of. `None` on the
 /// latent chart and on a nonlinear chart.
 pub fn linear_window(sim: &SimConfig) -> Option<LinearWindow> {
     let axes = ChartAxes::of(sim).filter(ChartAxes::is_linear)?;

@@ -7,10 +7,11 @@
 //!   momenta are exactly 0, and it encodes back to `(p, q)` within `kε·max(1, |x|)`. A collinear state's height is
 //!   exactly 0 before `C`.
 //! - `side_ratio_vanishing_side`: along the three approaches, the small side `2⁻ᵏ` for `k = 1..=40`, the small ratio
-//!   (`S₁/S₂`, `S₂/S₁`, `S₃/S₁`) encodes back within `kε`, and it falls at every step where it is above `4ε`.
+//!   (`S₁/S₂`, `S₂/S₁`, `S₃/S₁`) encodes back within `kε`, and it falls at every step where it is above `4ε`. Past `1/ε`
+//!   too: a gap that rounds to 0 there puts a collinear state in place of the collision.
 //! - `side_ratio_domain`: just inside each of the three collinear edges (a factor `1 ± 2⁻¹⁰` on the ratio) the point is
 //!   valid and untagged; just outside, at a non-positive and at a non-finite ratio, `validate` rejects it, the decode is
-//!   tagged, its numbers are finite, and its state is not the edge state beside it.
+//!   tagged, its numbers are finite, and its state is below the axis, where the chart shows none.
 //! - `side_ratio_grid`: over a 201 × 201 grid of `[0, 2]²`, `(p, q)` encodes back within `kε` wherever the point is a
 //!   triangle and the three separations agree with `third_body::plane_from_sides`' own answer within `kε/min(1, η)`; both
 //!   outcomes, a triangle and none, occur.
@@ -48,7 +49,7 @@ fn tol<R: Float>() -> f64 {
     EPS_PHYS.number() * wide(R::epsilon())
 }
 
-fn masses<R: LinkReal>(m: [f64; 3]) -> Masses<R> {
+fn masses<R: LinkReal + PayloadReal>(m: [f64; 3]) -> Masses<R> {
     mass::from_masses(m.map(num))
 }
 
@@ -212,7 +213,7 @@ fn domain(nearest: bool) {
                     },
             "({outside:?}) is no triangle but is given a system"
         );
-        assert!(d.ic.r != state(edge).ic.r, "the edge's state stands in");
+        assert!(cross(&d.ic) < 0.0, "a state of the chart stands in");
     }
     for [p, q] in [
         [0.0, 0.0],
