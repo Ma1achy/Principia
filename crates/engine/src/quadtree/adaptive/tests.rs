@@ -71,6 +71,7 @@ fn policy(floor: Floor) -> Policy {
         third_scale: true,
         integration_floor: true,
         balance: false,
+        grows: true,
     }
 }
 
@@ -1370,6 +1371,7 @@ mod live_tree {
             third_scale: true,
             integration_floor: true,
             balance: false,
+            grows: true,
         }
     }
 
@@ -1529,6 +1531,7 @@ mod live_tree {
             third_scale: true,
             integration_floor: true,
             balance: false,
+            grows: true,
         }
     }
 
@@ -1841,6 +1844,7 @@ mod live_tree {
         let policy = Policy {
             max_rel_depth: 3,
             balance: true,
+            grows: true,
             grain,
             ..noise_policy()
         };
@@ -2449,6 +2453,7 @@ fn check_memory_honours_trust(third_scale: bool) {
         &on_root(8.0),
         &p,
         &|a, _| a.level == 1,
+        &|_| false,
     );
     assert!(
         t.floored_by_memory.is_empty()

@@ -4625,10 +4625,7 @@ validation::negative_control!(
     copies_the_cache_keeps_each_copy_apart,
     "a cache whose lookup ignores the copy",
     expected = "copy 1 is served copy 0's quad",
-    check_copies_cached(QuadCache::faulty(
-        crate::quadtree::cache::BUDGET,
-        Fault::IgnoreCopy
-    ))
+    check_copies_cached(QuadCache::faulty(usize::MAX, Fault::IgnoreCopy))
 );
 
 /// The address copies 0 and 1 of `own` are keyed on, under `repeats`, read through `keyed`.
