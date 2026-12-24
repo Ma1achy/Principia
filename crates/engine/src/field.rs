@@ -55,6 +55,7 @@ use crate::contract::sim_config::SimConfig;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
 
 pub mod chart;
+pub mod chazy;
 pub mod dispatch;
 pub mod ensemble;
 pub mod error;

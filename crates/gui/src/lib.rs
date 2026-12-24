@@ -157,6 +157,7 @@ mod tests {
     mod preview_aspect;
     mod quad_grain_agree;
     mod reachability;
+    mod real_chazy;
     mod real_copies;
     mod real_curved;
     mod real_device_key;

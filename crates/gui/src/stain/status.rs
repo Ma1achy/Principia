@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use eframe::egui::{
     self, vec2, Align, Button, Label, Layout, Rect, RichText, Sense, TextStyle, Ui, UiBuilder,
 };
-use engine::contract::render_state::{NodeId, StainGraph};
+use engine::contract::render_state::{NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::stain::assembled::node_source;
 use engine::contract::stain::custom::problem_of;
 use engine::contract::stain::view::CompileError;
@@ -100,11 +100,19 @@ pub fn count(problems: &[String]) -> String {
 
 /// What the graph is: its nodes, the shader's lines and the fields it reads.
 pub fn graph(g: &StainGraph, content: &Content) -> String {
-    let fields: BTreeSet<&str> = content
-        .described
-        .values()
-        .filter_map(|d| d.out.field.as_deref())
-        .map(|path| path.rsplit('.').next().unwrap_or(path))
+    let fields: BTreeSet<&str> = g
+        .nodes()
+        .filter_map(|n| {
+            let out = &content.described.get(&n.id)?.out;
+            match (&out.field, &n.occupant) {
+                (Some(path), _) => Some(path.rsplit('.').next().unwrap_or(path)),
+                // A shipped source that computes its field, named by its id: one that says what its output is.
+                (None, Occupant::Named(id)) if n.kind == NodeKind::Source => {
+                    (out.symbol.is_some() || !out.classes.is_empty()).then_some(id.as_str())
+                }
+                _ => None,
+            }
+        })
         .collect();
     let reads = match fields.is_empty() {
         true => "nothing".to_owned(),

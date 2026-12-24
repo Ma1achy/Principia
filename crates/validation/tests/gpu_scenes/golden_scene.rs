@@ -423,10 +423,11 @@ fn golden_scene_binary_writes_the_render() {
     want.extend(
         validation::roundtrip_preset::CHARTS.map(validation::roundtrip_preset::golden_name),
     );
+    want.extend(validation::chazy_scene::NAMES.map(str::to_owned));
     assert_eq!(
         names, want,
         "--list prints the scenes, the debug views' after, the structural ones, the shape sphere's, the DECODE \
-         preset's, the ROUNDTRIP preset's last"
+         preset's, the ROUNDTRIP preset's, the Chazy energy scenes last"
     );
     for (args, why) in [
         (
