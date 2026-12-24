@@ -37,7 +37,7 @@ fn echo_bit(pair: vec2<u32>, bit: u32, row: u32) -> vec3<f32> {
         return dbg_srgb8(select(vec3<u32>(110u, 20u, 0u), vec3<u32>(255u, 120u, 60u), lit));
     }
     let off = select(vec3<u32>(24u, 32u, 46u), vec3<u32>(38u, 50u, 70u), (row & 1u) == 1u);
-    return dbg_srgb8(select(off, vec3<u32>(190u, 220u, 245u), lit));
+    return dbg_srgb8(select(off, vec3<u32>(190u, 221u, 245u), lit));
 }
 
 fn colour(ctx: Ctx) -> vec3<f32> {

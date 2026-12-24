@@ -738,10 +738,72 @@ fn d_min_samples(set: &mut Synthetic) {
     }
 }
 
+/// The samples across and up of the uniform echo's scene, a pixel each.
+pub const ECHO_SIZE: u32 = 64;
+
+/// A march's uniforms for the uniform echo's scene: every one received as sent but the blocks, one short, and the
+/// threshold at (5, 2), the one a row before it.
+pub fn echo_values() -> render::uniform_echo::Values {
+    let sent: [u32; 11] = [
+        0.001f32.to_bits(),
+        560,
+        70_000,
+        0.125f32.to_bits(),
+        0.05f32.to_bits(),
+        0.001f32.to_bits(),
+        8,
+        256,
+        0.003f32.to_bits(),
+        9.0e-6f32.to_bits(),
+        1,
+    ];
+    // Sixteen levels an octave apart: more would put some colour within a render's error of an 8-bit rounding tie.
+    let threshold = |k: usize| (0.0033 / (1u32 << (k / 16)) as f32).to_bits();
+    let mut values = render::uniform_echo::Values {
+        march: sent.map(|w| [w; 2]),
+        thresholds: Box::new(core::array::from_fn(|k| [threshold(k); 2])),
+    };
+    values.march[6][1] = 7;
+    values.thresholds[69][1] = threshold(37);
+    values
+}
+
+/// The uniform echo's scene: [`echo_values`] over a square of samples, the read side's the scene's own.
+fn echo_scene(case: &'static DebugCase) -> Result<Scene, String> {
+    let grid = Grid::new([ECHO_SIZE; 2], 1, 0, 1)?;
+    let context = context(grid);
+    let inputs = render::pipeline_cache::FrameInputs {
+        ensemble: grid.e,
+        ensemble_spread: context.ensemble_spread,
+        masses: [0.0; 3],
+        dt_macro: context.dt_macro,
+        delta_0: context.delta_0,
+        n_renorm: context.n_renorm,
+        horizon_steps: context.horizon_steps,
+        delta_sync: context.delta_sync,
+    };
+    let mut set = Synthetic::flat(grid, 0);
+    set.set_echo(&render::uniform_echo::table(
+        [ECHO_SIZE; 2],
+        &echo_values(),
+        &inputs,
+    ));
+    Ok(Scene {
+        name: &case.name,
+        set,
+        context,
+        colouring: Colouring::Debug(case),
+    })
+}
+
 /// The scene of the `debug-views` case `case`: a catalogue view coloured as [`Colouring::View`], any other, and an
 /// `AUTO_RANGE` view with its case's params, as [`Colouring::Debug`]; the ternary masses over [`ternary_masses`],
-/// every other over [`showcase`].
+/// the uniform echo
+/// over its own square; every other over [`showcase`].
 pub fn debug_scene(case: &'static DebugCase) -> Result<Scene, String> {
+    if case.id == render::uniform_echo::VIEW {
+        return echo_scene(case);
+    }
     let (grid, mut set) = row(8)?;
     let colouring = match case.id.strip_prefix("debug/generated/") {
         Some(field) if !AUTO_RANGE.contains(&field) => {

@@ -151,7 +151,7 @@ fn near(a: [u8; 3], b: [u8; 3]) -> bool {
 /// Whether a bit's cell is set, and whether it is red.
 fn cell(c: [u8; 3]) -> (bool, bool) {
     let drawn = [
-        ([190, 220, 245], (true, false)),
+        ([190, 221, 245], (true, false)),
         ([24, 32, 46], (false, false)),
         ([38, 50, 70], (false, false)),
         ([255, 120, 60], (true, true)),

@@ -237,11 +237,10 @@ const COVERAGE: &[Row] = &[
     },
     Row {
         group: "**Uniform echo**",
-        // R-420.
         cells: &[
-            ("`quality_tier`", Held("REQ-TOOL-164", "TASK-M5-31")),
-            ("`n_renorm`", Held("REQ-TOOL-164", "TASK-M5-31")),
-            ("thresholds", Held("REQ-TOOL-164", "TASK-M5-31")),
+            ("`quality_tier`", Views(&["debug/checks/uniform_echo"])),
+            ("`n_renorm`", Views(&["debug/checks/uniform_echo"])),
+            ("thresholds", Views(&["debug/checks/uniform_echo"])),
         ],
     },
 ];

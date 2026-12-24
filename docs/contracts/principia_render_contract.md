@@ -40,12 +40,13 @@ Each node's WGSL is one function; the generated `shade()` calls them from `OUT` 
 Quad lines, boundaries, contours, pins and the other structural and debug overlays are not part of the stain. They belong to the app's Overlays menu and are drawn by the overlay pass above the image (Part 6).
 
 **A node may read a render-side lane bound to it**: a buffer of one element a sample, beside the records and never a
-payload field. There are two. The interval steps are each sample's step count in the interval that ends at the landing
+payload field. There are three. The interval steps are each sample's step count in the interval that ends at the landing
 shown (`interval_steps()`). The Chazy lane is each sample's Chazy fields, whether its coarse class is another than
 at the previous playhead, and when that class was decided, where a run measured it. The host fills it from the records
 drawn and those of the previous playhead when either changes, and a source reads it through the lane's own functions
 (`chazy_changed_read()`), so a colour or a mask downstream takes the fact as any other wired value. What the lane does
-not hold (no previous playhead, another view's samples, a run with no times) reads as not measured.
+not hold (no previous playhead, another view's samples, a run with no times) reads as not measured. The third is the uniform
+echo's table, one for the picture and not one element a sample: Part 6's uniform echo reads it.
 
 **Custom is not a node kind: it is a node's own WGSL.** Swapping a node's shader source is the *only* extension mechanism; editing keeps the function's signature and the body is the user's. Built-in, debug, and custom occupants share one compile path: full fragment source regenerated from the shared prelude + one function per node + the generated `shade()` that walks the graph (render_gui_spec Part II §10.1); schema-driven uniforms; hot reload with per-node failure isolation (a broken custom keeps the last valid source in that node; the other nodes are untouched). The graph is acyclic and `OUT` is the only sink. **The built-in occupants are themselves customs through this path** — they are the proof it works, which is *why* the read-side interface below is identical for both.
 
@@ -614,10 +615,13 @@ with dd_colouring §3.1's sRGB transfer.
 | Structural overlays (quadtree boundaries, active leaf outlines, visible-set, locked/stale) | overlay pass + quad + `ctx.uv`; the fallback tint and pending hatch are fixed validity passes in the compositor | the quad/instance render path and cache behaviour |
 | **Uniform echo** — flat swatches of `quality_tier`, `n_renorm` (R-111), thresholds *as currently bound* | `SimUniforms` | the CPU→GPU binding path — catches "slider moved but nothing rebound" |
 
-**The uniform echo row and the Fourier row (R-420).** The uniform echo row is not on the M1 checklist (REQ-TOOL-011):
-it is built and ticked by TASK-M5-31, after TASK-M5-02 (`quality_tier`) and TASK-M3-06 (`SimUniforms`), against a real
-binding (REQ-TOOL-164). That task names the thresholds the echo shows, and the binding it reads `quality_tier`
-from, since `SimUniforms` holds no tier (REQ-TOOL-165, R-72). The Optional Fourier block row (`|a_k|` per k and ω,
+**The uniform echo row and the Fourier row.** The echo is `debug/checks/uniform_echo`. It shows each uniform of the
+march (the tick, the landings, the horizon in ticks, `Δ_sync`, `η`, the regularised step, the blocks, `N_max`, the
+collision radius and its square, whether escape stops a march, and the 256 `N_sub` thresholds) and each of the read side
+(the tick, `δ₀`, `n_renorm`, the horizon, `Δ_sync`, the ensemble's flag). A march's are the bytes its device holds after
+its last submission, copied on the device from the buffer the kernel read; the read side's are read by the fragment
+itself. Each is drawn as its 32 bits, red where it is not the CPU's value bit for bit; the legend gives the values. No
+uniform holds `quality_tier`, so the ensemble's flag, the part of the tier the read side is sent, stands for it. The Optional Fourier block row (`|a_k|` per k and ω,
 from the quad payload, certifying "the truncated-Fourier path when enabled") is removed from this table: nothing
 current defines the path, and it is parked as a possible future feature (`principia_00_philosophy.md` §7.6a).
 
