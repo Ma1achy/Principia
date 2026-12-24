@@ -48,6 +48,7 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
         "map/angle_value",
         "map/two_channels",
         "map/chart_position_result",
+        "map/chazy_decided_lightness",
         "map/chazy_energy",
         "map/chazy_has_energy",
         "map/class_value",
@@ -158,6 +159,8 @@ fn hand_list() -> BTreeMap<&'static str, &'static [&'static str]> {
     ] {
         m.insert(leak(format!("debug/generated/{id}")), &["range"]);
     }
+    m.insert("source/chazy_changed", &["previous", "pure"]);
+    m.insert("source/chazy_decided", &["decided", "pure"]);
     m.insert("debug/generated/ftle", &["ftle", "range"]);
     m.insert("debug/derived/ftle", &["ftle"]);
     m.insert("debug/generated/length", &["word", "range"]);
@@ -210,6 +213,7 @@ fn words(n: &Needs) -> Vec<&'static str> {
         ("range", n.measured_range),
         ("time", n.time),
         ("previous", n.previous_class),
+        ("decided", n.decided),
         ("quad", n.quad),
         ("pure", n.pure_in_n),
     ]

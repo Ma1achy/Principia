@@ -360,6 +360,8 @@ fn the_line_names_the_fields_a_stain_reads() {
     check(&said("outcome"), "state");
     check(&said("chazy_final_energy"), "chazy_final, chazy_q");
     check(&said("chazy_structure_energy"), "chazy_q, chazy_structure");
+    check(&said("chazy_when_decided"), "chazy_decided, chazy_final");
+    check(&said("chazy_just_changed"), "chazy_changed, chazy_final");
     rejects("a stain that reads other fields", || {
         check(&said("chazy_structure_energy"), "chazy_final, chazy_q")
     });

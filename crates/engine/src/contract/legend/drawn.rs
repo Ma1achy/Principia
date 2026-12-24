@@ -149,6 +149,9 @@ pub fn classify(frame: &Frame) -> Classified {
     }) {
         at = feeder(frame.graph, mask.id, 0);
     }
+    if let Some(time) = at.and_then(|n| time_keys(frame, n)) {
+        return Classified { keys: time };
+    }
     let Some(colour) = at else {
         return Classified { keys };
     };
@@ -176,6 +179,70 @@ pub fn classify(frame: &Frame) -> Classified {
         keys.extend(styles_key(frame, n));
     }
     Classified { keys }
+}
+
+/// The keys of a Chazy time stain whose last node is `mask`: "when it was decided", its classes, then the bar of their
+/// times; "what just changed", its classes dimmed as the picture has them, then the mark.
+fn time_keys(frame: &Frame, mask: &Node) -> Option<Vec<Pending>> {
+    use render::registry as r;
+    let g = frame.graph;
+    let by = feeder(g, mask.id, 2).filter(|_| named(mask, r::MASK))?;
+    if named(by, r::CHAZY_IS_DECIDED) {
+        let lit = feeder(g, mask.id, 0).filter(|n| named(n, r::REPLACE_L))?;
+        let class = colour_key(frame, feeder(g, lit.id, 0)?)?;
+        let time = lightness_key(frame, lit, feeder(g, lit.id, 1)?)?;
+        let never = feeder(g, mask.id, 1).and_then(|n| feeder(g, n.id, 0))?;
+        // The shares are left out: the app's records hold no time, so it cannot count the undecided.
+        let styles = LegendKey::Categorical {
+            title: "undecided".to_owned(),
+            entries: vec![
+                flat(
+                    "not by the end of the run",
+                    srgb8(colour_param(g, never, "grey", [0.0; 3])),
+                ),
+                LegendEntry {
+                    swatch: SwatchStyle::NotYet,
+                    ..flat(NOT_MEASURED, [0; 3])
+                },
+            ],
+        };
+        return Some(vec![class, Pending::from(time), Pending::from(styles)]);
+    }
+    if named(by, r::CHAZY_IS_MARKED) {
+        let dimmed = feeder(g, mask.id, 1).filter(|n| named(n, r::MULTIPLY))?;
+        let dim = one(g, feeder(g, dimmed.id, 1)?, "value", 1.0);
+        let mut class = colour_key(frame, feeder(g, dimmed.id, 0)?)?;
+        if let LegendKey::Categorical { entries, .. } = &mut class.key {
+            for e in entries {
+                if let SwatchStyle::Flat(c) = &mut e.swatch {
+                    *c = srgb8(present::srgb8(*c).map(|x| x * dim));
+                }
+            }
+        }
+        let mark = feeder(g, mask.id, 0)?;
+        let marks = LegendKey::Categorical {
+            title: "since the previous playhead".to_owned(),
+            entries: vec![
+                flat("changed", srgb8(colour_param(g, mark, "mark", [1.0; 3]))),
+                LegendEntry {
+                    swatch: SwatchStyle::NotYet,
+                    ..flat("no previous playhead", [0; 3])
+                },
+            ],
+        };
+        return Some(vec![class, Pending::from(marks)]);
+    }
+    None
+}
+
+/// An entry of one flat swatch, its share not counted.
+fn flat(label: &str, swatch: [u8; 3]) -> LegendEntry {
+    LegendEntry {
+        label: label.to_owned(),
+        swatch: SwatchStyle::Flat(swatch),
+        share: f64::NAN,
+        count: None,
+    }
 }
 
 /// The node feeding in-port `port` of `to`.
@@ -762,6 +829,20 @@ fn lightness_key(frame: &Frame, combiner: &Node, value: &Node) -> Option<LegendK
             hi: 1.0,
             lo_note: "bound".to_owned(),
             hi_note: "unbound".to_owned(),
+            samples: bar(&ts),
+        });
+    }
+    if named(value, render::registry::CHAZY_DECIDED_LIGHTNESS) {
+        let [pale, dark] = ["t_pale", "t_dark"].map(|p| one(frame.graph, value, p, f64::NAN));
+        // Even in log time, as the lightness is, so the bar's ends are logs.
+        let n = frame.bar_samples.max(2);
+        let ts: Vec<f64> = (0..n).map(|i| 1.0 - i as f64 / (n - 1) as f64).collect();
+        return Some(LegendKey::Ramp {
+            title: "lightness · log₁₀ of the time decided".to_owned(),
+            lo: libm::log10(pale),
+            hi: libm::log10(dark),
+            lo_note: "early".to_owned(),
+            hi_note: "late".to_owned(),
             samples: bar(&ts),
         });
     }

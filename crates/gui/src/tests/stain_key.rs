@@ -51,6 +51,8 @@ fn a_strip_fades_where_a_value_shades_the_colour() {
     check("outcome_ftle", "ftle");
     check("chazy_final_energy", "outcome");
     check("chazy_structure_energy", "outcome");
+    check("chazy_when_decided", "outcome");
+    check("chazy_just_changed", "outcome");
     rejects("a flat colour that fades", || check("outcome", "ftle"));
 }
 

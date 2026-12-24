@@ -149,6 +149,18 @@ pub fn has_energy(state: State, q: f32, forbidden: bool) -> bool {
     !forbidden && !q.is_nan() && matches!(state, State::Escape | State::Bounded | State::Running)
 }
 
+/// How early a class was decided as a lightness, the shader's `chazy_decided_lightness`: 1 by `t_pale`, 0 from
+/// `t_dark`, even in log t between; 0 for a time that is not finite.
+pub fn decided_lightness(t: f32, t_pale: f32, t_dark: f32) -> f32 {
+    if !t.is_finite() || t >= t_dark {
+        0.0
+    } else if t <= t_pale {
+        1.0
+    } else {
+        1.0 - (t / t_pale).ln() / (t_dark / t_pale).ln()
+    }
+}
+
 impl Field {
     /// The class count `K`.
     pub fn k(&self) -> u32 {

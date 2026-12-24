@@ -39,10 +39,13 @@ Each node's WGSL is one function; the generated `shade()` calls them from `OUT` 
 
 Quad lines, boundaries, contours, pins and the other structural and debug overlays are not part of the stain. They belong to the app's Overlays menu and are drawn by the overlay pass above the image (Part 6).
 
-**A node may read a render-side texture bound to it** (R-548, RQ-320): the Chazy "what just changed" view's
-previous-class texture, written each frame, is the one such texture (Chazy drill-down §10.8.2). It is render-side
-state, never a payload field; how the node reads it beside this frame's coarse class is written here by the task
-that builds the view (TASK-M7-40; R-72).
+**A node may read a render-side lane bound to it**: a buffer of one element a sample, beside the records and never a
+payload field. There are two. The interval steps are each sample's step count in the interval that ends at the landing
+shown (`interval_steps()`). The Chazy lane is each sample's Chazy fields, whether its coarse class is another than
+at the previous playhead, and when that class was decided, where a run measured it. The host fills it from the records
+drawn and those of the previous playhead when either changes, and a source reads it through the lane's own functions
+(`chazy_changed_read()`), so a colour or a mask downstream takes the fact as any other wired value. What the lane does
+not hold (no previous playhead, another view's samples, a run with no times) reads as not measured.
 
 **Custom is not a node kind: it is a node's own WGSL.** Swapping a node's shader source is the *only* extension mechanism; editing keeps the function's signature and the body is the user's. Built-in, debug, and custom occupants share one compile path: full fragment source regenerated from the shared prelude + one function per node + the generated `shade()` that walks the graph (render_gui_spec Part II §10.1); schema-driven uniforms; hot reload with per-node failure isolation (a broken custom keeps the last valid source in that node; the other nodes are untouched). The graph is acyclic and `OUT` is the only sink. **The built-in occupants are themselves customs through this path** — they are the proof it works, which is *why* the read-side interface below is identical for both.
 
