@@ -83,7 +83,7 @@ fn is_blank(sim: &SimConfig, p: [f64; 2]) -> bool {
 }
 
 fn read(source: &dyn Source, expr: &str, at: [f64; 2]) -> Option<f64> {
-    let e = Expr::parse(expr, NAMES).expect("the expression reads");
+    let e = parse(expr).expect("the expression reads");
     let wanted = core::array::from_fn(|i| e.reads(i));
     let mut vars = [f64::NAN; VARIABLES];
     source
@@ -299,12 +299,332 @@ negative_control!(
     })
 );
 
+// ── contour_primitives ─────────────────────────────────────────────────────────────────────────────────────────────
+//
+// The plan is unclear here; chose this crate over `render` because the registry and the decode are the engine's.
+//
+// Pass, written before the run:
+// - at 5² points of the (L_z, E) preset, the free-fall plane, the shape sphere and a latent plane, `[name]` of every
+//   registered primitive with a forward is that forward of the picture's own decode, bit for bit, NaN where it has
+//   none; a latent control's is the chart's own coordinate, within 1e-6;
+// - on the free-fall plane the lines `[γ₀] = 30°, 60°` and `[γ₁] = 45°, 75°` are the rays at exactly those angles from
+//   body 0 and body 1: at every vertex, at least 20 on each, body 2 is within 1e-9 of the ray in the decoded triangle,
+//   and the plane's point within 1e-6 of the ray from `(∓½, 0)`, a few spacings of the f32 the chart decodes it at;
+// - a row with no forward, the scored functionals of a run among them, is refused by name, as is a name not registered;
+// - `[h]` is the registered row and `h` the chart's axis.
+
+/// Where a point of the free-fall plane reads: its own axes.
+fn plane_point(source: &ChartSource, at: Pt) -> [f64; 2] {
+    ["h", "v"].map(|axis| read(source, axis, at).expect("an axis"))
+}
+
+fn check_primitives(read_as: &dyn Fn(&'static str) -> &'static str) {
+    let latent = latent_a();
+    let charts = [
+        Preset::LzEnergy.sim(),
+        Preset::FreeFall.sim(),
+        Preset::ShapeSphere.sim(),
+        latent,
+    ];
+    assert!(primitives().count() > 80, "{} rows", primitives().count());
+    for sim in charts {
+        let source = ChartSource::new(&sim, WHOLE).unwrap();
+        for k in 0..25 {
+            let at = [(k % 5) as f64 / 5.0 + 0.1, (k / 5) as f64 / 5.0 + 0.07];
+            let ic = picture(&sim, sim.chart.window.at(at[0], at[1])).0;
+            for name in primitives() {
+                let got = read(&source, &format!("[{}]", read_as(name)), at);
+                if LATENT_ROWS.contains(&name) {
+                    let want = read(&source, name, at);
+                    assert_eq!(got, want, "{name} is not the chart's own");
+                    continue;
+                }
+                let forward = REGISTRY.row(name).unwrap().forward.unwrap();
+                let want = Some(forward(&ic)).filter(|v| v.is_finite());
+                assert_eq!(
+                    got.map(f64::to_bits),
+                    want.map(f64::to_bits),
+                    "{name} at {at:?} is not its forward on the decode"
+                );
+            }
+        }
+    }
+}
+
+fn check_families(off: f64) {
+    let source = ChartSource::new(&Preset::FreeFall.sim(), WHOLE).unwrap();
+    for (expr, body, degrees) in [("[γ₀]", 0, [30.0, 60.0]), ("[γ₁]", 1, [45.0, 75.0])] {
+        let levels = degrees.map(|d: f64| (d + off).to_radians());
+        let drawn = lines(&source, &[set(expr, &levels)], [60, 60], &mut [None], None).remove(0);
+        for want in degrees {
+            let of_level = |l: &&Line| (l.level.to_degrees() - off - want).abs() < 1e-6;
+            let points: Vec<Pt> = drawn
+                .lines
+                .iter()
+                .filter(of_level)
+                .flat_map(|l| l.points.iter().copied())
+                .collect();
+            assert!(points.len() >= 20, "{expr} = {want}°: {}", points.len());
+            // How far a point `to` of the apex is from the ray at the angle `want` off `base`.
+            let off_ray = |base: [f64; 2], to: [f64; 2]| {
+                let (sin, cos) = (libm::sin(want.to_radians()), libm::cos(want.to_radians()));
+                (cross(base, to).abs() * cos - dot(base, to) * sin).abs()
+                    / libm::hypot(base[0], base[1])
+            };
+            for p in points {
+                let r = source.state(p).expect("a system").r;
+                let miss = off_ray(sub(r[1 - body], r[body]), sub(r[2], r[body]));
+                assert!(miss <= 1e-9, "{expr} = {want}° is {miss} off its ray");
+                let end = [-0.5, 0.5].map(|x| [x, 0.0]);
+                let on_plane = sub(plane_point(&source, p), end[body]);
+                let miss = off_ray(sub(end[1 - body], end[body]), on_plane);
+                assert!(
+                    miss <= 1e-6,
+                    "{expr} = {want}° is {miss} off its ray of the plane"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn contour_primitives() {
+    check_primitives(&|name| name);
+    check_families(0.0);
+    let rows = REGISTRY.rows();
+    for row in rows.iter().filter(|r| r.forward.is_none()) {
+        let refused = parse(&format!("[{}]", row.name)).expect_err("no forward to draw");
+        assert!(refused.contains(row.name), "{refused}");
+    }
+    assert!(rows.iter().any(|r| r.name == "escape time t_end"));
+    assert!(parse("[no such row]").is_err() && parse("[E").is_err());
+    let names: std::collections::BTreeSet<_> = rows.iter().map(|r| r.name).collect();
+    assert_eq!(names.len(), rows.len(), "two rows of one name");
+    let [axis, row] = ["h", "[h]"].map(|e| parse(e).unwrap());
+    assert_ne!(axis, row);
+}
+
+negative_control!(
+    contour_primitives,
+    "two interior angles swapped",
+    expected = "is not its forward on the decode",
+    check_primitives(&|name| match name {
+        "γ₀" => "γ₁",
+        "γ₁" => "γ₀",
+        _ => name,
+    })
+);
+
+mod family_control {
+    use super::*;
+
+    negative_control!(
+        contour_primitives,
+        "an angle off by 1°",
+        expected = "off its ray",
+        check_families(1.0)
+    );
+}
+
+// ── contour_primitive_jumps ────────────────────────────────────────────────────────────────────────────────────────
+//
+// Pass, written before the run: of the primitives that jump, blow up or are constant on a chart, spread over their
+// middle, every vertex reads its level back within 1e-9 of it or of 1; `I`, 1 but for rounding, has no line; and `ψ₀`,
+// `a` and `φ₂ − φ₀` have at least 20 vertices.
+
+/// A comparison that adds nothing: beside an expression, its jumps are lines.
+const COMPARED: &str = " + 0*(E < E)";
+
+/// `[name]` at five middle levels over `size` nodes of `sim`'s chart, `beside` written after it: that it has levels, at
+/// least `least` vertices, and each at its level.
+fn check_middle_of(sim: &SimConfig, name: &str, least: usize, size: [usize; 2], beside: &str) {
+    let source = ChartSource::new(sim, WHOLE).unwrap();
+    let mut of = set(&format!("[{name}]{beside}"), &[]);
+    of.levels = Levels::Middle(5);
+    let drawn = lines(&source, &[of], size, &mut [None], None).remove(0);
+    assert_eq!(drawn.levels.len(), 5, "{name} has no levels to draw");
+    let mut n = 0;
+    for l in &drawn.lines {
+        for p in &l.points {
+            let got = read(&source, &format!("[{name}]"), *p).expect("a value");
+            let off = (got - l.level).abs() / l.level.abs().max(1.0);
+            assert!(off <= 1e-9, "a vertex of {name} = {} reads {got}", l.level);
+            n += 1;
+        }
+    }
+    assert!(n >= least, "{name}: {n} vertices");
+}
+
+fn check_jumps(beside: &str) {
+    for (preset, name, least) in [
+        (Preset::LzEnergy, "ψ₀", 20),
+        (Preset::ShapeSphere, "φ₂ − φ₀", 20),
+        (Preset::ShapeSphere, "a", 20),
+        (Preset::ShapeSphere, "γ_λ", 0),
+        (Preset::FreeFall, "γ_λ", 0),
+    ] {
+        check_middle_of(&preset.sim(), name, least, [60, 60], beside);
+    }
+    let source = ChartSource::new(&Preset::ShapeSphere.sim(), WHOLE).unwrap();
+    let mut size = set(&format!("[I]{beside}"), &[]);
+    size.levels = Levels::Middle(5);
+    let drawn = lines(&source, &[size], [60, 60], &mut [None], None);
+    assert!(drawn[0].lines.is_empty(), "the rounding of I is drawn");
+}
+
+#[test]
+fn contour_primitive_jumps() {
+    check_jumps("");
+}
+
+negative_control!(
+    contour_primitive_jumps,
+    "a jump taken for a line, as in an expression that compares",
+    expected = "a vertex of ",
+    check_jumps(COMPARED)
+);
+
+// ── contour_ratio_of_rounding ──────────────────────────────────────────────────────────────────────────────────────
+//
+// Pass, written before the run: on the Šuvakov plane and the Burrau θ × K plane `L_z` is 0 but for rounding, so
+// `L_ρ/L_z` jumps between values of any size, some by less than a cell changes by. Over 120 × 90 nodes every vertex drawn
+// reads its level back within 1e-9 of it or of 1.
+
+fn check_ratio(preset: Preset, beside: &str) {
+    check_middle_of(&preset.sim(), "L_ρ/L_z", 0, [120, 90], beside);
+}
+
+#[test]
+fn contour_ratio_of_rounding() {
+    check_ratio(Preset::SuvakovPlane, "");
+    check_ratio(Preset::BurrauThetaK, "");
+}
+
+negative_control!(
+    contour_ratio_of_rounding,
+    "a jump taken for a line on the Šuvakov plane",
+    expected = "a vertex of L_ρ/L_z",
+    check_ratio(Preset::SuvakovPlane, COMPARED)
+);
+
+mod burrau_ratio_control {
+    use super::*;
+
+    negative_control!(
+        contour_ratio_of_rounding,
+        "a jump taken for a line on the Burrau plane",
+        expected = "a vertex of L_ρ/L_z",
+        check_ratio(Preset::BurrauThetaK, COMPARED)
+    );
+}
+
+// ── contour_deep_middle ────────────────────────────────────────────────────────────────────────────────────────────
+//
+// Pass, written before the run: in the middle of the free-fall plane, over 400² nodes, five middle levels are each one
+// line from side to side, as those of `h` are: of `[ξ]`, the plane's own coordinate, 1e-4 of the plane across, and of `[a]`
+// 1e-11 across, but for its level in the pole at the middle. Both are made there from what is left of numbers of size 1,
+// and move in steps of their rounding, which the deepest view makes a hundredth of a cell's change.
+
+fn check_deep_middle(source_of: &dyn Fn(ChartSource, f64) -> Box<dyn Source>) {
+    const NODES: usize = 400;
+    let sim = Preset::FreeFall.sim();
+    for (expr, width, whole) in [("h", 1e-4, 5), ("[ξ]", 1e-4, 5), ("[a]", 1e-11, 4)] {
+        let (low, high) = (0.5 - 0.5 * width, 0.5 + 0.5 * width);
+        let chart = ChartSource::new(&sim, [low, low, high, high]).unwrap();
+        let source = source_of(chart, width);
+        let mut of = set(expr, &[]);
+        of.levels = Levels::Middle(5);
+        let drawn = lines(&*source, &[of], [NODES, NODES], &mut [None], None);
+        let lengths: Vec<_> = drawn[0].lines.iter().map(|l| l.points.len()).collect();
+        assert_eq!(
+            lengths,
+            vec![NODES; whole],
+            "the lines of {expr} are broken"
+        );
+    }
+}
+
+#[test]
+fn contour_deep_middle() {
+    check_deep_middle(&|s, _| Box::new(s));
+}
+
+/// A source whose primitives move in steps of the given size.
+#[cfg(feature = "controls")]
+struct Stepping(ChartSource, f64);
+
+#[cfg(feature = "controls")]
+impl Source for Stepping {
+    fn read(&self, at: [f64; 2], wanted: &Wanted, out: &mut [f64; VARIABLES]) -> bool {
+        let system = self.0.read(at, wanted, out);
+        for x in &mut out[NAMES.len()..] {
+            *x = libm::round(*x / self.1) * self.1;
+        }
+        system
+    }
+}
+
+negative_control!(
+    contour_deep_middle,
+    "a ξ that jumps by most of a cell's change",
+    expected = "the lines of [ξ] are broken",
+    check_deep_middle(&|s, width| Box::new(Stepping(s, 7e-3 * width)))
+);
+
+// ── contour_unbroken ───────────────────────────────────────────────────────────────────────────────────────────────
+//
+// Pass, written before the run: each of five middle levels of a quantity that is a chart's own coordinate is one line from
+// side to side: `[ξ]` on the free-fall plane and `[z_α]` on the shape sphere, in views where a level is the value at a
+// node. The line then runs up a column of nodes, along edges whose whole change is one step of rounding, or passes a node
+// so close that one side of the crossing has no room.
+
+fn check_unbroken(source_of: &dyn Fn(ChartSource, f64) -> Box<dyn Source>) {
+    let views = [
+        (Preset::FreeFall, "[ξ]", [0.5, 0.5], 1e-2, [640, 480]),
+        (Preset::FreeFall, "[ξ]", [0.5, 0.5], 1e-4, [1000, 700]),
+        (Preset::FreeFall, "[ξ]", [0.5, 0.7], 1e-5, [1000, 700]),
+        (Preset::FreeFall, "[ξ]", [0.5, 0.7], 1e-6, [400, 201]),
+        (Preset::ShapeSphere, "[z_α]", [0.25, 0.5], 1e-6, [640, 480]),
+    ];
+    for (preset, expr, [u, v], width, nodes) in views {
+        let half = 0.5 * width;
+        let chart =
+            ChartSource::new(&preset.sim(), [u - half, v - half, u + half, v + half]).unwrap();
+        let mut of = set(expr, &[]);
+        of.levels = Levels::Middle(5);
+        let source = source_of(chart, width);
+        let drawn = lines(&*source, &[of], nodes, &mut [None], None).remove(0);
+        let pieces: Vec<_> = drawn
+            .levels
+            .iter()
+            .map(|level| drawn.lines.iter().filter(|l| l.level == *level).count())
+            .collect();
+        assert_eq!(
+            pieces, [1; 5],
+            "a level of {expr} is broken: {width:e} {nodes:?}"
+        );
+    }
+}
+
+#[test]
+fn contour_unbroken() {
+    check_unbroken(&|s, _| Box::new(s));
+}
+
+negative_control!(
+    contour_unbroken,
+    "a ξ that jumps by most of a cell's change",
+    expected = "a level of [ξ] is broken",
+    check_unbroken(&|s, width| Box::new(Stepping(s, 4.3e-3 * width)))
+);
+
 // ── contour_seams ──────────────────────────────────────────────────────────────────────────────────────────────────
 //
 // Pass: on the shape sphere and the free-fall plane, over 40² and 121² nodes, every vertex of the lines `z_β = 0.3`,
 // `β = 0.3 + π/2` and `θ = 4` reads its level back within 1e-9, away from where the angle is not defined (`sin α cos α`
 // or `sin φ` below 0.05); at least 20 vertices of each are looked at; and `z_β`'s are as many as the same curve's in `β`.
-// Control: no variable's jump known.
+// So as they are and with a comparison beside them, whose steps are lines.
+// Control: no variable's jump known, with the comparison: without one the solve alone drops a jump.
 
 /// Whether an angle of `source` has a direction at `at`.
 fn defined(source: &dyn Source, at: Pt) -> bool {
@@ -316,21 +636,22 @@ fn defined(source: &dyn Source, at: Pt) -> bool {
     sine("α") >= 0.05 && libm::sin(phi) >= 0.05
 }
 
-fn check_seams(source_of: &dyn Fn(ChartSource) -> Box<dyn Source>) {
+fn check_seams(beside: &str, source_of: &dyn Fn(ChartSource) -> Box<dyn Source>) {
     for sim in [Preset::ShapeSphere.sim(), Preset::FreeFall.sim()] {
         let source = source_of(ChartSource::new(&sim, WHOLE).unwrap());
-        let sets = [("z_β", 0.3), ("β", 0.3 + TURN / 4.0), ("θ", 4.0)];
+        let sets = [("z_β", 0.3), ("β", 0.3 + TURN / 4.0), ("θ", 4.0)]
+            .map(|(angle, level)| (format!("{angle}{beside}"), level));
         for n in [40, 121] {
             let drawn = lines(
                 &*source,
-                &sets.map(|(expr, level)| set(expr, &[level])),
+                &sets.each_ref().map(|(expr, level)| set(expr, &[*level])),
                 [n, n],
                 &mut [None; 3],
                 None,
             );
             let counts: Vec<usize> = drawn
                 .iter()
-                .zip(sets)
+                .zip(&sets)
                 .map(|(drawn, (expr, level))| {
                     let points = || drawn.lines.iter().flat_map(|l| l.points.iter().copied());
                     let looked: Vec<Pt> = points().filter(|p| defined(&*source, *p)).collect();
@@ -352,7 +673,9 @@ fn check_seams(source_of: &dyn Fn(ChartSource) -> Box<dyn Source>) {
 
 #[test]
 fn contour_seams() {
-    check_seams(&|s| Box::new(s));
+    for beside in ["", COMPARED] {
+        check_seams(beside, &|s| Box::new(s));
+    }
 }
 
 /// A source that says no variable jumps.
@@ -374,7 +697,7 @@ negative_control!(
     contour_seams,
     "no jump known",
     expected = "a vertex of",
-    check_seams(&|s| Box::new(Seamless(s)))
+    check_seams(COMPARED, &|s| Box::new(Seamless(s)))
 );
 
 // ── contour_eval ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -886,10 +1209,11 @@ mod summed_control {
 
 // ── contour_steps ──────────────────────────────────────────────────────────────────────────────────────────────────
 //
-// Pass: the lines are the same, bit for bit, whether the grid is evaluated and solved at once, three rows and one unit of
-// solving at a time, or on the pool's workers; and between two looks at whether to go on, a solve decodes at most
-// `MOST` points, four edges' worth, with the lines taking at least ten times that in all. Controls: a pass that misses a
-// row; the lines solved in one go.
+// Pass: the lines are the same, bit for bit, whether the grid is evaluated and solved at once, 47 nodes, no whole
+// number of rows, and one unit of solving at a time, or on the pool's workers; and between two looks at whether to go
+// on, a solve decodes at most `MOST` points, four edges' worth, with the lines taking at least ten times that in all.
+// Controls: a pass that misses a row; the lines solved in one go. And a call decodes the nodes it is asked for, no
+// more. Control: a row more.
 
 fn check_steps(skip: bool) {
     let source = ChartSource::new(&Preset::LzEnergy.sim(), WHOLE).unwrap();
@@ -907,7 +1231,7 @@ fn check_steps(skip: bool) {
     assert_eq!(whole, pooled, "the workers draw other lines");
     let mut evaluation = Evaluation::new(&sets, size);
     while !evaluation.is_done() {
-        evaluation.advance(&source, 3, None);
+        evaluation.advance(&source, 47, None);
     }
     if skip {
         for sheet in &mut evaluation.sheets {
@@ -968,6 +1292,29 @@ fn check_shares(asked: bool) {
 fn contour_steps() {
     check_steps(false);
     check_shares(true);
+    check_asked(7);
+}
+
+fn check_asked(asked: usize) {
+    use core::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    let source = Counted(
+        ChartSource::new(&Preset::LzEnergy.sim(), WHOLE).unwrap(),
+        AtomicUsize::new(0),
+    );
+    let mut evaluation = Evaluation::new(&[set("E", &[-0.1])], [160, 40]);
+    evaluation.advance(&source, asked, None);
+    assert_eq!(source.1.load(Relaxed), 7, "nodes decoded unasked");
+}
+
+mod asked_control {
+    use super::*;
+
+    negative_control!(
+        contour_steps,
+        "a row more than asked",
+        expected = "nodes decoded unasked",
+        check_asked(7 + 160)
+    );
 }
 
 mod shares_control {

@@ -14,6 +14,9 @@
 //! **Where a line is.** Each vertex is solved on the decode along its cell's edge, so on it the expression holds its level
 //! to rounding, whatever the grid; a coarser grid misses small features, and never moves a line.
 //!
+//! **A registered primitive** is written in brackets by its name in the registry, `[m₁/m₀]` or `[γ₀]`: its forward on the
+//! same state. It is only drawn: a line reaches no key, no record and no score.
+//!
 //! **A blend** ([`BlendSource`]) has two charts: an expression that names a chart's axes or a latent control is drawn once
 //! for each end, that end's values in it, at the end's share; any other once, on the blend's own state. Don't draw one
 //! line of the share-weighted sum `(1 − s)·h_A + s·h_B`: it lies on neither end's ruler.
@@ -25,12 +28,16 @@ use kernel::decode::{Degenerate, Ic};
 use kernel::encode::encode;
 use kernel::generated::links::Defaults;
 use kernel::shape::{shape_vec, weighted_jacobi};
-use render::lines::contour::{level_range, levels, Grid, Tracer, Value};
+use render::lines::contour::{set_levels, Grid, Tracer, Value};
 use render::lines::expr::Expr;
 use render::lines::model::ContourSet;
 use render::lines::polyline::Pt;
 
-use crate::chart_authoring::registry::{angular_momentum, energy, inertia, kinetic, potential};
+use std::sync::LazyLock;
+
+use crate::chart_authoring::registry::{
+    angular_momentum, energy, inertia, kinetic, potential, Extension, Registry, COUNT, LATENT_ROWS,
+};
 use crate::computed_axes::chart::ChartAxes;
 use crate::computed_axes::{edge_axis, LinearWindow, Side};
 use crate::contract::sim_config::{Links, Plane, SimConfig, Window};
@@ -62,8 +69,38 @@ pub const NAMES: &[&str] = &[
     "Eb12", "Eb13", "Eb23",
 ];
 
-/// How many variables an expression over the starting state may name.
-pub const VARIABLES: usize = NAMES.len();
+/// How many variables an expression over the starting state may name: [`NAMES`], then the registry's rows.
+pub const VARIABLES: usize = NAMES.len() + COUNT;
+
+static REGISTRY: LazyLock<Registry> = LazyLock::new(Registry::standard);
+
+/// The registered primitives an expression may name: those with a forward.
+pub fn primitives() -> impl Iterator<Item = &'static str> {
+    REGISTRY
+        .rows()
+        .iter()
+        .filter(|row| row.forward.is_some())
+        .map(|row| row.name)
+}
+
+/// The variable `name` is, as an expression writes it.
+fn variable(name: &str) -> Option<usize> {
+    let word = |name: &str| NAMES.iter().position(|n| *n == name);
+    let Some(row) = name.strip_prefix('[').and_then(|n| n.strip_suffix(']')) else {
+        return word(name);
+    };
+    // Don't read a latent control by its row's forward: that inverts the default links, whatever the chart's are.
+    if LATENT_ROWS.contains(&row) {
+        return word(row);
+    }
+    let k = REGISTRY.rows().iter().position(|r| r.name == row)?;
+    REGISTRY.rows()[k].forward.map(|_| NAMES.len() + k)
+}
+
+/// Parses an expression over [`NAMES`] and the registered primitives.
+pub fn parse(src: &str) -> Result<Expr, String> {
+    Expr::parse_with(src, &variable)
+}
 
 /// Where `name` is in [`NAMES`].
 const fn index(name: &str) -> usize {
@@ -93,7 +130,13 @@ const BINDING: usize = index("Eb12");
 
 /// The starting state's angles that jump by a turn across a seam.
 fn seamed(i: usize) -> bool {
-    matches!(NAMES[i], "β" | "θ")
+    match NAMES.get(i) {
+        Some(name) => matches!(*name, "β" | "θ"),
+        None => {
+            let row = &REGISTRY.rows()[i - NAMES.len()];
+            row.angle_like && row.extension == Extension::Periodic
+        }
+    }
 }
 
 /// The pairs, in the order the variables name them.
@@ -194,6 +237,10 @@ fn read_state(ic: &Ic<f64>, wanted: &Wanted, out: &mut [f64; VARIABLES]) {
             let (a, b) = (side(i, (i + 1) % 3), side(i, (i + 2) % 3));
             out[GAMMA + i] = libm::atan2(cross(a, b).abs(), dot(a, b));
         }
+    }
+    let primitives = REGISTRY.rows().iter().zip(NAMES.len()..);
+    for (row, i) in primitives.filter(|(_, i)| wanted[*i]) {
+        out[i] = row.forward.map_or(f64::NAN, |forward| forward(ic));
     }
 }
 
@@ -459,19 +506,21 @@ pub struct SetLines {
     pub lines: Vec<Line>,
 }
 
-/// One set's expression and its values on the rows done.
+/// One set's expression and its values on the nodes done.
 #[derive(Debug)]
 struct Sheet {
     expr: Option<Expr>,
     grid: Grid,
+    /// The least and greatest value so far. Kept as they come: a look over the whole grid is most of a frame's share.
+    range: Option<[f64; 2]>,
     /// Each node's seamed angles, one after another; the same count at every node.
     angles: Vec<f64>,
 }
 
-/// A row's values and seamed angles, one pair a set.
-type Row = Vec<(Vec<Option<f64>>, Vec<f64>)>;
+/// A run of nodes' values and seamed angles, one pair a set.
+type Run = Vec<(Vec<Option<f64>>, Vec<f64>)>;
 
-/// The sets evaluated over a grid a few rows at a time, so a caller with no thread of its own keeps its frame rate. The
+/// The sets evaluated over a grid a few nodes at a time, so a caller with no thread of its own keeps its frame rate. The
 /// nodes span the figure edge to edge.
 #[derive(Debug)]
 pub struct Evaluation {
@@ -496,11 +545,12 @@ impl Evaluation {
         let sheets: Vec<Sheet> = sets
             .iter()
             .map(|set| Sheet {
-                expr: Expr::parse(&set.expr, NAMES).ok(),
+                expr: parse(&set.expr).ok(),
                 grid: Grid {
                     size,
                     values: Vec::new(),
                 },
+                range: None,
                 angles: Vec::new(),
             })
             .collect();
@@ -519,35 +569,59 @@ impl Evaluation {
         }
     }
 
-    /// Whether every row is evaluated.
-    pub fn is_done(&self) -> bool {
-        self.done == self.size[1]
+    /// The nodes across and up.
+    pub fn size(&self) -> [usize; 2] {
+        self.size
     }
 
-    /// Evaluates the next `rows` rows, on `pool`'s workers where there is one.
-    pub fn advance(&mut self, source: &dyn Source, rows: usize, pool: Option<&Pool>) {
-        let n = rows.min(self.size[1] - self.done);
-        let row = |k: usize| self.row(source, self.done + k);
-        let rows: Vec<Row> = match pool {
-            Some(pool) => pool
-                .map(n, |k| Ok::<_, core::convert::Infallible>(row(k)))
-                .unwrap_or_else(|e| match e {}),
-            None => (0..n).map(row).collect(),
+    /// Whether every node is evaluated.
+    pub fn is_done(&self) -> bool {
+        self.done == self.size[0] * self.size[1]
+    }
+
+    /// Evaluates the next `nodes` nodes, row by row; on `pool`'s workers, where there is one, a row's worth each.
+    pub fn advance(&mut self, source: &dyn Source, nodes: usize, pool: Option<&Pool>) {
+        let all = self.size[0] * self.size[1];
+        let (start, end) = (self.done, self.done + nodes.min(all - self.done));
+        let runs: Vec<Run> = match pool {
+            Some(pool) => {
+                let w = self.size[0];
+                let run = |k: usize| self.run(source, start + k * w..end.min(start + (k + 1) * w));
+                pool.map((end - start).div_ceil(w), |k| {
+                    Ok::<_, core::convert::Infallible>(run(k))
+                })
+                .unwrap_or_else(|e| match e {})
+            }
+            None => vec![self.run(source, start..end)],
         };
-        for row in rows {
-            for (sheet, (values, angles)) in self.sheets.iter_mut().zip(row) {
+        for (k, run) in runs.into_iter().enumerate() {
+            for (sheet, (values, angles)) in self.sheets.iter_mut().zip(run) {
+                // The whole grid's room at once: a list that grows copies megabytes in the middle of a frame.
+                if start == 0 && k == 0 && !values.is_empty() {
+                    sheet.grid.values.reserve_exact(all);
+                    sheet
+                        .angles
+                        .reserve_exact(all * (angles.len() / values.len()));
+                }
+                for v in values.iter().flatten() {
+                    let [lo, hi] = sheet.range.unwrap_or([*v; 2]);
+                    sheet.range = Some([lo.min(*v), hi.max(*v)]);
+                }
                 sheet.grid.values.extend(values);
                 sheet.angles.extend(angles);
             }
         }
-        self.done += n;
+        self.done = end;
     }
 
-    fn row(&self, source: &dyn Source, j: usize) -> Row {
-        let mut out: Row = vec![(Vec::with_capacity(self.size[0]), Vec::new()); self.sheets.len()];
+    fn run(&self, source: &dyn Source, nodes: core::ops::Range<usize>) -> Run {
+        let mut out: Run = vec![(Vec::with_capacity(nodes.len()), Vec::new()); self.sheets.len()];
         let mut vars = [f64::NAN; VARIABLES];
-        for i in 0..self.size[0] {
-            let at = point(self.size, [i as f64, j as f64]);
+        for n in nodes {
+            let at = point(
+                self.size,
+                [(n % self.size[0]) as f64, (n / self.size[0]) as f64],
+            );
             if !source.read(at, &self.wanted, &mut vars) {
                 vars.fill(f64::NAN);
             }
@@ -561,8 +635,8 @@ impl Evaluation {
         out
     }
 
-    /// Finds the sets' lines, once every row is done, while `more` says so; whether every set has its lines. Call it
-    /// again to go on from where it stopped. `held[k]` is set `k`'s held range ([`level_range`]).
+    /// Finds the sets' lines, once every node is done, while `more` says so; whether every set has its lines. Call it
+    /// again to go on from where it stopped. `held[k]` is set `k`'s held range ([`render::lines::contour::level_range`]).
     ///
     /// `more` is asked after some work, never before it, so every call gets on. Don't ask first: a caller whose time is
     /// always up would never finish. It is asked every row and every cell a line is in, so a call outlasts it by one
@@ -575,7 +649,7 @@ impl Evaluation {
         pool: Option<&Pool>,
         more: &(dyn Fn() -> bool + Sync),
     ) -> bool {
-        assert!(self.is_done(), "a grid with rows left");
+        assert!(self.is_done(), "a grid with nodes left");
         while self.lines.len() < self.sheets.len() {
             let k = self.lines.len();
             let sheet = &self.sheets[k];
@@ -584,18 +658,13 @@ impl Evaluation {
                 continue;
             };
             if self.solving.is_none() {
-                let Some(range) = sheet.grid.range() else {
+                let Some(range) = sheet.range else {
                     self.lines.push(SetLines::default());
                     continue;
                 };
-                let set = &sets[k];
                 self.solving = Some(Solving {
                     range,
-                    levels: levels(
-                        &set.levels,
-                        set.log_spacing,
-                        level_range(set, &mut held[k], range),
-                    ),
+                    levels: set_levels(&sets[k], &sheet.grid, range, &mut held[k]),
                     level: 0,
                     tracer: Tracer::default(),
                     lines: Vec::new(),
@@ -659,7 +728,7 @@ impl Evaluation {
         self.lines
     }
 
-    /// Each set's lines, once every row is done: [`Evaluation::solve`] all at once.
+    /// Each set's lines, once every node is done: [`Evaluation::solve`] all at once.
     pub fn finish(
         mut self,
         source: &dyn Source,
@@ -718,7 +787,11 @@ impl Solver<'_> {
                 .flatten()
         };
         let cut = |i: usize, j: usize| self.cut(i, j);
-        tracer.advance(&self.sheet.grid, level, &cut, Some(&value as Value), more)
+        let value = Value {
+            at: &value,
+            steps: self.expr.compares(),
+        };
+        tracer.advance(&self.sheet.grid, level, &cut, Some(value), more)
     }
 
     fn join(&self, tracer: Tracer, level: f64) -> Vec<Line> {
@@ -758,7 +831,7 @@ pub fn blend_lines<L: Leaves + Sync>(
     held: &mut [Option<[f64; 2]>; 2],
     pool: Option<&Pool>,
 ) -> Vec<(f64, SetLines)> {
-    let Ok(expr) = Expr::parse(&set.expr, NAMES) else {
+    let Ok(expr) = parse(&set.expr) else {
         return Vec::new();
     };
     BlendSource::passes(blend, leaves, &expr)

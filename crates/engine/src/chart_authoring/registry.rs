@@ -1592,6 +1592,14 @@ pub fn scattering_rows() -> impl Iterator<Item = Row> {
     scatter_rows::ROWS.iter().copied()
 }
 
+/// How many rows [`Registry::standard`] has.
+pub const COUNT: usize = ROWS.len()
+    + primitives::ROWS.len()
+    + config::ROWS.len()
+    + elements::ROWS.len()
+    + full_order::ROWS.len()
+    + scatter_rows::ROWS.len();
+
 fn all_rows() -> impl Iterator<Item = Row> {
     ROWS.iter()
         .copied()

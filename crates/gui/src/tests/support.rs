@@ -148,6 +148,32 @@ pub fn click<S: EngineSide>(headless: &mut Headless, app: &mut App<S>, name: &st
     }
 }
 
+/// Turns the wheel over the open `menu`, just under its button, until its entry `id` is in view.
+pub fn wheel_to<S: EngineSide>(headless: &mut Headless, app: &mut App<S>, menu: &str, id: &str) {
+    use eframe::egui::{vec2, Event, Modifiers, MouseWheelUnit, TouchPhase};
+    let button = app.keyboard.place_of(menu).expect("the menu's button").rect;
+    let over = Event::PointerMoved(button.center_bottom() + vec2(0.0, 40.0));
+    let _ = headless.frame(app, vec![over]);
+    for _ in 0..200 {
+        let place = app.keyboard.place_of(id).expect("the entry is drawn");
+        if place.hit.contains_rect(place.rect.shrink(1.0)) {
+            // The wheel's glide comes to rest.
+            for _ in 0..30 {
+                let _ = headless.frame(app, Vec::new());
+            }
+            return;
+        }
+        let wheel = Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: vec2(0.0, -20.0),
+            phase: TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        };
+        let _ = headless.frame(app, vec![wheel]);
+    }
+    panic!("the wheel never brought `{id}` into view");
+}
+
 /// Clicks scope `id` where it was last placed: three frames, at its rect's centre.
 pub fn click_scope<S: EngineSide>(headless: &mut Headless, app: &mut App<S>, id: &str) {
     let rect = app
