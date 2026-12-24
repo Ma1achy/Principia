@@ -1,19 +1,25 @@
 //! The linearised decoder. Each test's pass criterion is written above it, before it was run.
 
+mod switchover;
+
 use std::num::NonZeroUsize;
 
 use kernel::decode::degenerate::Degenerate;
-use kernel::generated::links::{Defaults, TanhQ};
+use kernel::decode::Decoded;
+use kernel::generated::links::{Defaults, StickBreaking, TanhQ};
 use kernel::slope::{declaration, Cause, Components, Declaration, Tier};
 use kernel::stage::decode::ic_words;
 
 use super::linearise::{admitted, area, assemble, components, Refusal};
+use super::morph::Probe;
 use super::{delta, linearise, table, Linearised};
 use crate::contract::links::{switched, Block};
 use crate::contract::sim_config::{ChartId, ChartTilt, KernelVariant, Mapping, SimConfig, TiltMap};
 use crate::field::chart::{Decode, Held};
 use crate::field::Marcher;
 use crate::outcome_presets::Preset;
+use crate::path::blend::{Blend, LatentLeaves, Leaves};
+use crate::path::{BlendPath, PathError, View};
 use crate::quadtree::repeat::Repeats;
 use crate::quadtree::{Quad, QuadAddress};
 
@@ -312,6 +318,39 @@ validation::negative_control!(
     })
 );
 
+/// A quad of the latent plane under the stick-breaking mass link, its centre a system: the inner pair's mass falls below
+/// its floor at one corner alone.
+fn one_corner_tiny() -> SimConfig {
+    let mut sim = latent();
+    sim.plane.z0 = [0.1, -0.2, 0.3, -0.1, 0.2, 0.4, 0.0, 0.0];
+    sim.plane.q1 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 8.0, 0.0];
+    sim.plane.q2 = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 8.0];
+    let to = <StickBreaking as kernel::generated::links::Link<2, 3>>::NAME;
+    *Block::Mass.of_mut(&mut sim.links) = switched(Block::Mass.of(&sim.links), to);
+    let half = 2f64.powi(-10);
+    sim.chart.window.half = [half; 2];
+    let tiny = |sim: &SimConfig, at| {
+        let out = Held::of(sim).expect("a chart").decode(at, sim);
+        out.expect("a decode").degenerate == Some(Degenerate::M01Tiny)
+    };
+    for k in 0..1024 {
+        let c = [
+            (f64::from(k % 32) + 0.5) / 32.0,
+            (f64::from(k / 32) + 0.5) / 32.0,
+        ];
+        for step in 0..32 {
+            let c = [c[0], c[1] + f64::from(step) * half];
+            let corners = [[-1.0, -1.0], [1.0, -1.0], [-1.0, 1.0], [1.0, 1.0]]
+                .map(|s: [f64; 2]| tiny(&sim, [c[0] + s[0] * half, c[1] + s[1] * half]));
+            if !tiny(&sim, c) && corners.iter().filter(|t| **t).count() == 1 {
+                sim.chart.window.centre = c;
+                return sim;
+            }
+        }
+    }
+    panic!("no quad has one such corner");
+}
+
 /// A declaration of the latent chart at `tier`.
 fn latent_at(tier: Tier) -> Declaration {
     Declaration {
@@ -340,7 +379,8 @@ fn window(p: Preset, centre: [f64; 2], half: f64) -> SimConfig {
 
 // Pass criterion: each case is refused for its own reason: a chart with no slope; a footprint across the infeasible
 // edge of (L_z, E); a footprint on the shape sphere's centre; a tilt, a linear mapping, other links on
-// a curved chart, and with a held L_z; a kernel variant the field does not decode; a degenerate centre; a slope that is not finite.
+// a curved chart, and with a held L_z; a kernel variant the field does not decode; a degenerate centre; one degenerate
+// corner; a slope that is not finite.
 // Control: a quad clear of every kink, which is not refused.
 type Case = (&'static str, Result<(), Refusal>, fn(&Refusal) -> bool);
 
@@ -399,6 +439,9 @@ fn refusals() -> Vec<Case> {
             assemble(no_system, good.slopes, good.half).map(|_| ()),
             |r| *r == Refusal::Degenerate(Degenerate::M01Tiny),
         ),
+        ("a degenerate corner", of(&one_corner_tiny()), |r| {
+            *r == Refusal::Degenerate(Degenerate::M01Tiny)
+        }),
         (
             "an infinite slope",
             assemble(good.centre, steep, good.half).map(|_| ()),
@@ -464,5 +507,115 @@ validation::negative_control!(
         (dot(a, a) * dot(b, b) - dot(a, b) * dot(a, b))
             .max(0.0)
             .sqrt()
+    })
+);
+
+/// The latent leaves with end A at `x` more in one momentum below and left of `corner`.
+struct CornerMoved {
+    corner: [f64; 2],
+    x: f64,
+}
+
+impl Leaves for CornerMoved {
+    fn decode(&self, view: &View, p: [f64; 2]) -> Result<Decoded<f64>, PathError> {
+        let mut d = LatentLeaves::<Defaults>::new().decode(view, p)?;
+        if view.sim.plane.z0 == latent().plane.z0 && p[0] < self.corner[0] && p[1] < self.corner[1]
+        {
+            d.ic.p[0][0] += self.x;
+        }
+        Ok(d)
+    }
+}
+
+/// A morph between two latent planes.
+fn morph() -> Blend {
+    let mut b = latent();
+    b.plane.z0 = [-0.6, 0.45, -0.3, 0.25, 0.4, -0.15, -0.8, 0.6];
+    let (a, b) = (View::latent(latent()), View::latent(b));
+    Blend::new(a, b, BlendPath::BlockLine, 0.37).expect("a share")
+}
+
+// Pass criterion: a morph's quad with one corner that decodes to a NaN or an infinity is refused when it is probed.
+// Control: the corner moved by nothing.
+fn check_probed(x: f64) {
+    let (centre, half) = ([0.3; 2], [2f64.powi(-15); 2]);
+    let leaves = CornerMoved { corner: centre, x };
+    let got = Probe::of(&morph(), &leaves, centre, half).map(|_| ());
+    let refused = matches!(got, Err(Refusal::NotFinite | Refusal::Blank(_)));
+    assert!(refused, "the corner is let through: {got:?}");
+}
+
+#[test]
+fn a_morph_with_a_nan_corner_is_refused() {
+    for x in [f64::NAN, f64::INFINITY] {
+        check_probed(x);
+    }
+}
+
+validation::negative_control!(
+    a_morph_with_a_nan_corner_is_refused,
+    "a sound corner must fail",
+    expected = "the corner is let through",
+    check_probed(0.0)
+);
+
+// Pass criterion: the check of a morph's patch refuses a NaN in any one corner, whichever it is folded after. Control:
+// the corner moved by nothing.
+fn check_admitted(x: f64) {
+    let (centre, half, size) = ([0.3; 2], [2f64.powi(-15); 2], [16; 2]);
+    let leaves = LatentLeaves::<Defaults>::new();
+    let clean = Probe::of(&morph(), &leaves, centre, half).expect("a probe");
+    assert!(clean.admit(clean.slopes(), size).is_ok());
+    for k in 4..8 {
+        let mut probe = clean.clone();
+        probe.outer[k].1[9] += x;
+        let got = probe.admit(probe.slopes(), size);
+        assert!(got.is_err(), "corner {k} passes the check");
+    }
+}
+
+#[test]
+fn a_morphs_check_refuses_a_nan() {
+    check_admitted(f64::NAN);
+}
+
+validation::negative_control!(
+    a_morphs_check_refuses_a_nan,
+    "a sound corner must fail",
+    expected = "passes the check",
+    check_admitted(0.0)
+);
+
+// Pass criterion: at level 22 of a latent plane whose centre holds a zero of either sign, every patched component that
+// no slope moves has the centre's own bits at every sample. Control: the plain sum.
+fn check_zeros(at: fn(&Linearised, [f64; 2]) -> Components) {
+    let mut p = patch("latent", &quad(&latent(), 22));
+    for k in [9, 10] {
+        p.slopes[0][k] = 0.0;
+        p.slopes[1][k] = 0.0;
+    }
+    p.centre.ic.p[0] = [0.0, -0.0];
+    for i in 0..256 {
+        let x = at(&p, delta(p.half, [16; 2], i));
+        assert_eq!(
+            [x[9], x[10]].map(f64::to_bits),
+            [0.0f64, -0.0].map(f64::to_bits),
+            "sample {i}: a zero changed sign"
+        );
+    }
+}
+
+#[test]
+fn a_component_nothing_moves_keeps_its_bits() {
+    check_zeros(|p, d| components(&p.at(d).ic));
+}
+
+validation::negative_control!(
+    a_component_nothing_moves_keeps_its_bits,
+    "the plain sum must fail",
+    expected = "a zero changed sign",
+    check_zeros(|p, d| {
+        let x0 = components(&p.centre.ic);
+        core::array::from_fn(|k| x0[k] + (p.slopes[0][k] * d[0] + p.slopes[1][k] * d[1]))
     })
 );

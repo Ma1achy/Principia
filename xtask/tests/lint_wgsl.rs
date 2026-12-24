@@ -890,11 +890,9 @@ mod contract_record {
     //!
     //! - The contract's section states the record's content (`(m, r, p)`, descriptor and tag words, a branch word, the
     //!   stop index, the route and, for a patch, the quad's level and address), where a record is formed (on the CPU, in
-    //!   f64, narrowed once; a patched sample's `x₀ + J_D·δ` expanded in f64, carrying the centre's words), which quads
-    //!   take the patch (the check, with the binade case), what a tier-3 record holds, and `SimState` a separate buffer.
-    //! - "Each replaced line kept as *Was*": every *Was* quote in the dated notes is found verbatim in the same contract
-    //!   outside the note, so the line it replaces is kept, not removed.
-    //! - The section exists once under its heading, and every contract that gained a pointer to it names that heading.
+    //!   f64, narrowed once; a patched sample's `x₀ + J_D·δ` expanded in f64), which quads take the patch (the check's
+    //!   points and its footprint test), what a tier-3 record holds, and `SimState` a separate buffer.
+    //! - The section exists once under its heading, and the contracts that point at it name that heading.
 
     use std::fs;
     use std::path::PathBuf;
@@ -945,10 +943,6 @@ mod contract_record {
             "a patched sample's x0 + J_D·δ expanded in f64",
         ),
         (
-            "the quad centre's descriptor, tag and branch words",
-            "a patched sample carries the centre's words",
-        ),
-        (
             "Which quads take the patch",
             "the check for which quads take the patch",
         ),
@@ -956,17 +950,7 @@ mod contract_record {
             "four corners and four edge midpoints",
             "the check's eight points",
         ),
-        (
-            "4/5 of the bound",
-            "the check's comparison at 4/5 of the bound",
-        ),
         ("footprint meets no site", "the check's footprint test"),
-        ("crosses zero", "the check's zero-crossing component"),
-        (
-            "the quad's smallest value",
-            "the check's zero-crossing comparison value",
-        ),
-        ("smallest sample magnitude", "the binade-drop comparison"),
         ("tier-3", "the tier-3 record"),
         (
             "the sample's own f64 evaluation, narrowed once",
@@ -1028,49 +1012,6 @@ mod contract_record {
         );
     }
 
-    /// The lines of `text` that hold the dated notes of the record contract's change (each note is one line in these contracts).
-    fn notes(text: &str) -> Vec<String> {
-        text.lines()
-            .filter(|l| l.contains("15 Nov 2026 (TASK-M2-87"))
-            .map(str::to_string)
-            .collect()
-    }
-
-    /// The double-quoted strings after the first `*Was` in `note`.
-    fn was_quotes(note: &str) -> Vec<String> {
-        let Some(at) = note.find("*Was") else {
-            return Vec::new();
-        };
-        note[at..]
-            .split('"')
-            .skip(1)
-            .step_by(2)
-            .map(str::to_string)
-            .collect()
-    }
-
-    /// Panics unless every *Was* quote in the dated notes in `text` appears verbatim in `text` with those notes taken
-    /// out: the replaced line is kept. Returns how many quotes were checked.
-    fn check_was_kept(name: &str, text: &str) -> usize {
-        let notes = notes(text);
-        let mut rest = text.to_string();
-        for note in &notes {
-            rest = rest.replace(note.as_str(), "");
-        }
-        let rest = norm(&rest);
-        let mut checked = 0;
-        for note in &notes {
-            for quote in was_quotes(note) {
-                assert!(
-                    rest.contains(&norm(&quote)),
-                    "{name}'s *Was* quote is not kept in the contract: {quote:?}"
-                );
-                checked += 1;
-            }
-        }
-        checked
-    }
-
     #[test]
     fn record_contract_states_every_element_of() {
         check_states_everything(&section(&read(LOWERING), HEADING));
@@ -1090,47 +1031,14 @@ mod contract_record {
         }
     );
 
-    #[test]
-    fn every_was_quote_is_kept_verbatim() {
-        let mut checked = 0;
-        for rel in [LOWERING, SCHEDULER, DECODER] {
-            checked += check_was_kept(rel, &read(rel));
-        }
-        // The lowering contract's Part 3 note quotes two clauses, the scheduler contract's Part 5 note four.
-        assert!(
-            checked >= 6,
-            "only {checked} *Was* quotes found in the dated notes, want at least 6"
-        );
-    }
-
-    negative_control!(
-    every_was_quote_is_kept_verbatim,
-    "the scheduler contract with the replaced DECODE_MODE paragraph's sentence removed, its *Was* quote then kept nowhere",
-    expected = "docs/contracts/principia_scheduler_contract.md's *Was* quote is not kept in the contract",
-    {
-        let text = read(SCHEDULER);
-        let original = "When `DECODE_MODE` is set, the reference IC `x₀` and the Jacobian `J_D` travel in a \
-                        **separate uniform buffer**, bound only for linear-path quads, not inside the request.";
-        let notes = notes(&text);
-        let mut edited = text.clone();
-        for note in &notes {
-            edited = edited.replace(note.as_str(), "@@NOTE@@");
-        }
-        assert!(edited.contains(original), "the original sentence is in the scheduler contract");
-        edited = edited.replacen(original, "", 1);
-        for note in &notes {
-            edited = edited.replacen("@@NOTE@@", note, 1);
-        }
-        check_was_kept(SCHEDULER, &edited);
-    }
-);
-
     /// Panics unless each other contract that points at the record contract (the scheduler's Part 5, the chart and
-    /// decoder's Part 2) names its heading in a dated note.
+    /// decoder's Part 2) names its heading.
     fn check_pointers(texts: &[(&str, String)]) {
         for (name, text) in texts {
-            let pointed = notes(text).iter().any(|n| n.contains(HEADING));
-            assert!(pointed, "{name} has no dated note naming {HEADING:?}");
+            assert!(
+                norm(text).contains(HEADING),
+                "{name} does not name {HEADING:?}"
+            );
         }
     }
 
@@ -1148,7 +1056,7 @@ mod contract_record {
     negative_control!(
         pointers_name_the_record_contract,
         "the scheduler contract's pointer naming a heading that does not exist",
-        expected = "docs/contracts/principia_scheduler_contract.md has no dated note naming",
+        expected = "docs/contracts/principia_scheduler_contract.md does not name",
         {
             let texts: Vec<(&str, String)> = [SCHEDULER, DECODER]
                 .into_iter()

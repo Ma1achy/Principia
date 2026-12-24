@@ -200,7 +200,7 @@ fn check_example(text: &str) {
         d.about,
         "A field's value as bands of a gradient, tinted, with every control the editor draws."
     );
-    assert_eq!(d.maps, "maps its field [lin, 0 to 1] → vec3");
+    assert_eq!(d.maps, "maps its field [lin, 0 to 1] → colour");
     let order: Vec<(&str, &str, &str)> = d
         .controls
         .iter()
@@ -337,7 +337,7 @@ fn check_defaults(describer: &Describer) {
     );
     assert_eq!(
         (d.name.as_str(), d.group.as_str(), d.maps.as_str(), &d.glyph),
-        ("tone", "Custom", "maps its field → f32", &Shown::Name),
+        ("tone", "Custom", "maps its field → value", &Shown::Name),
         "the defaults are not the kind's"
     );
     assert_eq!(

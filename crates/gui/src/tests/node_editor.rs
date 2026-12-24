@@ -14,7 +14,7 @@
 
 use std::collections::BTreeSet;
 
-use eframe::egui::{self, Key, Modifiers, Rect, Shape};
+use eframe::egui::{self, Rect, Shape};
 use engine::contract::render_state::{Node, NodeId, NodeKind, Occupant, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::assembled::{library, node_source, source_fields};
@@ -24,7 +24,7 @@ use engine::contract::view_ui::{Focus, KeyMode, Mode};
 use super::mock_stain_preview::{graph, on_stain};
 use super::reachability::{check_reached, drawn_controls, walk};
 use super::support::{
-    click_scope, focus, headless, keys_on, mock_app, nodes, press, rejects, FORMAT,
+    click_scope, focus, headless, keys_on, mock_app, nodes, rejects, step_focused, FORMAT,
 };
 use crate::app::App;
 use crate::headless::Headless;
@@ -52,6 +52,8 @@ pub(super) fn holding(kind: NodeKind, occupant: Occupant) -> (StainGraph, NodeId
 /// The Stain page, drawn by itself on a context kept between drawings.
 pub(super) struct Bench {
     pub(super) h: Headless,
+    /// Where the pointer goes on the next frame, to rest there.
+    pub(super) pointer: Option<egui::Pos2>,
     time: f64,
 }
 
@@ -68,6 +70,7 @@ impl Bench {
     pub(super) fn new() -> Self {
         Self {
             h: headless(),
+            pointer: None,
             time: 0.0,
         }
     }
@@ -97,6 +100,12 @@ impl Bench {
             let mut input = egui::RawInput {
                 screen_rect: Some(self.h.screen()),
                 time: Some(self.time),
+                events: self
+                    .pointer
+                    .take()
+                    .map(egui::Event::PointerMoved)
+                    .into_iter()
+                    .collect(),
                 ..Default::default()
             };
             input
@@ -247,7 +256,9 @@ fn a_built_in_and_its_source_pasted_draw_the_same_shapes() {
 /// Asserts that each library row is the one lit for its graph, with its shaders named and with their texts pasted.
 fn check_lit(lit: &dyn Fn(&StainGraph) -> Option<usize>) -> usize {
     let mut rows = 0;
-    for (row, entry) in library().expect("the library").iter().enumerate() {
+    let all = library().expect("the library");
+    let views = all.iter().filter(|e| e.debug && e.graph.is_some());
+    for (row, entry) in views.enumerate() {
         let Some(graph) = &entry.graph else { continue };
         let mut pasted = graph.clone();
         for n in graph.nodes() {
@@ -474,7 +485,7 @@ pub(super) fn check_values(got: &[(&str, Vec<f64>)], want: &[(&str, Vec<f64>)]) 
 pub(super) fn steps() -> Vec<(&'static str, &'static str, Vec<f64>)> {
     let up = |v: f64| controls::linear(controls::code(v) + 1.0);
     vec![
-        ("stain_insp_param_0_2", "mode", vec![2.0]),
+        ("stain_insp_param_0", "mode", vec![1.0]),
         ("stain_insp_param_1", "bands", vec![5.0]),
         ("stain_insp_param_2", "scale", vec![1e4_f64.powf(0.01)]),
         ("stain_insp_param_3", "strength", vec![0.51]),
@@ -505,12 +516,7 @@ fn every_control_edits_by_the_keyboard() {
         go(&mut app, &mut h, scope);
         assert_eq!(focus(&app).last(), Some(&scope));
         let (g0, depth) = (graph(&app).clone(), app.snapshot().history.undo_depth);
-        press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
-        if app.view.focus.mode == KeyMode::Interaction {
-            press(&mut h, &mut app, Key::ArrowRight, Modifiers::NONE);
-            press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
-        }
-        let _ = h.frame(&mut app, Vec::new());
+        step_focused(&mut h, &mut app);
         assert_ne!(graph(&app), &g0, "{scope}: no edit");
         assert_eq!(
             app.snapshot().history.undo_depth,
@@ -561,18 +567,10 @@ fn a_setting_on_a_shipped_shader_makes_no_shader() {
         let k = d.controls.iter().position(|c| c.uniform == uniform);
         controls::scope(k.expect("the control"))
     };
-    for scope in [
-        format!("{}_1", at("swatch_set")),
-        format!("{}_0", at("bounded")),
-    ] {
+    for scope in [at("swatch_set").to_owned(), format!("{}_0", at("bounded"))] {
         let before = graph(&app).clone();
         go(&mut app, &mut h, stain::intern(&scope));
-        press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
-        if app.view.focus.mode == KeyMode::Interaction {
-            press(&mut h, &mut app, Key::ArrowRight, Modifiers::NONE);
-            press(&mut h, &mut app, Key::Enter, Modifiers::NONE);
-        }
-        let _ = h.frame(&mut app, Vec::new());
+        step_focused(&mut h, &mut app);
         check_no_shader_made(&before, graph(&app));
         let text = node_source(NodeKind::Map, &node(&app, id).occupant);
         let mut made = graph(&app).clone();
@@ -584,13 +582,12 @@ fn a_setting_on_a_shipped_shader_makes_no_shader() {
     }
 }
 
-/// The widgets that are no number, by the mouse: a toggle, a choice, a flag, a colour's chip, a fold.
+/// The widgets that are no number, by the mouse: a toggle, a flag, a dropdown's row, a colour's chip, a fold.
 #[test]
 fn the_buttons_and_the_folds_act_by_the_mouse() {
     let (mut app, mut h, id) = on_example();
     for (scope, uniform, want) in [
         ("stain_insp_param_4", "invert", 1.0),
-        ("stain_insp_param_0_1", "mode", 1.0),
         ("stain_insp_param_5_0", "mask", 6.0),
         ("stain_insp_param_5_0", "mask", 7.0),
     ] {
@@ -599,6 +596,19 @@ fn the_buttons_and_the_folds_act_by_the_mouse() {
         let _ = h.frame(&mut app, Vec::new());
         assert_eq!(value(&app, id, uniform), [want], "{scope}");
     }
+    let mode = "stain_insp_param_0";
+    let names = match &content(graph(&app)).described[&id].controls[0].control {
+        Control::Choice(names) => names.clone(),
+        other => panic!("{other:?}"),
+    };
+    go(&mut app, &mut h, mode);
+    click_scope(&mut h, &mut app, mode);
+    for _ in 0..2 {
+        let _ = h.frame(&mut app, Vec::new());
+    }
+    super::support::click(&mut h, &mut app, &names[1]);
+    let _ = h.frame(&mut app, Vec::new());
+    assert_eq!(value(&app, id, "mode"), [1.0], "a row of the dropdown");
     // The focus off the colours: none shows its channels until its chip is clicked, and again hides them.
     let chip = "stain_insp_param_6";
     let red = "stain_insp_param_6_0";
@@ -632,7 +642,11 @@ fn the_buttons_and_the_folds_act_by_the_mouse() {
 fn chips(d: &Drawing, n: usize) -> Vec<Vec<egui::Color32>> {
     let mut rows: Vec<(Rect, Vec<egui::Color32>)> = Vec::new();
     for s in &d.shapes {
+        // The canvas's: a dropdown of the inspector has a picture of its own.
         if let Shape::Rect(r) = s {
+            if d.inspector.contains(r.rect.center()) {
+                continue;
+            }
             match rows.last_mut() {
                 Some((last, row))
                     if last.min.y == r.rect.min.y
@@ -713,7 +727,9 @@ fn every_glyph_of_the_set_is_drawn() {
         assert_eq!(c.described[&id].glyph, want);
         let d = bench.draw(&g, &c, id, &[]);
         // The node's name: its title's galley reads "colour · Banded tint", the glyph's the name alone.
-        let named = texts(&d.shapes)
+        let canvas = |s: &&Shape| !d.inspector.contains(s.visual_bounding_rect().center());
+        let on_canvas: Vec<Shape> = d.shapes.iter().filter(canvas).cloned().collect();
+        let named = texts(&on_canvas)
             .iter()
             .filter(|t| *t == "Banded tint")
             .count();

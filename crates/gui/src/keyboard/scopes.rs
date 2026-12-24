@@ -78,6 +78,8 @@ pub struct Scope {
     pub text: bool,
     /// For a text field, whether it holds lines: Enter and Tab are then its own too, and only Esc ends the typing.
     pub lines: bool,
+    /// For a text field, whether Enter is its own: a command line's, which takes the line and types on.
+    pub enters: bool,
     /// Whether it is a window (render_gui_spec §G3, §G5; R-405): registered at the top level but outside the big
     /// scopes' Tab order, reached only by opening it. With the focus inside it, Tab and Shift+Tab move between its
     /// sections and stay in it, and Esc in navigation mode on a section leaves it ([`Outcome::Leave`]).
@@ -101,6 +103,7 @@ impl Scope {
             menu: false,
             text: false,
             lines: false,
+            enters: false,
             window: false,
             scopes: false,
             axis: Axis::Both,
@@ -173,6 +176,14 @@ impl Scope {
     pub const fn lines(id: ScopeId, label: &'static str) -> Self {
         Self {
             lines: true,
+            ..Self::text(id, label)
+        }
+    }
+
+    /// A command line: Enter on it starts typing, and is then its own.
+    pub const fn command(id: ScopeId, label: &'static str) -> Self {
+        Self {
+            enters: true,
             ..Self::text(id, label)
         }
     }

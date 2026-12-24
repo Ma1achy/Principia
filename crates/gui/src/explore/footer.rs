@@ -98,14 +98,15 @@ pub fn latest(log: &[LogEntry]) -> Option<&LogEntry> {
         .find(|e| !(e.source == Source::Contract && e.message.ends_with(NO_HISTORY)))
 }
 
-/// Draws the footer in `rect`; a click on it opens the console.
+/// Draws the footer in `rect`; a click on it opens the console. Returns the room between the counts and the right group,
+/// where the latest message goes.
 pub fn show(
     ui: &mut Ui,
     rect: Rect,
     footer: &Footer<'_>,
     keyboard: &mut Keyboard,
     actions: &mut Actions,
-) {
+) -> Rect {
     keyboard.place(FOOTER, rect);
     ui.painter().rect_filled(rect, 0.0, ui.visuals().panel_fill);
     let clicked = ui
@@ -134,9 +135,10 @@ pub fn show(
         label = label.color(colour);
     }
     let toggle = row.add(Button::new(label)).clicked();
+    let left = row.cursor().min.x;
+    let room = (right_edge - left - 16.0).max(0.0);
     if let Some(entry) = footer.latest {
         let colour = severity_colour(row.visuals(), entry.severity);
-        let room = (right_edge - row.cursor().min.x - 16.0).max(0.0);
         row.scope(|ui| {
             ui.set_max_width(room);
             ui.add(
@@ -148,4 +150,8 @@ pub fn show(
     if clicked || toggle {
         actions.open.push(FOOTER);
     }
+    Rect::from_min_size(
+        egui::pos2(left, rect.min.y),
+        egui::vec2(room, rect.height()),
+    )
 }

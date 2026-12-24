@@ -21,8 +21,8 @@
       "artboard": "docs/gui/design/02_stain.png"
     },
     {
-      "name": "node-wgsl",
-      "surface": { "kind": "gui", "screen": "02_stain", "steps": ["click_node", "node_wgsl"] },
+      "name": "edit-wgsl",
+      "surface": { "kind": "gui", "screen": "02_stain", "steps": ["click_node", "edit_wgsl"] },
       "artboard": "docs/gui/design/02_stain.png"
     },
     {

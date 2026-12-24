@@ -4,6 +4,7 @@
 // @about The class index, 0 to 1.
 // @maps a class [categorical]
 // @glyph name
+// @picture lines "0,0 0.33,0 0.33,0.5 0.67,0.5 0.67,1 1,1"
 // @mode 2
 // @input k
 // @port k "Class" accepts categorical required

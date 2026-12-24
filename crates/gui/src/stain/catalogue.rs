@@ -1,18 +1,18 @@
 //! The editor's tables that no graph changes, built once from the registry (`engine::contract::stain::assembled`) and
-//! the preset files (`engine::contract::stain::preset`): the library's groups and rows, the graph each row loads, and
-//! the shaders a node can be given. A registry row's name and group are its source's own, from its description; a debug
-//! view's group, and every preset's name, group, lock and measure, are the library's (colour_composition §9.6). A
-//! folder's shaders join them ([`Catalogue::with`]), each row after ours.
+//! the preset files (`engine::contract::stain::preset`): the library's groups of whole stains, the graph each loads, and
+//! the shaders a node can be given. A shader that is a part of a stain is in the add menu, never in the library. A
+//! folder's shaders join the choices ([`Catalogue::with`]), after ours.
 
 use std::sync::{Arc, OnceLock};
 
 use engine::contract::render_state::{NodeKind, Occupant, StainGraph};
 use engine::contract::stain::assembled::{library, node_source, source_fields, Entry};
-use engine::contract::stain::describe::{from_source, UniformType};
+use engine::contract::stain::describe::{from_source, Description, UniformType};
 use engine::contract::stain::folder::Folder;
-use engine::contract::stain::preset::{self, group_of, DebugGroup, Section};
+use engine::contract::stain::preset::{self, group_of, DebugGroup, Section, Shows};
 use engine::contract::stain::saved::FIELD_SOURCE;
 
+use super::search::Index;
 use super::yours::origin;
 use super::{intern, Group, Row};
 
@@ -29,6 +29,8 @@ pub struct Choice {
     pub source: String,
     /// Where it comes from, as its tooltip says.
     pub from: String,
+    /// What its source declares.
+    pub described: Description,
 }
 
 /// What the library and the inspector list.
@@ -39,7 +41,7 @@ pub struct Tables {
     /// How many entries it holds.
     pub modes: u32,
     /// Each row's graph, by its place in the library.
-    pub graphs: Arc<[Option<StainGraph>]>,
+    pub graphs: Arc<[StainGraph]>,
     /// The shaders a node can be given, each kind's in the library's order, the field source first.
     pub choices: Arc<[Choice]>,
 }
@@ -65,9 +67,9 @@ impl Catalogue {
     pub fn loaded(&self, g: &StainGraph) -> Option<usize> {
         let of = sources(g)?;
         let shared = |row: usize| {
-            let preset = self.tables.graphs[row].as_ref();
+            let preset = &self.tables.graphs[row];
             g.nodes()
-                .filter_map(|n| Some((n, preset?.node(n.id)?)))
+                .filter_map(|n| Some((n, preset.node(n.id)?)))
                 .flat_map(|(n, m)| {
                     n.params
                         .iter()
@@ -81,13 +83,11 @@ impl Catalogue {
             .max_by_key(|&row| shared(row))
     }
 
-    /// The tables with `folder`'s shaders in them, each in its own group beside ours and among its kind's choices, the
-    /// first [`LISTED`] by id.
+    /// The tables with `folder`'s shaders in them, among its kind's choices, the first [`LISTED`]
+    /// by id.
     // The plan is unclear here; a shader of yours under `debug/` is offered to a node, though ours are not, because it
     // has no whole stain to load and could not be used otherwise.
     pub fn with(&self, folder: &Folder) -> Tables {
-        let mut groups = self.tables.groups.to_vec();
-        let mut graphs = self.tables.graphs.to_vec();
         let mut choices = self.tables.choices.to_vec();
         for shader in folder.shaders().take(LISTED) {
             let source = &shader.entry.source;
@@ -96,34 +96,18 @@ impl Catalogue {
                 continue;
             };
             let (name, from) = (intern(&described.name), origin(shader));
-            let row = Row {
-                place: graphs.len(),
-                name,
-                from: from.clone(),
-                locked: false,
-                measure: None,
-            };
-            match groups.iter_mut().find(|g| g.title == described.group) {
-                Some(group) => group.rows.push(row),
-                None => groups.push(Group {
-                    title: intern(&described.group),
-                    rows: vec![row],
-                }),
-            }
-            graphs.push(None);
             choices.push(Choice {
                 slot: shader.kind(),
                 occupant: shader.occupant(),
                 name,
                 source: source.clone(),
                 from,
+                described,
             });
         }
         Tables {
-            modes: u32::try_from(graphs.len()).unwrap_or(u32::MAX),
-            groups: groups.into(),
-            graphs: graphs.into(),
             choices: choices.into(),
+            ..self.tables.clone()
         }
     }
 }
@@ -174,18 +158,6 @@ pub fn catalogue() -> &'static Catalogue {
     CATALOGUE.get_or_init(build)
 }
 
-/// `entries` by their descriptions' groups, each group where its first entry is.
-pub(crate) fn grouped(entries: Vec<Entry>) -> Vec<(String, Vec<Entry>)> {
-    let mut out: Vec<(String, Vec<Entry>)> = Vec::new();
-    for e in entries {
-        match out.iter_mut().find(|(g, _)| *g == e.description.group) {
-            Some((_, rows)) => rows.push(e),
-            None => out.push((e.description.group.clone(), vec![e])),
-        }
-    }
-    out
-}
-
 pub(crate) fn build() -> Catalogue {
     let mut problems = Vec::new();
     let entries = library().unwrap_or_else(|why| {
@@ -200,13 +172,17 @@ pub(crate) fn build() -> Catalogue {
     let mut offer = |slot: NodeKind, occupant: Occupant, name: &str, id: &str| match node_source(
         slot, &occupant,
     ) {
-        Ok(source) => choices.push(Choice {
-            slot,
-            occupant,
-            name: intern(name),
-            source: source.unwrap_or_default(),
-            from: ours(id),
-        }),
+        Ok(source) => match from_source(slot, source.as_deref(), &Default::default()) {
+            Ok(described) => choices.push(Choice {
+                slot,
+                occupant,
+                name: intern(name),
+                source: source.unwrap_or_default(),
+                from: ours(id),
+                described,
+            }),
+            Err(why) => problems.push(format!("{name}: {why}")),
+        },
         Err(why) => problems.push(format!("{name}: {why}")),
     };
     // The one field source, offered as "Field" in its own spelling, `Occupant::Field`, at the field it defaults to; the
@@ -243,64 +219,60 @@ pub(crate) fn build() -> Catalogue {
         problems.push(format!("the presets: {why}"));
         Vec::new()
     });
-    let (mut groups, mut graphs) = (Vec::new(), Vec::<Option<StainGraph>>::new());
-    let mut push = |title: &str, row: Listed, graphs: &mut Vec<Option<StainGraph>>| {
-        let row_ = Row {
-            place: graphs.len(),
-            name: intern(&row.name),
-            from: row.from,
-            locked: row.locked,
-            measure: row.measure,
-        };
-        graphs.push(row.graph);
-        match groups.iter_mut().find(|g: &&mut Group| g.title == title) {
-            Some(group) => group.rows.push(row_),
-            None => groups.push(Group {
-                title: intern(title),
-                rows: vec![row_],
-            }),
-        }
-    };
-    let (ours, debug): (Vec<Entry>, Vec<Entry>) = entries.into_iter().partition(|e| !e.debug);
-    for (title, entries) in grouped(ours) {
-        for e in entries {
-            let field = is_field_source(e.slot, &e.name);
-            let mut row = Listed::entry(e);
-            // Named as the menu names it, not by the field it starts on.
-            if field {
-                row.name = FIELD.to_owned();
-            }
-            push(&title, row, &mut graphs);
-        }
+    let mut listed: Vec<(&'static str, Listed)> = Vec::new();
+    for shows in Shows::ALL {
+        let of = presets.iter().filter(|p| p.shows == Some(shows));
+        listed.extend(of.map(|p| (shows.name(), Listed::preset(p))));
     }
-    // A preset file whose graph a registry row already loads (the outcome palette's) is that row, not listed again.
-    let listed: Vec<StainGraph> = graphs.iter().flatten().cloned().collect();
-    let (production, files): (Vec<_>, Vec<_>) = presets
-        .into_iter()
-        .filter(|p| !listed.contains(&p.graph))
-        .partition(|p| p.section == Section::Production);
-    for p in production {
-        push(PRESETS, Listed::preset(p), &mut graphs);
-    }
+    let debug: Vec<&Entry> = entries.iter().filter(|e| e.debug).collect();
     for group in DebugGroup::ALL {
-        for p in files.iter().filter(|p| p.group == Some(group)) {
-            push(group.name(), Listed::preset(p.clone()), &mut graphs);
-        }
-        let views: Vec<&Entry> = debug
-            .iter()
-            .filter(|e| group_of(&e.id) == Some(group))
-            .collect();
-        for e in &views {
-            let mut row = Listed::entry((*e).clone());
+        let of = presets.iter().filter(|p| p.group == Some(group));
+        listed.extend(of.map(|p| (DEBUG, Listed::preset(p))));
+        for e in debug.iter().filter(|e| group_of(&e.id) == Some(group)) {
             let name = &e.description.name;
-            if views.iter().filter(|v| v.description.name == *name).count() > 1 {
-                row.name = told_apart(e);
+            let shared = debug.iter().filter(|v| v.description.name == *name);
+            let name = match shared.count() {
+                0 | 1 => name.clone(),
+                _ => told_apart(e),
+            };
+            match &e.graph {
+                Some(graph) => listed.push((
+                    DEBUG,
+                    Listed {
+                        name,
+                        from: ours(&e.id),
+                        locked: e.locked,
+                        measure: None,
+                        graph: graph.clone(),
+                    },
+                )),
+                None => problems.push(format!("{name}: a debug view with no stain")),
             }
-            push(group.name(), row, &mut graphs);
+        }
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    let mut graphs = Vec::new();
+    for (title, of) in listed {
+        let row = Row {
+            place: graphs.len(),
+            name: intern(&of.name),
+            index: Index::new(&of.name, &[title, of.measure.as_deref().unwrap_or("")]),
+            key: super::key::of(&of.graph),
+            from: of.from,
+            locked: of.locked,
+            measure: of.measure,
+        };
+        graphs.push(of.graph);
+        match groups.last_mut().filter(|g| g.title == title) {
+            Some(group) => group.rows.push(row),
+            None => groups.push(Group {
+                title,
+                rows: vec![row],
+            }),
         }
     }
     Catalogue {
-        sources: graphs.iter().map(|g| sources(g.as_ref()?)).collect(),
+        sources: graphs.iter().map(sources).collect(),
         tables: Tables {
             modes: u32::try_from(graphs.len()).unwrap_or(u32::MAX),
             groups: groups.into(),
@@ -319,12 +291,10 @@ fn is_field_source(slot: NodeKind, name: &str) -> bool {
     slot == NodeKind::Source && name == FIELD_SOURCE
 }
 
-/// The heading of the production presets that no registry row loads.
-// The plan is unclear here (a production preset names no group); chose one heading of their own, after the slots' groups
-// and before the debug section, because the bivariate presets are whole stains, not one slot's shader.
-pub const PRESETS: &str = "Presets";
+/// The heading of the debug views, after what the stains show.
+pub const DEBUG: &str = "Debug";
 
-/// The name of a debug view that shares its name with another of its group (the derived `ftle` and the payload's):
+/// The name of a debug view that shares its name with another (the derived `ftle` and the payload's):
 /// the name, then its source's own group, `ftle (derived)`.
 pub fn told_apart(e: &Entry) -> String {
     let d = &e.description;
@@ -338,21 +308,11 @@ struct Listed {
     from: String,
     locked: bool,
     measure: Option<String>,
-    graph: Option<StainGraph>,
+    graph: StainGraph,
 }
 
 impl Listed {
-    fn entry(e: Entry) -> Self {
-        Self {
-            name: e.description.name,
-            from: ours(&e.id),
-            locked: e.locked,
-            measure: None,
-            graph: e.graph,
-        }
-    }
-
-    fn preset(p: preset::Preset) -> Self {
+    fn preset(p: &preset::Preset) -> Self {
         let dir = match p.section {
             Section::Production => "production",
             Section::Debug => "debug",
@@ -360,9 +320,9 @@ impl Listed {
         Self {
             locked: p.locked(),
             from: ours(&format!("presets/{dir}/{}", p.id)),
-            name: p.name,
-            measure: p.measure,
-            graph: Some(p.graph),
+            name: p.name.clone(),
+            measure: p.measure.clone(),
+            graph: p.graph.clone(),
         }
     }
 }

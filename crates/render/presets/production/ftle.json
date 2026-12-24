@@ -1,0 +1,46 @@
+{
+  "name": "FTLE",
+  "shows": "scalar",
+  "graph": {
+    "nodes": [
+      {
+        "id": 0,
+        "kind": "out",
+        "occupant": "none",
+        "params": {}
+      },
+      {
+        "id": 1,
+        "kind": "source",
+        "occupant": {
+          "field": "ftle"
+        },
+        "params": {}
+      },
+      {
+        "id": 2,
+        "kind": "map",
+        "occupant": {
+          "builtin": "colour_ramp"
+        },
+        "params": {
+          "ramp": [
+            1.0
+          ]
+        }
+      }
+    ],
+    "wires": [
+      {
+        "from": 1,
+        "port": 0,
+        "to": 2
+      },
+      {
+        "from": 2,
+        "port": 0,
+        "to": 0
+      }
+    ]
+  }
+}

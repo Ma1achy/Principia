@@ -557,7 +557,7 @@ fn canvas_gestures_mock_through_the_app() {
     }
     check_selected(&app.stain.canvas, &[]);
     let texts = frame_texts(&mut h, &mut app);
-    assert!(texts.iter().any(|t| t == "Graph"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "6 nodes · 5 wires"), "{texts:?}");
     rejects("a node still selected", || {
         check_selected(&app.stain.canvas, &[PALETTE])
     });
@@ -661,9 +661,6 @@ fn canvas_gestures_mock_the_inspector_follows_the_selection() {
         one.iter().any(|t| t == "Source · Field · Steps completed"),
         "{one:?}"
     );
-    assert!(one
-        .iter()
-        .any(|t| t == "reads ctx.sample.t_end_step → field"));
     let two = heading(&mut app, &mut h, &[FATE, PALETTE]);
     assert!(two.iter().any(|t| t == "2 nodes selected"), "{two:?}");
     assert!(!none.iter().any(|t| t.ends_with("nodes selected")));
@@ -743,11 +740,11 @@ mod stain_surfaces {
         "Library drawer",
         "Graph canvas",
         "Preview & node inspector",
-        "Code & Problems",
+        "Status line",
         "Footer",
     ];
     /// The toggle's three views (Part II §1).
-    const TOGGLE: [&str; 3] = ["Graph", "Pipeline WGSL", "Node WGSL"];
+    const TOGGLE: [&str; 2] = ["Graph", "Pipeline WGSL"];
     /// A cap on every walk along siblings: more than the page holds.
     const WALK: usize = 64;
 
@@ -1034,7 +1031,7 @@ mod stain_surfaces {
         library: Rect,
         canvas: Rect,
         right: Rect,
-        code: Rect,
+        status: Rect,
     }
 
     fn surfaces(rig: &mut Rig) -> Surfaces {
@@ -1042,13 +1039,13 @@ mod stain_surfaces {
             library: rig.tab_to("Library drawer"),
             canvas: rig.tab_to("Graph canvas"),
             right: rig.tab_to("Preview & node inspector"),
-            code: rig.tab_to("Code & Problems"),
+            status: rig.tab_to("Status line"),
         }
     }
 
-    /// Part II §1's layout: the drawer left of the canvas, the preview and inspector right of it, the code and Problems
-    /// under it; the toggle's three views in the canvas, along its top, in order; the preview in the right column; the
-    /// Problems pane with its compile status and auto-recompile under the canvas.
+    /// Part II §1's layout: the drawer left of the canvas, the preview and inspector right of it, the status
+    /// line under it all; the toggle's two views in the canvas, along its top, in order; the preview in the right
+    /// column; the compile state, the problems and auto-recompile on the status line.
     fn check_layout(s: &Surfaces, names: &[Name]) {
         const EDGE: f32 = 2.0; // points: a border between two panes
         assert!(
@@ -1064,11 +1061,9 @@ mod stain_surfaces {
             s.canvas
         );
         assert!(
-            s.code.min.y >= s.canvas.max.y - EDGE
-                && s.code.min.x >= s.canvas.min.x - EDGE
-                && s.code.max.x <= s.canvas.max.x + EDGE,
-            "the code and Problems {:?} are not under the canvas {:?}",
-            s.code,
+            s.status.min.y >= s.canvas.max.y - EDGE && s.status.min.y >= s.right.max.y - EDGE,
+            "the status line {:?} is not under the canvas {:?}",
+            s.status,
             s.canvas
         );
         // The toggle, in the canvas's top, in its order left to right.
@@ -1092,18 +1087,18 @@ mod stain_surfaces {
             .collect();
         assert!(
             xs.windows(2).all(|w| w[0] < w[1]),
-            "the toggle is not Graph · Pipeline WGSL · Node WGSL left to right: {xs:?}"
+            "the toggle is not Graph · Pipeline WGSL left to right: {xs:?}"
         );
         let right = names_in(names, s.right);
         assert!(
             right.iter().any(|n| same(n, "Preview")),
             "no preview in the right column: {right:?}"
         );
-        let under = names_in(names, s.code);
+        let under = names_in(names, s.status);
         for want in ["problems", "auto-recompile", "compiled"] {
             assert!(
                 under.iter().any(|n| n.to_lowercase().contains(want)),
-                "no `{want}` under the canvas: {under:?}"
+                "no `{want}` on the status line: {under:?}"
             );
         }
     }
@@ -1121,7 +1116,7 @@ mod stain_surfaces {
                     library: s.right,
                     canvas: s.canvas,
                     right: s.library,
-                    code: s.code,
+                    status: s.status,
                 },
                 &names,
             )
@@ -1272,7 +1267,7 @@ mod stain_surfaces {
         let check_deselected = |sel: &BTreeSet<NodeId>, shown: &[String]| {
             assert!(sel.is_empty(), "the empty click left {sel:?} selected");
             assert!(
-                shown.iter().any(|n| n.to_lowercase().contains("graph"))
+                shown.iter().any(|n| n.contains(" nodes · "))
                     && !shown.iter().any(|n| n.contains(&occupant)),
                 "the inspector does not show the graph: {shown:?}"
             );
@@ -1772,22 +1767,17 @@ mod stain_surfaces {
         }
     }
 
-    /// Clicks the inspector's choice named `label` on the selected node.
+    /// Picks the shader named `label` in the inspector's dropdown on the selected node.
     fn click_choice(rig: &mut Rig, right: Rect, label: &str) {
-        let names = rig.names();
-        let at = names
-            .iter()
-            .filter(|n| n.name == label)
-            .filter_map(|n| n.rect.map(rect_px))
-            .find(|r| right.contains_rect(*r))
-            .unwrap_or_else(|| {
-                panic!(
-                    "no `{label}` in the inspector: {:?}",
-                    names_in(&names, right)
-                )
-            })
-            .center();
+        let place = rig.app.keyboard.place_of(crate::stain::SHADER);
+        let at = place.expect("the dropdown").rect.center();
+        assert!(right.contains(at), "in the inspector");
         rig.click(at, PointerButton::Primary);
+        rig.idle(2);
+        rig.frame(vec![Event::Text(label.to_owned())]);
+        for events in crate::capture::key(Key::Enter, Modifiers::NONE) {
+            rig.frame(events);
+        }
         rig.idle(2);
     }
 
@@ -1924,7 +1914,7 @@ mod stain_surfaces {
             row.is_some(),
             "Enter and → reach no library row: {walk:?} (drawn {drawn:?})"
         );
-        // The canvas: the toggle's three buttons and every node of the graph.
+        // The canvas: the toggle's two buttons, every node of the graph.
         let walk = rig.walk("Graph canvas");
         for t in TOGGLE {
             assert!(
@@ -1938,8 +1928,9 @@ mod stain_surfaces {
             .iter()
             .filter(|l| TOGGLE.iter().any(|t| same(l, t)))
             .count();
+        let tools = crate::stain::tools::TOOLS.len();
         assert_eq!(
-            walk.len() - toggles,
+            walk.len() - toggles - tools,
             nodes,
             "the walk reaches {walk:?}, not the graph's {nodes} nodes"
         );

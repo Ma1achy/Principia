@@ -123,18 +123,14 @@ fn listed(needs: &NodeNeeds) -> Vec<&'static str> {
     .collect()
 }
 
-/// The line of what a node needs from the run.
-pub fn needs_line(needs: &NodeNeeds) -> String {
+/// The line of what a node needs from the run beyond its sample, if anything.
+pub fn needs_line(needs: &NodeNeeds) -> Option<String> {
     #[cfg(test)]
     if broken(Broken::NeedsDropped) {
-        return "Needs from the run: nothing beyond the sample".to_owned();
+        return None;
     }
     let all = listed(needs);
-    if all.is_empty() {
-        "Needs from the run: nothing beyond the sample".to_owned()
-    } else {
-        format!("Needs from the run: {}", all.join(" · "))
-    }
+    (!all.is_empty()).then(|| format!("Needs from the run: {}", all.join(" · ")))
 }
 
 /// What the node reads where the run lacks `lack`, and so what it shows.
@@ -185,7 +181,10 @@ pub fn lines(c: &Content, n: &Node) -> Vec<(String, bool)> {
     let Some(r) = c.reads.get(&n.id) else {
         return Vec::new();
     };
-    let mut out = vec![(needs_line(&r.needs), false)];
+    let mut out: Vec<_> = needs_line(&r.needs)
+        .map(|l| (l, false))
+        .into_iter()
+        .collect();
     if let Some(run) = c.run {
         out.extend(missing(&r.needs, run).into_iter().map(|l| (l, true)));
     }

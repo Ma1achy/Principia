@@ -87,5 +87,6 @@
       }
     ]
   },
-  "name": "Soft-Voronoi"
+  "name": "Soft-Voronoi",
+  "shows": "direction"
 }

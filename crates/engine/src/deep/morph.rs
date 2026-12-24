@@ -26,12 +26,13 @@ use crate::blend_cover::{bits, cover_at, Cover};
 use crate::forward_table::build_with;
 use crate::path::blend::{Blend, Flags, Leaves, Pixel};
 use crate::path::PathError;
+use crate::quadtree::resolve::nan_max;
 
 /// The most a patch may miss the exact decode by at an outer point, over the distance between neighbouring samples.
 pub const MISS: f64 = ledger::constants::MORPH_PATCH_MISS.number();
 
 /// The outer points, as multiples of the half-widths: the edge midpoints `±u`, `±v`, then the corners.
-fn outer() -> [[f64; 2]; 8] {
+pub(super) fn outer() -> [[f64; 2]; 8] {
     [
         [1.0, 0.0],
         [-1.0, 0.0],
@@ -80,6 +81,9 @@ impl Probe {
                 if let Some(d) = decoded.degenerate {
                     return Err(Refusal::Degenerate(d));
                 }
+                if !components(&decoded.ic).iter().all(|x| x.is_finite()) {
+                    return Err(Refusal::NotFinite);
+                }
                 let out = DecodeOut {
                     ic: decoded.ic,
                     descriptor: decoded.descriptor,
@@ -121,7 +125,7 @@ impl Probe {
         // The distances are the exact decodes', not `slopes`': a slope too long would widen its own allowance.
         let exact = self.slopes();
         let apart = [0, 1].map(|k| largest(&exact[k]) * 2.0 * self.half[k] / size[k] as f64);
-        let step = apart[0].min(apart[1]);
+        let step = -nan_max(-apart[0], -apart[1]);
         let miss = self
             .outer
             .iter()
@@ -129,8 +133,8 @@ impl Probe {
                 let p = components(&patch.at(*d).ic);
                 largest(&core::array::from_fn(|k| p[k] - x[k]))
             })
-            .fold(0.0, f64::max);
-        // Written so that a distance of 0, a flat direction, refuses.
+            .fold(0.0, nan_max);
+        // Written so that a distance of 0, a flat direction, and a NaN refuse.
         if miss < MISS * step {
             Ok(patch)
         } else {
@@ -139,9 +143,9 @@ impl Probe {
     }
 }
 
-/// The largest component.
+/// The largest component, NaN where one is.
 fn largest(x: &Components) -> f64 {
-    x.iter().fold(0.0, |m, x| m.max(x.abs()))
+    x.iter().fold(0.0, |m, x| nan_max(m, x.abs()))
 }
 
 /// The patch of a morph's quad of `size` samples about the address `centre`, or why it has none.

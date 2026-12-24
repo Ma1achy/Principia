@@ -1,0 +1,42 @@
+{
+  "name": "Shape n",
+  "shows": "direction",
+  "graph": {
+    "nodes": [
+      {
+        "id": 0,
+        "kind": "out",
+        "occupant": "none",
+        "params": {}
+      },
+      {
+        "id": 1,
+        "kind": "source",
+        "occupant": {
+          "field": "n"
+        },
+        "params": {}
+      },
+      {
+        "id": 2,
+        "kind": "map",
+        "occupant": {
+          "builtin": "hue_wheel"
+        },
+        "params": {}
+      }
+    ],
+    "wires": [
+      {
+        "from": 1,
+        "port": 0,
+        "to": 2
+      },
+      {
+        "from": 2,
+        "port": 0,
+        "to": 0
+      }
+    ]
+  }
+}

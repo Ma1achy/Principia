@@ -1,9 +1,5 @@
-// A structural view (debug_tooling_plan §F; colour_composition §6, "§F structural views → `ctx.quad` presets";
-// REQ-TOOL-026; TASK-M1-13), the quad-state view: `ctx.quad.state`, dd_generation_root §3.7a's `quad_state`, 0 loaded,
-// 1 pending, 2 refinable, 3 terminal, 4 stale, as discrete colours, `dbg_cat(state, 5)` (render contract Part 5): the
-// Okabe–Ito palette in its order. A code beyond the enum shows its literal place in the cycle, not the hatch (R-79,
-// R-136). It reads quad metadata, not payload. A lane the raster did not place (`shade_sample`) holds the absence NaN's
-// bits and draws `debug_invalid`'s hatch.
+// The quad's state as a flat colour: 0 loaded, 1 pending, 2 refinable, 3 terminal, 4 stale. A code past 4 takes its
+// place in the palette's cycle, not the hatch. A quad with no value holds NaN here, which draws the hatch.
 // @name s_state
 // @group Debug · structure
 // @about The quad's state: loaded, pending, refinable, terminal or stale.

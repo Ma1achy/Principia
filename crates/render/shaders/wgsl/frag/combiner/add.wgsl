@@ -4,6 +4,7 @@
 // @about The inputs summed in linear RGB, at most 1.
 // @maps colours and values
 // @glyph dropdown
+// @picture text "+"
 fn combine(ctx: Ctx) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     for (var k = 0u; k < 8u; k = k + 1u) {

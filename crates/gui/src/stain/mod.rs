@@ -1,19 +1,19 @@
 //! Stain mode, the plain node-graph editor (render_gui_spec Part II §1, §7, §8; GUI_DESIGN_NOTES § "02 Stain";
 //! 02_stain.png; R-390, ORDER item 6): the library drawer, collapsible, left (`library`); the graph canvas centre,
-//! with its `Graph · Pipeline WGSL · Node WGSL` toggle (`canvas`); the preview and the node inspector right
-//! (`preview`); and the assembled code (`code_view`) and the Problems pane (`problems`) under the canvas. The graph is
+//! with its `Graph · Pipeline WGSL` toggle (`canvas`) and its strip of tools (`tools`); the preview and the node
+//! inspector right (`preview`); and the status line in the app's footer (`status`). The graph is
 //! the snapshot's stain graph (gui_state_contract §2, §5), and every edit of it is one `SetField` of the whole graph,
 //! undoable: the inspector's. Every edit goes through the preset loaded ([`settle`]): a locked one forks on its first
 //! (render_gui_spec §11). The canvas's places, view and selection, the drawer's state, the toggle and the code
 //! being typed are the editor's own. Your shaders' folder is the app's (`crate::shaders`); what is shown of it is in
 //! [`yours`].
 //!
-//! **Keys** (render_gui_spec §G3; R-409; applied per R-369, review 5434766412 on PR #157): in Stain mode the big scopes
-//! in Tab order are the top bar, the library drawer, the graph canvas, the preview and node inspector, the code and
-//! Problems pane, and the footer last (R-405). Enter goes into one, landing on its first element in navigation mode,
-//! and the arrows move between its elements: the drawer's collapse, filter, groups and rows; the canvas's toggle and
-//! its nodes, in their order on the canvas; the inspector's fields for the selected node; and auto-recompile and
-//! Recompile. Enter on a button, a row or a node acts as its click (a node's selects it, opening its inspector), on
+//! **Keys** (render_gui_spec §G3): in Stain mode the big scopes
+//! in Tab order are the top bar, the library drawer, the graph canvas, the preview and node inspector, the status
+//! line, and the footer last. Enter goes into one, landing on its first element in navigation mode,
+//! and the arrows move between its elements: the drawer's collapse, filter, groups and rows; the canvas's toggle, its
+//! nodes, in their order on the canvas, and the tools; the inspector's fields for the selected node; and the status
+//! line's problems, auto-recompile and Recompile. Enter on a button, a row or a node acts as its click (a node's selects it, opening its inspector), on
 //! the filter starts typing; on the inspector's controls it acts as [`controls`] says.
 //!
 //! Everything shown of a node is its description's (`engine::contract::stain::describe`), read from its source: its
@@ -24,13 +24,18 @@ pub mod canvas;
 pub mod catalogue;
 pub mod code_view;
 pub mod controls;
+pub mod key;
 pub mod library;
 pub mod morph;
 pub mod needs;
 pub mod palette;
+pub mod picture;
+pub mod popup;
 pub mod preview;
-pub mod problems;
+pub mod search;
 pub mod standing;
+pub mod status;
+pub mod tools;
 pub mod your_stains;
 pub mod yours;
 
@@ -44,7 +49,9 @@ use engine::contract::render_state::{Node, NodeId, NodeKind, StainGraph};
 use engine::contract::set_field::{Edit, RenderField, SetField};
 use engine::contract::stain::assembled::node_source;
 use engine::contract::stain::custom::Status;
-use engine::contract::stain::describe::{describe_node, from_source, Description, Shown, Standing};
+use engine::contract::stain::describe::{
+    self, describe_node, from_source, Description, Shown, Standing,
+};
 use engine::contract::stain::edit::{self, StainEdit};
 use engine::contract::stain::preset::Loaded;
 
@@ -63,7 +70,7 @@ pub struct Content {
     pub modes: u32,
     /// The library row of the stain loaded, by its place in the library.
     pub loaded: Option<usize>,
-    /// The assembled code.
+    /// The graph's own code, without the library it calls.
     pub code: String,
     /// The whole pipeline's code (Pipeline WGSL).
     pub pipeline: String,
@@ -71,7 +78,7 @@ pub struct Content {
     pub described: BTreeMap<NodeId, Description>,
     /// What the engine says each node's controls can do now, of the nodes it has been asked of and has answered for.
     pub standing: BTreeMap<NodeId, Arc<[Standing]>>,
-    /// Each node's code (Node WGSL), its own source: never the compile cache's, which a label edit does not reach.
+    /// Each node's code, its own source: never the compile cache's, which a label edit does not reach.
     pub node_code: BTreeMap<NodeId, String>,
     /// The status beside each node whose code did not compile: it is drawn at its last valid code.
     pub status: BTreeMap<NodeId, Status>,
@@ -79,14 +86,16 @@ pub struct Content {
     pub compiled: String,
     /// Whether the graph is still compiling: the code, and the picture drawn, are the last valid ones.
     pub compiling: bool,
-    /// The problems, one line each.
+    /// Whether the graph was edited since it was last asked to compile.
+    pub stale: bool,
+    /// The problems, one line each: a node's opens "node N" ([`status::node_named`]).
     pub problems: Vec<String>,
     /// The notes, one line each.
     pub notes: Vec<String>,
     /// The shaders the inspector offers, every kind's.
     pub choices: Arc<[Choice]>,
-    /// The whole graph each library row loads (§11), by its place in the library; none for a row only selected.
-    pub graphs: Arc<[Option<StainGraph>]>,
+    /// The whole graph each library row loads, by its place in the library.
+    pub graphs: Arc<[StainGraph]>,
     /// Your shaders' folder and what the nodes hold of it.
     pub yours: yours::Shelf,
     /// What each node reads from the run, of the nodes the engine has read the source of.
@@ -98,7 +107,7 @@ pub struct Content {
 }
 
 /// One group of the library.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Group {
     /// Its heading.
     pub title: &'static str,
@@ -106,13 +115,17 @@ pub struct Group {
     pub rows: Vec<Row>,
 }
 
-/// One row of the library.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// One row of the library: a whole stain.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    /// Its place in the whole library, which a shader joining the library does not move.
+    /// Its place in the whole library.
     pub place: usize,
     /// Its name.
     pub name: &'static str,
+    /// What the filter finds it by.
+    pub index: search::Index,
+    /// Its colour strip.
+    pub key: Option<picture::Picture>,
     /// Where it comes from, as its tooltip says.
     pub from: String,
     /// Whether its graph loads locked: the first edit forks a custom copy.
@@ -121,7 +134,7 @@ pub struct Row {
     pub measure: Option<String>,
 }
 
-/// What the canvas shows: the toggle's three views.
+/// What the canvas shows: the toggle's two views.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum View {
     /// The graph.
@@ -129,8 +142,6 @@ pub enum View {
     Graph,
     /// The whole pipeline's WGSL.
     Pipeline,
-    /// The selected node's WGSL.
-    Node,
 }
 
 /// The big scopes, in Tab order after the top bar.
@@ -140,13 +151,12 @@ pub const CANVAS: ScopeId = "stain_canvas";
 /// See [`LIBRARY`].
 pub const INSPECTOR: ScopeId = "stain_inspector";
 /// See [`LIBRARY`].
-pub const CODE: ScopeId = "stain_code";
+pub const STATUS: ScopeId = "stain_status";
 
 /// The toggle's buttons, each with its view and its label.
-pub const VIEWS: [(ScopeId, View, &str); 3] = [
+pub const VIEWS: [(ScopeId, View, &str); 2] = [
     ("stain_view_graph", View::Graph, "Graph"),
     ("stain_view_pipeline", View::Pipeline, "Pipeline WGSL"),
-    ("stain_view_node", View::Node, "Node WGSL"),
 ];
 
 /// The drawer's collapse.
@@ -154,9 +164,10 @@ pub const COLLAPSE: ScopeId = "stain_lib_collapse";
 /// The drawer's filter.
 pub const FILTER: ScopeId = "stain_lib_filter";
 /// The drawer's buttons; Rename and Export act on the stain of yours selected, and are disabled with none.
-pub const BUTTONS: [(ScopeId, &str); 4] = [
+pub const BUTTONS: [(ScopeId, &str); 5] = [
     ("stain_lib_new", "New"),
     ("stain_lib_rename", "Rename"),
+    ("stain_lib_save", "Save"),
     ("stain_lib_import", "Import"),
     ("stain_lib_export", "Export"),
 ];
@@ -168,7 +179,7 @@ pub const FORM: ScopeId = "stain_lib_form";
 pub const FORM_OK: ScopeId = "stain_lib_form_ok";
 /// See [`FORM`].
 pub const FORM_CANCEL: ScopeId = "stain_lib_form_cancel";
-/// The inspector's "Edit this node's WGSL": the Node WGSL view.
+/// The inspector's "Edit WGSL…": the dialog the node's code is typed in.
 pub const EDIT_WGSL: ScopeId = "stain_insp_edit_wgsl";
 /// The inspector's Duplicate: a copy of the node whose code is its own source, written out, to edit.
 pub const DUPLICATE: ScopeId = "stain_insp_duplicate";
@@ -176,9 +187,11 @@ pub const DUPLICATE: ScopeId = "stain_insp_duplicate";
 pub const REVERT: ScopeId = "stain_insp_revert";
 /// The inspector's Restore: a colour or brightness node Delete set to None, back to what it held.
 pub const RESTORE: ScopeId = "stain_insp_restore";
-/// The Problems pane's auto-recompile.
+/// The status line's problems: the console opened.
+pub const PROBLEMS: ScopeId = "stain_problems";
+/// The status line's auto-recompile.
 pub const AUTO_RECOMPILE: ScopeId = "stain_auto_recompile";
-/// The Problems pane's Recompile.
+/// The status line's Recompile.
 pub const RECOMPILE: ScopeId = "stain_recompile";
 
 /// The nodes' scopes, by node id: a node past them is drawn but not reached by the keyboard.
@@ -228,8 +241,8 @@ pub static GROUP_IDS: LazyLock<Vec<ScopeId>> = LazyLock::new(|| ids("stain_lib_g
 /// Your stains' rows' scopes.
 pub static YOURS_IDS: LazyLock<Vec<ScopeId>> =
     LazyLock::new(|| ids("stain_lib_yours_", your_stains::MAX));
-/// The inspector's choices' scopes: the shaders a node can be given.
-pub static CHOICE_IDS: LazyLock<Vec<ScopeId>> = LazyLock::new(|| ids("stain_insp_choice_", 512));
+/// The inspector's dropdown of the shaders the node can be given.
+pub const SHADER: ScopeId = "stain_insp_shader";
 /// `s` as a `'static` label: a scope's label is `'static`, and the labels the graph gives (a node's title, a param's
 /// name) are few, each kept once for the session.
 pub fn intern(s: &str) -> &'static str {
@@ -243,12 +256,9 @@ pub fn intern(s: &str) -> &'static str {
     kept
 }
 
-/// 02_stain.png's edges, in its pixels: the drawer's right edge, the canvas's right edge, the code pane's top and the
-/// code | Problems split.
+/// The drawer's right edge and the canvas's, in the artboard's pixels.
 const LIBRARY_RIGHT: f32 = 411.0;
 const CANVAS_RIGHT: f32 = 1643.0;
-const CODE_TOP: f32 = 959.0;
-const CODE_SPLIT: f32 = 1066.0;
 /// The collapsed drawer's width, in points (a look choice, R-390).
 pub const COLLAPSED_W: f32 = 28.0;
 
@@ -257,44 +267,45 @@ pub const COLLAPSED_W: f32 = 28.0;
 pub struct Regions {
     /// The library drawer.
     pub library: Rect,
+    /// The strip of tools.
+    pub tools: Rect,
     /// The graph canvas.
     pub canvas: Rect,
     /// The preview and the node inspector.
     pub right: Rect,
-    /// The assembled code.
-    pub code: Rect,
-    /// The Problems pane.
-    pub problems: Rect,
 }
 
 impl Regions {
-    /// The regions of `layout`'s page, in 02_stain.png's proportions of the window, each edge on a whole pixel; the
-    /// drawer `collapsed` to its strip, the canvas and the code taking its width.
+    /// The regions of `layout`'s page, in the artboard's proportions of the window, each edge on a whole pixel; the
+    /// drawer `collapsed` to its strip, the canvas taking its width.
     pub fn new(layout: &Layout, pixels_per_point: f32, collapsed: bool) -> Self {
         let (x0, x1) = (layout.top_bar.min.x, layout.top_bar.max.x);
-        let (y0, y1) = (layout.top_bar.min.y, layout.footer.max.y);
-        let px = |edge: f32, size: f32, min: f32, extent: f32| {
-            min + (edge / size * extent * pixels_per_point).round() / pixels_per_point
-        };
-        let x = |e| px(e, ARTBOARD[0], x0, x1 - x0);
-        let y = |e| px(e, ARTBOARD[1], y0, y1 - y0);
+        let whole = |v: f32| (v * pixels_per_point).round() / pixels_per_point;
+        let x = |edge: f32| x0 + whole(edge / ARTBOARD[0] * (x1 - x0));
         let (top, bottom) = (layout.page.min.y, layout.page.max.y);
         let left = if collapsed {
-            x0 + (COLLAPSED_W * pixels_per_point).round() / pixels_per_point
+            x0 + whole(COLLAPSED_W)
         } else {
             x(LIBRARY_RIGHT)
         };
-        let (right, code_top, split) = (x(CANVAS_RIGHT), y(CODE_TOP), x(CODE_SPLIT));
-        let split = split.max(left + (right - left) / 2.0);
+        let (right, tools) = (x(CANVAS_RIGHT), left + whole(tools::WIDTH));
         let rect = |a: f32, b: f32, c: f32, d: f32| Rect::from_min_max(pos2(a, b), pos2(c, d));
         Self {
             library: rect(x0, top, left, bottom),
-            canvas: rect(left, top, right, code_top),
+            tools: rect(left, top, tools, bottom),
+            canvas: rect(tools, top, right, bottom),
             right: rect(right, top, x1, bottom),
-            code: rect(left, code_top, split, bottom),
-            problems: rect(split, code_top, right, bottom),
         }
     }
+}
+
+/// A dropdown, open: the box it opened from, of a node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drop {
+    pub node: NodeId,
+    pub scope: ScopeId,
+    /// Its popup, once its box is drawn, which says where.
+    pub popup: Option<popup::Popup>,
 }
 
 /// The editor's own state: the GUI's, never the engine's, never undoable.
@@ -306,7 +317,9 @@ pub struct Scratch {
     pub view: View,
     /// The drawer.
     pub library: library::State,
-    /// Whether an edit recompiles at once (the Problems pane's checkbox).
+    /// The node whose WGSL the dialog edits, while it is open.
+    pub editing: Option<NodeId>,
+    /// Whether an edit recompiles at once (the status line's checkbox).
     pub auto_recompile: bool,
     /// The preview's rect as last drawn.
     pub preview: Option<Rect>,
@@ -318,8 +331,8 @@ pub struct Scratch {
     pub yours: yours::Scratch,
     /// Your stains, and the line typed for them.
     pub stains: your_stains::Stains,
-    /// What the field pickers show: the search typed and the groups closed.
-    pub picker: controls::Picker,
+    /// The dropdown open.
+    pub drop: Option<Drop>,
     /// The preset the graph is, as last loaded or edited; `None` until the first edit or undo asks.
     pub preset: Option<Loaded>,
     /// Edits sent as they are, past the preset: the fault the preset tests must catch.
@@ -336,13 +349,14 @@ impl Default for Scratch {
             canvas: canvas::Canvas::default(),
             view: View::Graph,
             library: library::State::default(),
+            editing: None,
             auto_recompile: true,
             preview: None,
             folded: BTreeSet::new(),
             open: BTreeSet::new(),
             yours: yours::Scratch::default(),
             stains: your_stains::Stains::default(),
-            picker: controls::Picker::default(),
+            drop: None,
             preset: None,
             #[cfg(test)]
             unguarded: false,
@@ -381,15 +395,25 @@ impl Scratch {
     }
 }
 
-/// Joins Stain mode's big scopes after the top bar: the drawer, the canvas, the inspector and the code pane, with the
-/// code pane's two controls; the rest join as they are drawn ([`join`]).
+/// Joins Stain mode's big scopes after the top bar: the drawer, the canvas, the inspector and the status line, with
+/// the status line's three controls; the rest join as they are drawn ([`join`]).
 pub fn register(tree: &mut ScopeTree) {
     tree.register(None, Scope::group(LIBRARY, "Library drawer"));
     tree.register(None, Scope::group(CANVAS, "Graph canvas"));
     tree.register(None, Scope::group(INSPECTOR, "Preview & node inspector"));
-    tree.register(None, Scope::group(CODE, "Code & Problems"));
-    tree.register(Some(CODE), Scope::control(AUTO_RECOMPILE, "auto-recompile"));
-    tree.register(Some(CODE), Scope::control(RECOMPILE, "Recompile"));
+    tree.register(None, Scope::group(STATUS, "Status line"));
+    for (id, name) in [
+        (PROBLEMS, "problems"),
+        (AUTO_RECOMPILE, "auto-recompile"),
+        (RECOMPILE, "Recompile"),
+    ] {
+        tree.register(Some(STATUS), Scope::control(id, name));
+    }
+    for (_, name, key) in tools::TOOLS {
+        tree.register_shortcut(key, name);
+    }
+    tree.register_shortcut("Delete / Backspace", "Delete the selected nodes");
+    tree.register_shortcut("Space, held", "Drag to pan");
 }
 
 /// The nodes of `g` in their order on the canvas: by column, then down it.
@@ -406,7 +430,7 @@ pub fn node_order(g: &StainGraph, canvas: &canvas::Canvas) -> Vec<NodeId> {
     ids.into_iter().map(|(id, _)| id).collect()
 }
 
-/// Every node of `g` described, and why one could not be, for the Problems pane.
+/// Every node of `g` described, and its problems: why one could not be, and each wire that does not fit.
 pub fn described(g: &StainGraph) -> (BTreeMap<NodeId, Description>, Vec<String>) {
     let mut problems = Vec::new();
     let nodes = g
@@ -419,6 +443,7 @@ pub fn described(g: &StainGraph) -> (BTreeMap<NodeId, Description>, Vec<String>)
             (n.id, d)
         })
         .collect();
+    problems.extend(status::misfits(g));
     (nodes, problems)
 }
 
@@ -444,6 +469,7 @@ fn plain(kind: NodeKind) -> Description {
         about: String::new(),
         maps: String::new(),
         glyph: Shown::None,
+        picture: None,
         controls: Vec::new(),
         ports: Vec::new(),
         out: Default::default(),
@@ -517,7 +543,7 @@ pub fn duplicable(n: &Node, content: &Content) -> bool {
 fn selected_sections(s: &Scratch, content: Option<&Content>) -> Vec<controls::Section> {
     s.selected()
         .and_then(|id| content?.described.get(&id))
-        .map(|d| controls::sections_in(d, &s.picker))
+        .map(controls::sections)
         .unwrap_or_default()
 }
 
@@ -545,7 +571,6 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
                 };
                 out.push((LIBRARY, scope));
             }
-            out.push((LIBRARY, Scope::control(yours::SHELF, "Your shaders")));
         }
         out.extend(
             library::yours_scopes(s)
@@ -562,9 +587,19 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
             };
             (LIBRARY, scope)
         }));
+        if content.is_some() {
+            out.push((LIBRARY, Scope::control(yours::SHELF, "Your shaders")));
+        }
     }
-    out.extend(VIEWS.map(|(id, _, label)| (CANVAS, Scope::control(id, label))));
-    if s.view == View::Graph {
+    // While the dialog is open it is all the canvas has.
+    let editing = s.editing.filter(|id| g.node(*id).is_some());
+    if let (Some(node), Some(c)) = (editing, content) {
+        let scopes = yours::code_scopes(c, s, node);
+        out.extend(scopes.into_iter().map(|scope| (CANVAS, scope)));
+    } else {
+        out.extend(VIEWS.map(|(id, _, label)| (CANVAS, Scope::control(id, label))));
+    }
+    if s.view == View::Graph && editing.is_none() {
         for id in node_order(g, &s.canvas) {
             let (Some(scope), Some(n)) = (canvas::node_scope(id), g.node(id)) else {
                 continue;
@@ -573,8 +608,8 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
             out.push((CANVAS, Scope::control(scope, intern(&title))));
         }
     }
-    if let (View::Node, Some(c)) = (s.view, content) {
-        out.extend(yours::code_scopes(c, s).map(|scope| (CANVAS, scope)));
+    if editing.is_none() {
+        out.extend(tools::TOOLS.map(|(id, name, _)| (CANVAS, Scope::control(id, name))));
     }
     if let (true, Some(c)) = (s.canvas.selection.is_empty(), content) {
         let scopes = yours::panel_scopes(&c.yours);
@@ -586,8 +621,8 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
         }
         let offered = yours::offer_scopes(&c.yours, n.id);
         out.extend(offered.into_iter().map(|scope| (INSPECTOR, scope)));
-        for (choice, id) in choices(n, c).into_iter().zip(CHOICE_IDS.iter()) {
-            out.push((INSPECTOR, Scope::control(id, choice.name)));
+        if !choices(n, c).is_empty() {
+            out.push((INSPECTOR, Scope::control(SHADER, "Shader")));
         }
         for section in selected_sections(s, content) {
             out.push((INSPECTOR, section.scope));
@@ -598,10 +633,7 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
             }
         }
         if n.kind != NodeKind::Out && !palette::holds_none(n) {
-            out.push((
-                INSPECTOR,
-                Scope::control(EDIT_WGSL, "Edit this node's WGSL"),
-            ));
+            out.push((INSPECTOR, Scope::control(EDIT_WGSL, "Edit WGSL…")));
             let duplicate = match duplicable(n, c) {
                 true => Scope::control(DUPLICATE, "Duplicate"),
                 false => Scope::disabled(DUPLICATE, "Duplicate"),
@@ -696,19 +728,9 @@ pub fn activate(
             s.library.closed.insert(group);
         }
     } else if let Some(k) = ROW_IDS.iter().position(|r| *r == id) {
-        // A row with a graph loads it, replacing the graph wholesale (§11), and its highlight is then the loaded
-        // stain's; any other row is only selected.
-        let loaded = content.and_then(|c| preset_at(&c.library, &c.graphs, k));
-        match loaded {
-            Some(load) => {
-                s.library.selected = None;
-                s.yours.remembered.clear();
-                // Ids recur across graphs: what a node of the last one held is no node's of this one.
-                s.canvas.removed.clear();
-                out.loads |= load.graph != *g;
-                out.select = Some(load);
-            }
-            None => s.library.selected = content.and_then(|c| library::row(c, k)).map(|_| k),
+        if let Some(load) = content.and_then(|c| preset_at(&c.library, &c.graphs, k)) {
+            s.library.yours_selected = None;
+            library::load(load, s, g, out);
         }
     } else if library::activate(id, s, g, out) {
     } else if id == RESTORE {
@@ -720,7 +742,7 @@ pub fn activate(
             ));
         }
     } else if id == EDIT_WGSL {
-        s.view = View::Node;
+        s.editing = s.selected();
     } else if id == DUPLICATE {
         let Some(node) = s.selected() else {
             return;
@@ -734,18 +756,18 @@ pub fn activate(
             out.edits.push(edit);
             s.canvas.selection = BTreeSet::from([copy]);
         }
+    } else if tools::activate(id, &mut s.canvas) {
+        s.view = View::Graph;
     } else if id == AUTO_RECOMPILE {
         s.auto_recompile = !s.auto_recompile;
     } else if id == RECOMPILE {
         out.recompile = true;
-    } else if let Some(i) = CHOICE_IDS.iter().position(|c| *c == id) {
-        let (Some(n), Some(c)) = (s.selected().and_then(|id| g.node(id)), content) else {
-            return;
-        };
-        if let Some(choice) = choices(n, c).get(i).filter(|choice| !chosen(n, choice, c)) {
-            out.edits
-                .extend(edited(g, |g| g.set_occupant(n.id, choice.occupant.clone())));
-        }
+    } else if let (SHADER, Some(node)) = (id, s.selected()) {
+        s.drop = Some(Drop {
+            node,
+            scope: SHADER,
+            popup: None,
+        });
     } else if let Some(node) = s.selected() {
         let sections = selected_sections(s, content);
         if let Some(section) = sections.iter().find(|t| t.scope.id == id) {
@@ -764,14 +786,65 @@ pub fn activate(
                         s.open.insert(key);
                     }
                 }
-                controls::Act::Fold(title) => {
-                    if !s.picker.closed.remove(title) {
-                        s.picker.closed.insert(title.clone());
-                    }
+                controls::Act::Drop => {
+                    s.drop = Some(Drop {
+                        node,
+                        scope: part.scope.id,
+                        popup: None,
+                    })
                 }
-                controls::Act::Step(_) | controls::Act::Type => {}
+                controls::Act::Step(_) => {}
             }
         }
+    }
+}
+
+/// Draws the open dropdown's popup, if its box was drawn: a pick sets what the box holds, as one edit.
+fn dropped(ui: &Ui, g: &StainGraph, content: Option<&Content>, s: &mut Scratch, out: &mut Out) {
+    let Some(mut open) = s.drop.take() else {
+        return;
+    };
+    let (Some(popup), Some(c), Some(n)) = (open.popup.as_mut(), content, g.node(open.node)) else {
+        return;
+    };
+    let done = if open.scope == SHADER {
+        let arriving = g.arriving(n.id, 0).ok().flatten();
+        let shaders = choices(n, c);
+        let items: Vec<popup::Item> = shaders
+            .iter()
+            .map(|x| {
+                palette::item(x, &x.described.group)
+                    .current(chosen(n, x, c))
+                    .disabled(!palette::fits(x, arriving))
+            })
+            .collect();
+        let done = popup::show(ui, "stain_drop", "", true, &items, popup);
+        if let Some(popup::Done::Pick(k)) = done {
+            if !items[k].current {
+                let occupant = shaders[k].occupant.clone();
+                out.edits
+                    .extend(edited(g, |g| g.set_occupant(n.id, occupant)));
+            }
+        }
+        done
+    } else {
+        let d = description(content, n);
+        let sections = controls::sections(&d);
+        let of = sections.iter().flat_map(|t| &t.controls);
+        let Some((k, _)) = of.into_iter().find(|(_, p)| p.scope.id == open.scope) else {
+            return;
+        };
+        let control = &d.controls[*k];
+        let (items, values): (Vec<_>, Vec<_>) = controls::options(control).into_iter().unzip();
+        let done = popup::show(ui, "stain_drop", "", true, &items, popup);
+        if let Some(popup::Done::Pick(k)) = done {
+            out.edits
+                .extend(s.set_param(g, n.id, &control.uniform, vec![values[k]]));
+        }
+        done
+    };
+    if done.is_none() {
+        s.drop = Some(open);
     }
 }
 
@@ -788,9 +861,9 @@ pub fn asked(s: &mut Scratch, g: &StainGraph, out: &mut Out) {
     }
 }
 
-/// Row `k` of `library` as a loaded preset, where it has a graph in `graphs`.
-pub fn preset_at(library: &[Group], graphs: &[Option<StainGraph>], k: usize) -> Option<Loaded> {
-    let graph = graphs.get(k)?.clone()?;
+/// Row `k` of `library`, whose graphs are `graphs`, as a loaded preset.
+pub fn preset_at(library: &[Group], graphs: &[StainGraph], k: usize) -> Option<Loaded> {
+    let graph = graphs.get(k)?.clone();
     let row = library
         .iter()
         .flat_map(|g| &g.rows)
@@ -808,10 +881,10 @@ pub fn preset_at(library: &[Group], graphs: &[Option<StainGraph>], k: usize) -> 
 pub fn preset_of(
     g: &StainGraph,
     library: &[Group],
-    graphs: &[Option<StainGraph>],
+    graphs: &[StainGraph],
     was: Option<&Loaded>,
 ) -> Loaded {
-    let k = graphs.iter().position(|x| x.as_ref() == Some(g));
+    let k = graphs.iter().position(|x| x == g);
     if let Some(p) = k.and_then(|k| preset_at(library, graphs, k)) {
         return p;
     }
@@ -929,13 +1002,11 @@ pub fn show(
     keys.keyboard.place(LIBRARY, regions.library);
     keys.keyboard.place(CANVAS, regions.canvas);
     keys.keyboard.place(INSPECTOR, regions.right);
-    keys.keyboard
-        .place(CODE, regions.code.union(regions.problems));
     let mut own = |salt: &str| ui.new_child(UiBuilder::new().id_salt(salt).max_rect(ui.max_rect()));
     library::show(
         &mut own("stain_library"),
         regions.library,
-        page.content,
+        page,
         &mut s.library,
         &mut s.stains,
         s.preset.as_ref(),
@@ -947,7 +1018,6 @@ pub fn show(
         content: page.content,
         view: &mut s.view,
         canvas: &mut s.canvas,
-        yours: &mut s.yours,
     };
     canvas::show(
         &mut own("stain_canvas"),
@@ -957,6 +1027,8 @@ pub fn show(
         clicked,
     );
     asked(s, page.graph, out);
+    let mut strip = own("stain_tools");
+    tools::show(&mut strip, regions.tools, s.canvas.tool, keys, clicked);
     preview::show(
         &mut own("stain_inspector"),
         regions.right,
@@ -966,13 +1038,21 @@ pub fn show(
         clicked,
         out,
     );
-    code_view::show(&mut own("stain_code"), regions.code, page.content);
-    problems::show(
-        &mut own("stain_problems"),
-        regions.problems,
-        page.content,
-        s.auto_recompile,
-        keys,
-        clicked,
-    );
+    dropped(ui, page.graph, page.content, s, out);
+    // After the popups, or the click that opens this one is outside it and closes it.
+    if let Some((node, at)) = s.canvas.choose.take() {
+        let field = page.graph.node(node).and_then(|n| {
+            let d = description(page.content, n);
+            let picks = |c: &describe::ControlView| c.control == describe::Control::FieldPicker;
+            d.controls.iter().position(picks).map(controls::scope)
+        });
+        s.drop = Some(Drop {
+            node,
+            scope: field.unwrap_or(SHADER),
+            popup: Some(popup::Popup::new(at)),
+        });
+    }
+    if let Some(node) = s.editing {
+        s.editing = yours::dialog(ui, page, node, &mut s.yours, keys, clicked);
+    }
 }
