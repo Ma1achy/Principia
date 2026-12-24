@@ -11,12 +11,15 @@
 //!
 //! **E by tier** ([`copies`]): 0 for Potato and Low, then 1, 3, 7 and 15 for Medium, High, Ultra and Extreme.
 
+use std::sync::Arc;
+
 pub use kernel::occupant::table::Tier;
 use kernel::payload::{ReadParams, SimState};
 
 use super::record::{Record, RecordBytes, Stored};
 use super::{Field, Outcome};
 use crate::first_slice::Quad;
+use crate::uniform_echo::Echo;
 
 /// The copies a quality tier marches beside each nominal sample, `E`.
 pub fn copies(tier: Tier) -> u32 {
@@ -90,6 +93,8 @@ pub struct Supersampled {
     pub records: Vec<Record>,
     /// The read side's values for every record.
     pub read: ReadParams,
+    /// The march's uniforms, every copy's.
+    pub echo: Arc<Echo>,
 }
 
 impl Supersampled {
@@ -119,7 +124,7 @@ impl Supersampled {
             records: self.records[range].to_vec(),
             read: self.read,
             steps: None,
-            echo: None,
+            echo: Some(Arc::clone(&self.echo)),
         }
     }
 

@@ -639,7 +639,11 @@ impl Cpu {
         size: [usize; 2],
         e: u32,
     ) -> Result<Supersampled, FieldError> {
-        let (outcomes, records, read) = self.copies_on(pool, sim, size, true, e)?;
+        let marcher = Marcher::new(sim, size, true)?;
+        let echo = marcher.echo(marcher.top());
+        let (outcomes, records, read) = self
+            .copies_with(pool, marcher, e, None)?
+            .expect("a march with no cancellation runs to its end");
         check_steps(sim, &read)?;
         Ok(Supersampled {
             copies: e,
@@ -647,6 +651,7 @@ impl Cpu {
             outcomes,
             records,
             read,
+            echo,
         })
     }
 }

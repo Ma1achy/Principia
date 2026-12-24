@@ -340,16 +340,17 @@ impl Scene {
         output: ViewOutput,
     ) -> Result<headless::Image, String> {
         let bytes = self.set.bytes();
+        let payload = bytes.payload().read_by(module);
         let bound = match self.table.is_empty() {
             true => bind::upload_decode(
                 device,
-                &bytes.payload(),
+                &payload,
                 &self.context,
                 &uniform_bytes(&self.uniforms),
             ),
             false => bind::upload_table(
                 device,
-                &bytes.payload(),
+                &payload,
                 &self.context,
                 &uniform_bytes(&self.uniforms),
                 &self.table,

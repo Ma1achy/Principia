@@ -611,7 +611,7 @@ fn draw(
     let device = h.device();
     let module = bind::preset_module(source);
     let bytes = scene.set.bytes_at(Tier::FULL.has_ftle);
-    let bound = bind::upload(device, &bytes.payload(), &scene.context);
+    let bound = bind::upload(device, &bytes.payload().read_by(source), &scene.context);
     let buffer = |label: &str, contents: &[u8], usage| {
         device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some(label),
