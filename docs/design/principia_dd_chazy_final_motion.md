@@ -614,7 +614,8 @@ another field, and a stain that uses lightness uses it for a named field (energy
   brightness field's lightness, still the one class with no hue. `#141418` is not quite neutral (OKLab `a ≈ 0.002`,
   `b ≈ −0.008`, chroma ≈ 0.008): RQ-317."
 
-The not-yet stipple never appears (§7). `sim_failed` and NaN draw B's `#141418`, as in every
+The not-yet stipple appears only where the run did not measure the fields (records of outcomes alone), never for a
+sample of a measured run (§7). `sim_failed` and NaN draw B's `#141418`, as in every
 presentation view (R-467; §7), and `decode_failed` draws blank (R-511; *was:* "`sim_failed`, NaN and `decode_failed` draw
 B's `#141418`"); the hatch is the debug view's. *Was:* "The invalid hatch draws `sim_failed` and NaN as
 everywhere".

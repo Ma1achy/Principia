@@ -30,6 +30,7 @@ mod chart_position_mark;
 mod chart_record;
 mod chart_slice_uv;
 mod chart_validate;
+mod chazy_fields;
 mod collision_radius;
 mod composed_decode_encode;
 mod compute_ic_state;

@@ -101,7 +101,8 @@ impl Bytes {
             quad: &self.quad,
             quad_frame: &self.quad_frame,
             chart_forbidden: &self.chart_forbidden,
-            steps: &self.steps,
+            steps: Some(&self.steps),
+            chazy: None,
         }
     }
 }

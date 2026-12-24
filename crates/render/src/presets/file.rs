@@ -159,6 +159,8 @@ files! {
     Production / "production" / "fate_time_chaos",
     Production / "production" / "outcome_ftle",
     Production / "production" / "outcome_t_end",
+    Production / "production" / "chazy_final_energy",
+    Production / "production" / "chazy_structure_energy",
     Production / "production" / "state_map",
     Production / "production" / "time_to_event",
     Production / "production" / "ftle",

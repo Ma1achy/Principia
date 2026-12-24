@@ -11,6 +11,7 @@ pub mod budget;
 pub mod change10;
 pub mod chart_position;
 pub mod chazy;
+pub mod chazy_scene;
 pub mod check_scene;
 pub mod compare;
 pub mod control;
@@ -90,6 +91,9 @@ pub use engine::dispatch::validate::{validate as validate_dispatch, DispatchErro
 /// through it to build the co-moments a fixture's diffusion view reads, and reach the kernel only through this
 /// dev-dependency.
 pub use kernel::driver::welford;
+
+/// The Chazy classifier, for the render crate's tests, which reach the kernel only through this dev-dependency.
+pub use kernel::chazy as classifier;
 
 /// The coordinate presets and the stain graph they are (TASK-M1-07), re-exported for the render crate's tests, as the
 /// harness is.

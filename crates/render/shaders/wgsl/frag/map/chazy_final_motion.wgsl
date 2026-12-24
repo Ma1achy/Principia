@@ -8,8 +8,9 @@
 // class and never the "not yet" stipple. `sim_failed`, a reserved `state` code and a class that is not a code (NaN,
 // out of range, unwired) draw B's colour and take B's place in the filter; a collision-terminated sample reads
 // collision whatever the input says. A pixel the chart classifies as not a system and a `decode_failed` sample draw the
-// canvas background, in no class: no hatch, which only the debug view draws. The plan is unclear here; chose
-// Okabe–Ito's own black B, `#000000`, for its failures, because that set has no `#141418`.
+// canvas background, in no class: no hatch, which only the debug view draws. A sample the run did not measure draws the
+// "not yet" stipple, never B. The plan is unclear here; chose Okabe–Ito's own black B, `#000000`, for its failures,
+// because that set has no `#141418`.
 //
 // Each swatch is a node param, so editing one recompiles nothing. A linear RGB colour, each channel the f32 nearest
 // the sRGB decode of the 8-bit code given beside it. The four families' swatches are one per family: the classes of a
@@ -94,7 +95,7 @@
 // @control class_mask flags("bound, or nobody has left yet", "H", "HP", "P", "HE", "PE", "OS", "collision") "Classes shown" order 1
 
 // The class of the sample as a code `0..8`, or 8 for a sample with no class: the chart's not-a-system pixels and
-// `decode_failed`.
+// `decode_failed`; 10 was not measured.
 fn chazy_code(ctx: Ctx) -> u32 {
     if (ctx.validity.forbidden || ctx.sample.state == STATE_DECODE_FAILED) {
         return 8u;
@@ -104,6 +105,10 @@ fn chazy_code(ctx: Ctx) -> u32 {
     }
     if (ctx.sample.state == STATE_SIM_FAILED || ctx.sample.state > STATE_DECODE_FAILED) {
         return 0u;
+    }
+    // A Chazy source's CHAZY_NOT_MEASURED.
+    if (ctx.inputs[0].w == 1.0) {
+        return 10u;
     }
     let v = ctx.inputs[0].x;
     // By its bits: a fast-math backend may fold a NaN comparison away.
@@ -147,6 +152,9 @@ fn colour(ctx: Ctx) -> vec3<f32> {
     let k = chazy_code(ctx);
     if (k == 8u) {
         return canvas_background();
+    }
+    if (k == 10u) {
+        return debug_not_yet(ctx.frag_xy);
     }
     return cat_filter(chazy_swatch(k), k, uniforms.class_mask);
 }
