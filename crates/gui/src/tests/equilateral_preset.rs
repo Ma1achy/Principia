@@ -28,7 +28,7 @@ use engine::quadtree::march::Threaded;
 
 use super::support::{frame_texts, headless, rejects_with};
 use crate::app::App;
-use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT};
+use crate::capture::{render_frame_on, write, FORMAT, PIXELS_PER_POINT, SIZE};
 use crate::headless::Headless;
 use crate::real::{start, RealCanvas};
 use crate::side::RealSide;
@@ -116,8 +116,13 @@ fn equilateral_preset_pixels_have_their_own_side_ratios() {
 
 /// The real app with the preset picked and its field computed on the CPU at 16 samples a quad to `t = 2`.
 fn app() -> (App<RealSide>, Headless, Arc<RealCanvas>) {
+    app_at(16, 2.0, headless())
+}
+
+/// [`app`] at `n` samples a quad to `t`, on the screen `h`.
+fn app_at(n: usize, t: f64, mut h: Headless) -> (App<RealSide>, Headless, Arc<RealCanvas>) {
     let (mut sim, render) = start();
-    sim.horizon.t = 2.0;
+    sim.horizon.t = t;
     let canvas = Arc::new(
         RealCanvas::open(&Field {
             size: [2, 2],
@@ -128,10 +133,9 @@ fn app() -> (App<RealSide>, Headless, Arc<RealCanvas>) {
     let side =
         RealSide::with_canvas(sim, render, canvas.clone()).following(Threaded::new(Arc::new(Cpu)));
     let mut app = App::new(side, FORMAT);
-    app.windows.run.quality.set_n(16);
+    app.windows.run.quality.set_n(n);
     app.windows.run.refine = false;
     app.windows.run.motion = false;
-    let mut h = headless();
     let _ = h.frame(&mut app, Vec::new());
     app.set_field(SetField {
         edit: Edit::Sim(SimField::Chart(Preset::SideRatio.sim().chart)),
@@ -301,4 +305,39 @@ fn equilateral_preset_masses_edit_keeps_the_chart() {
     rejects_with("the free-fall plane", "left the side-ratio plane", || {
         check(&Preset::FreeFall.sim())
     });
+}
+
+/// The preset with the pointer on a pixel, then the Inspector on that pixel. It writes pictures and judges nothing, so
+/// it is ignored: `PRIN_SHOT_DIR=<dir> cargo test --release -p gui --lib equilateral_preset_shots -- --ignored`.
+#[test]
+#[ignore = "writes screenshots under PRIN_SHOT_DIR"]
+fn equilateral_preset_shots() {
+    let dir = std::env::var_os("PRIN_SHOT_DIR").expect("PRIN_SHOT_DIR names the directory");
+    let (mut app, mut h, canvas) = app_at(64, 20.0, Headless::new(SIZE, PIXELS_PER_POINT));
+    let field = crate::layout::Layout::new(h.screen(), PIXELS_PER_POINT).field;
+    until(&mut app, &mut h, "the settled field", |a| {
+        a.side().refinement().is_some_and(|r| r.settled())
+    });
+    let at = pos2(
+        field.min.x + 0.65 * field.width(),
+        field.max.y - 0.4 * field.height(),
+    );
+    let _ = h.frame(&mut app, vec![Event::PointerMoved(at)]);
+    until(&mut app, &mut h, "the pixel's trace", on_the_plane);
+    until(&mut app, &mut h, "the pixel's sample", |a| {
+        a.trajectory.first().is_some()
+    });
+    let mut shoot = |app: &mut App<RealSide>, h: &mut Headless, name: &str| {
+        for _ in 0..8 {
+            let _ = h.frame(app, Vec::new());
+        }
+        let _ = render_frame_on(canvas.as_ref(), app, h);
+        canvas.wait();
+        let shot = render_frame_on(canvas.as_ref(), app, h);
+        write(&shot, &std::path::Path::new(&dir).join(name)).expect("written");
+    };
+    shoot(&mut app, &mut h, "side_ratio_plane");
+    let ctx = h.ctx.clone();
+    app.open_window(&ctx, Window::Inspector, None);
+    shoot(&mut app, &mut h, "side_ratio_inspector");
 }
