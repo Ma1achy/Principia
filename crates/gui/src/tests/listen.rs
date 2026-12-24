@@ -1922,6 +1922,77 @@ fn listen_voices_at_one_pitch() {
     rejects_with("each voice by itself", "named twice", || check(&voices));
 }
 
+/// The controls are under the readouts, so what stops sounding may not take a row away.
+#[test]
+fn listen_rows_stay_as_voices_come_and_go() {
+    let sim = twenty();
+    let mut listen = Listen::new();
+    listen.horizon = sim.horizon.t;
+    frames_until(&mut listen, &sim, Some(known(Known::Eight)), 0.0, |l| {
+        l.heard.is_some() && l.voices().next().is_some()
+    });
+    let rows = |l: &Listen| l.rows(None);
+    let sounding = rows(&listen);
+    listen.close_output();
+    listen.update(frame(&sim, Some(known(Known::Eight)), 0.0));
+    let silent = rows(&listen);
+    assert!(listen.voices().next().is_none(), "voices still sound");
+    // This run is too short for an interval to be named.
+    assert_eq!(sounding.last(), Some(&("Interval", "—".to_string())));
+    let check = |silent: &[(&'static str, String)]| {
+        let labels = |rows: &[(&'static str, String)]| rows.iter().map(|r| r.0).collect::<Vec<_>>();
+        assert_eq!(labels(silent), labels(&sounding), "a row came or went");
+    };
+    check(&silent);
+    rejects_with(
+        "a voice's row only while it sounds",
+        "a row came or went",
+        || {
+            let kept: Vec<_> = silent.iter().filter(|r| r.1 != "—").cloned().collect();
+            check(&kept);
+        },
+    );
+}
+
+/// The controls stay where they are as the output stops, and the voices with it.
+#[test]
+fn listen_controls_stay_as_the_sound_stops() {
+    let (mut app, mut h) = listening_app();
+    let control = |app: &mut crate::app::App<crate::side::RealSide>,
+                   h: &mut crate::headless::Headless| {
+        let names = super::support::names(h, app);
+        let named = names.iter().find(|n| n.name == "instrument");
+        named.and_then(|n| n.rect).expect("the instrument's label")[1]
+    };
+    let no_run = control(&mut app, &mut h);
+    horizon(&mut app, &mut h, 20.0);
+    app.listen.known = Some(Known::Eight);
+    let mut until = |app: &mut _, done: fn(&Listen) -> bool| {
+        let begun = std::time::Instant::now();
+        loop {
+            let at = control(app, &mut h);
+            if done(&app.listen) {
+                return at;
+            }
+            assert!(begun.elapsed().as_secs() < 50, "it never came");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let sounding = until(&mut app, |l| {
+        l.heard.is_some() && !l.busy() && l.voices().next().is_some()
+    });
+    assert_eq!(state_row(&app.listen, None), "sounding");
+    app.listen.stop_output();
+    let stopped = until(&mut app, |l| l.voices().next().is_none());
+    assert_eq!(
+        state_row(&app.listen, None),
+        "silent: the output is not running"
+    );
+    let check = |was: f64| assert_eq!(was, stopped, "the controls moved");
+    check(sounding);
+    rejects_with("the rows of a run not there yet", "moved", || check(no_run));
+}
+
 /// The state shown `after` seconds past the last callback of an output, `closed` or only stopped.
 fn check_stopped(closed: bool, after: f64) {
     let sim = twenty();

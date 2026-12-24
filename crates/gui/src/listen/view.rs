@@ -211,6 +211,10 @@ fn controls(ui: &mut egui::Ui, listen: &mut Listen) {
     }
 }
 
+/// The rows whose value changes as the sound does, between one line and two. Each keeps the height of two: the controls
+/// are under the readouts and must not move as it sounds.
+const TWO_LINES: [&str; 3] = ["State", "Effects", "Movement"];
+
 /// The labels and values, each value at most `column` wide.
 fn readout(ui: &mut egui::Ui, listen: &Listen, head: Option<f64>, column: f32) {
     egui::Grid::new("listen_rows")
@@ -219,7 +223,13 @@ fn readout(ui: &mut egui::Ui, listen: &Listen, head: Option<f64>, column: f32) {
         .show(ui, |ui| {
             for (label, value) in &listen.rows(head) {
                 ui.label(*label);
-                ui.add(egui::Label::new(value).wrap());
+                ui.vertical(|ui| {
+                    if TWO_LINES.contains(label) {
+                        let line = ui.text_style_height(&egui::TextStyle::Body);
+                        ui.set_min_height(2.0 * line);
+                    }
+                    ui.add(egui::Label::new(value).wrap());
+                });
                 ui.end_row();
             }
         });

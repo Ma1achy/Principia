@@ -568,12 +568,12 @@ impl Listen {
             "Levels",
             "before crush, width, reverb and compressor".into(),
         ));
-        for (label, voice) in VOICES.iter().zip(self.strongest()) {
-            rows.push((label, voice_line(voice)));
+        // A row for each, and for the interval, there or not: the controls are under these and must not move.
+        let mut strongest = self.strongest().into_iter();
+        for label in VOICES {
+            rows.push((label, strongest.next().map_or("—".into(), voice_line)));
         }
-        if let Some(name) = a.named_interval() {
-            rows.push(("Interval", name.into()));
-        }
+        rows.push(("Interval", a.named_interval().unwrap_or("—").into()));
         rows
     }
 
