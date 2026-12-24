@@ -63,7 +63,7 @@ pub const ALLOWED: [Allowed; 16] = [
         names: &[
             "read",
             "states",
-            "landing",
+            "read_landing",
             "marks",
             "words",
             "reductions",

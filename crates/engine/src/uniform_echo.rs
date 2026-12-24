@@ -3,7 +3,7 @@
 //!
 //! **Received.** On a GPU a pass of one thread binds the buffers the survey's entries bind, reads each value through its
 //! member and writes it out ([`DEVICE_WGSL`]); its words come back with the landing's records, in the same readback
-//! ([`crate::flat_grid::Survey::landing`]). A march on the CPU has no buffer between: what its lanes are handed is what
+//! ([`crate::flat_grid::Survey::read_landing`]). A march on the CPU has no buffer between: what its lanes are handed is what
 //! it received ([`Words::of_survey`] for the survey's lanes, [`Words::of_loop`] for the field's).
 //!
 //! **Sent.** [`Words::of_key`], the march's key at its landing, never read back from the uniform's own packing: two

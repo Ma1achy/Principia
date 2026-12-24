@@ -19,7 +19,7 @@ use engine::contract::sim_config::{Collision, Horizon, SimConfig};
 use engine::field::{Cpu, FieldBackend, Stored};
 use engine::field_service::Body;
 use engine::presets::named_view;
-use engine::render::uniform_echo::VIEW;
+use engine::render::registry::UNIFORM_ECHO;
 
 use super::real_stain_drawn::{plain, plain_in, PX};
 use super::support::{frame_texts, headless, rejects};
@@ -37,7 +37,7 @@ const R_COLL: f64 = 0.003;
 const DT: f64 = 0.001;
 
 fn echo() -> StainGraph {
-    named_view(VIEW).expect("the view")
+    named_view(UNIFORM_ECHO).expect("the view")
 }
 
 fn sim_at(t: f64) -> SimConfig {

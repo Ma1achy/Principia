@@ -17,9 +17,9 @@ use render::assemble::Tier;
 use render::colour::outcome::encode8;
 use render::pipeline_cache::FrameInputs;
 use render::present;
-use render::registry::ZERO_SOURCE;
+use render::registry::{UNIFORM_ECHO, ZERO_SOURCE};
 use render::stain_view::{Records, StainView};
-use render::uniform_echo::{read_words, Values, MARCH, READ, THRESHOLDS, VIEW};
+use render::uniform_echo::{read_words, Values, MARCH, READ, THRESHOLDS};
 use validation::gpu::GpuHarness;
 use validation::negative_control;
 use validation::stain::{NodeId, NodeKind, Occupant, StainGraph};
@@ -80,7 +80,7 @@ impl Rig {
         .unwrap_or_else(|e| panic!("{e}"));
         let mut g = StainGraph::new();
         let echo = g
-            .add(NodeKind::Map, Occupant::Named(VIEW.to_owned()))
+            .add(NodeKind::Map, Occupant::Named(UNIFORM_ECHO.to_owned()))
             .unwrap_or_else(|e| panic!("{e}"));
         let zero = g
             .add(NodeKind::Source, Occupant::Custom(ZERO_SOURCE.to_owned()))

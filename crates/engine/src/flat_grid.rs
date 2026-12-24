@@ -1002,7 +1002,7 @@ impl Survey {
 
     /// The march as its last round left it: the uniforms the device received ([`crate::uniform_echo`]), the `SimState`
     /// slots' words and, where the word buffer is allocated, the words', in one round trip.
-    pub fn landing(
+    pub fn read_landing(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1109,7 +1109,7 @@ impl Survey {
     }
 }
 
-/// What [`Survey::landing`] reads back.
+/// What [`Survey::read_landing`] reads back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Landing {
     /// The march's uniforms as the device received them.

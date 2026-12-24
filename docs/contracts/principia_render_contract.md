@@ -199,6 +199,7 @@ Part 2's validity rules, the shadow rule of `principia_dd_generation_root.md` §
   `ctx.chart.z` (the chart's; Part 6's field views), and the impurity-mask cross-check, which reads the quad's
   `dominant_outcome` (the scheduler's; Part 6's cross-checks). The diffusion (Welford) cross-check, `debug/checks/diffusion`,
   is built, and reads `ctx.params.delta_sync` to recompute `C_tt(n)` (the integrator's; dd_generation_root §3.5).
+  The uniform echo, `debug/checks/uniform_echo`, reads every member of `ctx.params`: it draws those uniforms (Part 6).
 
 ---
 

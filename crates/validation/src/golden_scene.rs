@@ -801,7 +801,7 @@ fn echo_scene(case: &'static DebugCase) -> Result<Scene, String> {
 /// the uniform echo
 /// over its own square; every other over [`showcase`].
 pub fn debug_scene(case: &'static DebugCase) -> Result<Scene, String> {
-    if case.id == render::uniform_echo::VIEW {
+    if case.id == registry::UNIFORM_ECHO {
         return echo_scene(case);
     }
     let (grid, mut set) = row(8)?;

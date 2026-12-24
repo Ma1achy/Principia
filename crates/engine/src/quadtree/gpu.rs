@@ -170,7 +170,7 @@ fn marched(
     echo: &Pass,
 ) -> Result<Marched, FieldError> {
     let landing = survey
-        .landing(device, queue, echo)
+        .read_landing(device, queue, echo)
         .map_err(|e| FieldError::Readback(e.0))?;
     let words = landing
         .words

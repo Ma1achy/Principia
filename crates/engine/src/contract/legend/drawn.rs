@@ -188,7 +188,7 @@ pub fn classify(frame: &Frame) -> Classified {
 /// The uniform echo's keys where `n` is its view and the records hold their march's uniforms: the march's values, then
 /// the read side's as sent. What the device received of the read side's is the picture's alone.
 fn echo_keys(frame: &Frame, n: &Node) -> Option<Vec<Pending>> {
-    if !named(n, render::uniform_echo::VIEW) {
+    if !named(n, render::registry::UNIFORM_ECHO) {
         return None;
     }
     let stored = frame.records?;

@@ -79,7 +79,7 @@ fn landings(
             survey.retop(&at, None).unwrap_or_else(|e| panic!("{e}"));
             write(&survey, h.queue(), k, &survey.uniform());
             let landing = survey
-                .landing(h.device(), h.queue(), &pass)
+                .read_landing(h.device(), h.queue(), &pass)
                 .unwrap_or_else(|e| panic!("{e}"));
             Echo {
                 sent: Words::of_key(&topped(key(), k)),

@@ -340,7 +340,7 @@ fn check_echo(edit: fn(&mut Echo), blocks: (&str, bool), thresholds: (&str, bool
     let sim = validation::three_arm::zero_view(1.0);
     let mut stored = Cpu.stored(&sim, [2, 2]).expect("the records");
     edit(Arc::make_mut(stored.echo.as_mut().expect("an echo")));
-    let graph = engine::presets::named_view(render::uniform_echo::VIEW).expect("the view");
+    let graph = engine::presets::named_view(render::registry::UNIFORM_ECHO).expect("the view");
     let keys = |stored: &Stored| {
         let frame = Frame {
             graph: &graph,

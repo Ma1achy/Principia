@@ -1,6 +1,6 @@
-//! The sample lanes: values beside the stored records, one element a sample or one table for them all, that a stain reads through functions of its
-//! own ([`Lane::read_fns`]). The assembler places a lane's block only where a node calls one of them, and only that
-//! stain's pipeline binds the buffer, so every other stain is the shader it was.
+//! The sample lanes: values beside the stored records, one element a sample or one table for them all, that a stain
+//! reads through functions of its own ([`Lane::read_fns`]). The assembler places a lane's block only where a node calls
+//! one of them, and only that stain's pipeline binds the buffer, so every other stain is the shader it was.
 
 /// A lane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

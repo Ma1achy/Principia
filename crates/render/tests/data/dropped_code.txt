@@ -10,6 +10,8 @@ Presentation registry debug/accumulators/interval_steps: 9a8d3f1710528f27 nodes 
 Debug registry debug/accumulators/interval_steps: 878e98c072dc0706 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/checks/diffusion: c2ec0bdf0297876d nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug registry debug/checks/diffusion: 2e76c8c8b60ab0ea nodes [0] inputs [(1, 0)] uniforms [] fields []
+Presentation registry debug/checks/uniform_echo: fee4bdb78b7f61e1 nodes [0] inputs [(1, 0)] uniforms [] fields []
+Debug registry debug/checks/uniform_echo: 6b60d448a14892c2 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/checks/winding: dbf4b93afc7aa84c nodes [0] inputs [(1, 0)] uniforms [] fields []
 Debug registry debug/checks/winding: 5bf30324c145d229 nodes [0] inputs [(1, 0)] uniforms [] fields []
 Presentation registry debug/checks/word: 40ef8032fb8fd172 nodes [0] inputs [(1, 0)] uniforms [] fields []
