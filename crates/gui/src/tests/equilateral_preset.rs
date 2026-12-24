@@ -68,7 +68,7 @@ fn check_centre(texel: [usize; 2]) {
 
 fn check_rest(preset: Preset) {
     let mut sim = preset.sim();
-    sim.horizon.t = 0.05;
+    sim.horizon.t = 1.0;
     let stored = Cpu.stored(&sim, [N, N]).expect("the field");
     let moving = stored
         .records
@@ -223,8 +223,11 @@ fn surroundings([p, q]: [f64; 2]) -> Option<bool> {
         .flat_map(|dp| steps.iter().map(move |dq| (dp, dq)))
         .filter(|(dp, dq)| triangle(p + **dp, q + **dq))
         .count();
+    // Every point of the diagonal is a triangle, and near the origin they are a cusp thinner than the steps.
+    let r = 1.0 / 16.0;
+    let diagonal = p.max(q) - r <= p.min(q) + r && p.min(q) + r > 0.0;
     match held {
-        0 => Some(false),
+        0 if !diagonal => Some(false),
         25 => Some(true),
         _ => None,
     }
@@ -262,12 +265,6 @@ fn equilateral_preset_draws_no_triangle_as_the_canvas() {
                 if of == Some(false) {
                     out += 1;
                     out_clear += usize::from(is_clear);
-                    if !is_clear {
-                        println!(
-                            "({s}, {t}): {:?}, the canvas {clear:?}",
-                            &shot.rgba[at..at + 3]
-                        );
-                    }
                 } else if of == Some(true) {
                     inside += 1;
                     inside_clear += usize::from(is_clear);

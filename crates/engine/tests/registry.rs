@@ -655,9 +655,12 @@ fn suvakov() -> kernel::chart::SuvakovPlane<f64> {
     engine::chart_authoring::suvakov::SuvakovPreset::equal().chart()
 }
 
-/// The side-ratio plane over its preset's window, at unequal masses.
+/// The side-ratio plane about the equilateral triangle, at unequal masses: every point of the window is a triangle.
 fn side_ratio() -> kernel::chart::SideRatio<f64> {
-    path_support::side_ratio([0.5, 0.3, 0.2])
+    kernel::chart::SideRatio {
+        half: [0.25; 2],
+        ..path_support::side_ratio([0.5, 0.3, 0.2])
+    }
 }
 
 /// Region D's preset at eq. 3's velocities, so the held `q̄` is not zero.
@@ -1081,7 +1084,7 @@ impl Case {
 }
 
 /// Every case: the table each later row with an inverse adds to (§ 12, `round_trip_complete`).
-const CASES: [Case; 36] = [
+const CASES: [Case; 38] = [
     Case::Row("z_α", Holds::Controls(&[0])),
     Case::Row("z_β", Holds::Controls(&[1])),
     Case::Row("z_q0", Holds::Controls(&[2])),

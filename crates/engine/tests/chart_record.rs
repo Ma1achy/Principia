@@ -1789,7 +1789,7 @@ fn check_side_ratio_roundtrip(free_fall: bool) {
         centre: [1.25, 0.75],
         half: [0.5, 0.25],
     };
-    let want = sim.chart;
+    let want = sim.chart.clone();
     if free_fall {
         sim.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("positive masses");
     }
