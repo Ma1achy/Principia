@@ -5,7 +5,8 @@
 //! depends on the field alone, so two builds with one field zoom on one point; `--at u v` gives it instead.
 //!
 //! Reported a level: the wall time from the zoom until every quad the view asks for is held, the app's frame call while
-//! it waits (p50 and longest), the quads asked for, the level of the finest, and how many stopped at each decision.
+//! it waits (p50 and longest), the quads asked for, the level of the finest, how many stopped at each
+//! decision, and the precision label.
 //!
 //! The Low tier, one copy a sample, to the horizon `--t` (20), so a run takes minutes on four cores.
 //!
@@ -20,6 +21,7 @@ use engine::field::{Cpu, FieldBackend};
 use engine::quadtree::{pow2, Quad, QuadAddress};
 use gui::app::App;
 use gui::capture::{final_shot, FORMAT, PIXELS_PER_POINT, SIZE};
+use gui::explore::manifold_view::depth::{warning, NO_WARNING};
 use gui::headless::Headless;
 use gui::side::EngineSide;
 
@@ -91,9 +93,9 @@ fn main() {
     let levels = after("--levels", 1).unwrap_or("18,21,24".to_owned());
     let mut headless = Headless::new(SIZE, PIXELS_PER_POINT);
     println!(
-        "| zoomed to level | settled, ms | frame p50, ms | longest, ms | quads | finest | stops |"
+        "| zoomed to level | settled, ms | frame p50, ms | longest, ms | quads | finest | stops | precision |"
     );
-    println!("|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|");
     for level in levels
         .split(',')
         .map(|l| l.parse::<i32>().expect("a level"))
@@ -145,12 +147,14 @@ fn main() {
                 *stops.entry(leaf.decision.name()).or_insert(0) += 1;
             }
         }
+        let label = warning(&app.snapshot().precision, f64::from(level));
         println!(
-            "| {level} | {wall:.0} | {:.1} | {:.1} | {} | {} | {stops:?} |",
+            "| {level} | {wall:.0} | {:.1} | {:.1} | {} | {} | {stops:?} | {} |",
             frames[frames.len() / 2],
             frames[frames.len() - 1],
             r.quads,
-            r.level
+            r.level,
+            label.as_deref().unwrap_or(NO_WARNING)
         );
         let shot = final_shot(canvas.as_ref(), &mut app, &mut headless);
         let dir = out.join(format!("level_{level:02}"));

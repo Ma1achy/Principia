@@ -146,21 +146,14 @@ therefore keeps refining along its unsaturated axis to the screen floor, and the
 in-plane axes are all saturated stops, the field being flat along each. The switchover (iii) is unchanged. *Was:*
 "; whether it keeps refining along that axis is RQ-554, open." *Was:* "Stopping refinement there is harmless, the field
 being flat."
-**A saturation collapse raises no precision warning** (RQ-553, decided per R-369 by the orchestrator, not a human
-ruling; recorded against R-54 and R-570 item 5). The test is per direction: a collapse between adjacent samples along
-an in-plane direction `k` is a saturation collapse when f64 `J_D`'s column along `k` is 0 while those two f64 sample
-points are distinct. The warning that `DECODE_SWITCHOVER` and `AT_F32_FLOOR` raise (R-54, `principia_render_gui_spec.md`
-§G2) is not raised for a quad that has at least one collapsed adjacent pair, every one of which is a saturation collapse,
-a true flat image, as in the
-fully saturated far field and in the bands along the axes (`principia_chart_reference.md` §5.4), flat along one axis
-only. Everywhere else it is raised as R-54 defines it, so the genuine floor, where `J_D ≠ 0` and only the offsets fall
-below what the arithmetic resolves, or where the f64 sample points themselves coincide, still warns (REQ-GUI-012).
-*13 Nov 2026 (R-1001, RQ-802 (b) with the owner's slope condition):* a collapsed pair along in-plane direction `d` whose f64 ICs are bitwise equal at distinct f64 sample points is a saturation collapse only if `|J_dual,k|·h_633 < ½ ulp_f64(x_k)` for every component `k` (the dual or implicit slope's column along `d`, R-633's step along `d`; no central difference); otherwise it is the f64 floor and warns, as do pairs whose narrowed records are equal while their f64 ICs differ (the f32 floor) and pairs whose f64 sample points coincide. A pair placed symmetrically about a fold REQ-DEC-058 flags is excluded, as seams are from refinement. What a tier-3 map, with no exact slope, does is RQ-802's Q-T3, deferred to M6. The `J_D` test above is the *Was* this replaces.
-*17 Nov 2026 (R-1033, RQ-802's and RQ-804's Q-T3 decided, logged in `plan/DECISIONS-LOG.md`):* on a tier-3 map, which has no dual or implicit slope, the slope condition above cannot be shown, so an equal pair at distinct f64 sample points is the f64 floor and warns (Q-T3's option (i)), never silenced; no central difference is taken. TASK-M6-21 writes the tier-3 arm's criterion before its run, physics-reviewed, and reports how many saturated tier-3 pairs warn. *Was:* "What a tier-3 map, with no exact slope, does is RQ-802's Q-T3, deferred to M6."
-*13 Nov 2026 (R-1002, RQ-804 (a)):* a switchover at `ℓ_switch` with no collapse raises no warning; the warning is raised at a collapse and at `AT_F32_FLOOR`, saturation excepted as above. *Was:* "A switchover at `ℓ_switch` with no collapsed pair is not a saturation collapse and warns as R-54 defines it." Nothing
-clamps, rescales, wraps or fades the view to hide the flat field. *Was (fix round 3, gui review 5624846336, G8):* "is
-not raised for a quad every collapsed pair of which is a saturation collapse". *Was (fix round 2, gui review 5624788928, G6):*
-"at a quad where f64 `J_D`'s columns along the view's plane are 0 while the quad's f64 sample points are distinct, the collapse is saturation, a true flat image, and the warning that `DECODE_SWITCHOVER` and `AT_F32_FLOOR` raise (R-54, `principia_render_gui_spec.md` §G2) is not raised for it." *Was:* "Far from the origin the decoder saturates (`principia_chart_reference.md` §0), and the f64 decode is flat there too (`σ` rounds to 1 in f64 past about 37 and `sech²` underflows, so `J_D`'s columns are 0): the full and the linearised decoders' samples collapse because the field is flat, not because f32 has run out, and (iv) fires at home zoom. Stopping refinement there is harmless, the field being flat. What the user is told is open: `AT_F32_FLOOR` raises the precision warning (R-54, `principia_render_gui_spec.md` §G2), which would say that f32 has run out where the cause is saturation, against R-570 item 5 and W13 ("never lies"); that conflict is RQ-553, not settled here. Nothing clamps, rescales, wraps or fades the view to hide the flat field."
+**The precision events** (`engine::deep::events`) are facts of the quads a view is drawn from once it is at rest.
+`DECODE_SWITCHOVER`: some quad in view takes its starts from a patch (iii). `AT_F32_FLOOR`: some quad in view has run out
+of f32 starts (iv) with its texels larger than a pixel. Each is raised at its place, whether or not the quads have landed,
+and ends once the view is a factor 1.2 back out of it. A flat field raises no `AT_F32_FLOOR`: where the exact slopes along
+both in-plane axes are so small that a move of a whole chart unit would not change the f64 state, the samples are alike
+because the field is, not because f32 has run out. A quad flat along one axis and out of starts along the other raises
+it, and so does one on a map with no exact slope, which is not shown to be flat. Nothing clamps, rescales, wraps or fades
+the view to hide the flat field.
 
 ---
 

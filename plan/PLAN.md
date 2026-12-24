@@ -560,7 +560,9 @@ Refinement where the picture needs it, and zoom down to the f32 floor, where a q
 - The sea_fraction(eps) estimator (TASK-M6-19). Built and measured (`engine::quadtree::sea`); the tier inversion that
   reads it is not
 - Refinement reporting: per-chart reports, weighted stop breakdowns, the binding axis, dp/u (TASK-M6-20)
-- The event-driven precision warning: DECODE_SWITCHOVER and AT_F32_FLOOR in the snapshot (TASK-M6-21)
+- The event-driven precision warning: DECODE_SWITCHOVER and AT_F32_FLOOR in the snapshot (TASK-M6-21). Built
+  (`engine::deep::events`): read off the quads the view is drawn from, measured when the view changes, ending a factor 1.2
+  back out, and shown as one label under the depth. A flat field raises no floor
 - Quality in the GUI: the arbiter overlay and the arbiter's writes (TASK-M6-22). The Run window's selector and Custom
   fields are built, and the tier's E drives the quadtree's copies
 - The first refine milestone's measurements: depth past level 6, tau, merging under motion, zoom regression

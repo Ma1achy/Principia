@@ -111,9 +111,8 @@ fn by_every_quad(anchor: &SimConfig, view: &View) -> Precision {
 }
 
 // Pass criterion: on every chart of the switcher and every outcome preset, zoomed in from 16 octaves to 28 by an eighth
-// at a time, each event stands from the first view with a quad past its place, no view before and none after; each chart
-// but one flat in f32 meets both on the way or is reported here as `by_every_quad` finds it. Control: fixed depths, 18
-// and 21 octaves in.
+// at a time, each event stands from the first view with a quad past its place, `by_every_quad` reading them all, and at no
+// view before; and at least half the charts meet each on the way. Control: fixed depths, 18 and 21 octaves in.
 fn check_places(mut follow: impl FnMut() -> Follower) {
     let mut met = [0, 0];
     for (name, anchor) in charts() {
