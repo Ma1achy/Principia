@@ -354,6 +354,11 @@ impl Listen {
         let Some((key, made)) = self.worker.poll() else {
             return;
         };
+        // Don't take it in: with nothing pending the run heard is the one asked for, and what comes is of a change put back
+        // since, which nothing would ask to replace.
+        if !self.pending {
+            return;
+        }
         let Some(asked) = &self.asked else { return };
         let wanted = asked.key == key;
         match made {

@@ -1756,11 +1756,8 @@ impl<S: EngineSide> App<S> {
             idle: !self.side.computing()
                 || (self.side.on_gpu() && cfg!(not(target_arch = "wasm32"))),
         });
-        if on {
-            // Below the listen row, so the toggle that opened the window stays reachable.
-            let mut rect = layout.trajectory;
-            rect.min.y =
-                (self.trajectory.listen_bottom + 4.0).clamp(rect.min.y, rect.max.y - 120.0);
+        let room = crate::listen::view::room(layout.trajectory, self.trajectory.listen_bottom);
+        if let Some(rect) = room.filter(|_| on) {
             crate::listen::view::window(&mut self.listen, ctx, rect, head);
         }
         if let Some(known) = self.listen.known.take() {

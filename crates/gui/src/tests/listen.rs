@@ -841,6 +841,65 @@ fn listen_dwell_cancelled() {
     });
 }
 
+/// Hears one run, changes the start or `f_ref` for a frame, then puts it back (`undone`) or leaves it, and goes on for
+/// `wait`, or until something else is heard. Fails if what is heard at the end is not what was heard first; gives how
+/// long that took.
+fn check_undone(
+    mut listen: Listen,
+    moved: bool,
+    undone: bool,
+    wait: std::time::Duration,
+) -> std::time::Duration {
+    let sim = twenty();
+    let first = Some(ended_start());
+    frames_until(&mut listen, &sim, first, 0.0, |l| l.heard.is_some());
+    let was = listen.settings;
+    let heard = |l: &Listen| {
+        let h = l.heard.as_ref().expect("a run");
+        (h.key.start, h.read.listening.settings)
+    };
+    let asked = (first.unwrap().start, was);
+    assert!(heard(&listen) == asked && !listen.pending());
+    let source = if moved { Some(parted_start()) } else { first };
+    if !moved {
+        listen.settings.f_ref = 2.0 * was.f_ref;
+    }
+    listen.update(frame(&sim, source, 0.0));
+    let source = if undone { first } else { source };
+    if undone {
+        listen.settings = was;
+    }
+    let begun = std::time::Instant::now();
+    while begun.elapsed() < wait && heard(&listen) == asked {
+        listen.update(frame(&sim, source, 0.0));
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+    let took = begun.elapsed();
+    assert!(
+        heard(&listen) == asked,
+        "what is heard is not what is asked for, {took:?} on"
+    );
+    took
+}
+
+/// A change put back before its run is made leaves the run heard as it was. Criterion, fixed before the first run: the
+/// start and the settings heard are the ones asked for, five times as long after the change as its run takes to come
+/// when the change is left, and a second at least. The change left in place is the control.
+#[test]
+fn listen_change_put_back() {
+    for moved in [false, true] {
+        for make in [Listen::new, Listen::in_frames] {
+            let begun = std::time::Instant::now();
+            let long = std::time::Duration::from_secs(60);
+            rejects_with("a change left", "not what is asked for", || {
+                check_undone(make(), moved, false, long);
+            });
+            let least = std::time::Duration::from_secs(1);
+            check_undone(make(), moved, true, (5 * begun.elapsed()).max(least));
+        }
+    }
+}
+
 /// While the map computes, a run made in frame slices goes on by nothing; the run under the cursor is still made.
 #[test]
 fn listen_dwell_waits_for_the_map() {
@@ -1342,6 +1401,31 @@ fn listen_costs() {
     }
 }
 
+/// Fails unless the window has room, inside its panel, in one `height` points high just when `shown` says.
+fn check_room(height: f32, shown: bool) {
+    use eframe::egui::{pos2, vec2, Rect};
+    let panel = Rect::from_min_size(pos2(900.0, 30.0), vec2(300.0, height));
+    // The listen row at the panel's top, in it and past its end.
+    for row in [0.0, 200.0, 900.0] {
+        let room = crate::listen::view::room(panel, row);
+        assert!(
+            room.is_some() == shown && room.is_none_or(|r| panel.contains_rect(r)),
+            "in {panel:?}, the row to {row}, the window's room is {room:?}"
+        );
+    }
+}
+
+/// The panel's geometry alone: a debug build's egui stops a frame this short whether or not Listen is on.
+#[test]
+fn listen_window_needs_room() {
+    for (height, shown) in [(0.0, false), (119.0, false), (120.0, true), (500.0, true)] {
+        check_room(height, shown);
+    }
+    rejects_with("a panel with room", "the window's room is", || {
+        check_room(500.0, false)
+    });
+}
+
 /// Fails unless the window, `grown` past its room, is inside the panel: the figure's painter covers what is outside it.
 fn check_inside(grown: f32) {
     let (mut app, mut h) = listening_app();
@@ -1670,10 +1754,10 @@ fn listen_a_trace_kept_is_the_trace_drawn() {
 }
 
 /// Whether the longer run delays a frame or the map's quads: each arm with Listen's horizon at 400 against the same with it
-/// at the map's own, in turn, four times, over a map of one quad marched on the CPU's threads. The control runs twice in
+/// at the map's own, in turn, twelve times, over a map of one quad marched on the CPU's threads. The control runs twice in
 /// each turn: how far its two arms are apart is what the machine does by itself.
 ///
-/// Criteria, fixed before this form's first run in a release build: over the four, the 99th percentile frame is within
+/// Criteria, fixed before this form's first run in a release build: over the twelve, the 99th percentile frame is within
 /// 1 ms of the control's while the map computes and after, and the map's median time to come in within 5 % of the
 /// control's. Printed, not judged, but for the held arm on a thread, which measures nothing unless a run went on in it.
 #[test]
@@ -1688,7 +1772,7 @@ fn listen_frames() {
             Cursor::Pinned,
         ] {
             let mut of = [(); 3].map(|()| (vec![], vec![], vec![], vec![], vec![], [0; 2]));
-            for k in 0..12 {
+            for k in 0..36 {
                 let arm = bench.arm(cursor, k % 3 == 1, in_frames);
                 let sum = &mut of[k % 3];
                 sum.0.extend(arm.computing);

@@ -312,6 +312,19 @@ fn picture(listen: &mut Listen, ctx: &egui::Context) -> Option<egui::TextureHand
 /// The window's id.
 pub const WINDOW_ID: &str = "listen_window";
 
+/// Where the window goes in the Trajectory `panel`: below the listen row's bottom, `row`, so the toggle that opened it
+/// stays reachable. None in a panel too short for one, which a browser page can have.
+pub fn room(panel: Rect, row: f32) -> Option<Rect> {
+    const LEAST: f32 = 120.0;
+    // Don't clamp without this: `clamp` panics when the panel is shorter than `LEAST`.
+    if panel.height() < LEAST {
+        return None;
+    }
+    let mut rect = panel;
+    rect.min.y = (row + 4.0).clamp(panel.min.y, panel.max.y - LEAST);
+    Some(rect)
+}
+
 /// The window, in `rect`, the trace's head at `head`.
 pub fn window(listen: &mut Listen, ctx: &egui::Context, rect: Rect, head: Option<f64>) {
     let picture = picture(listen, ctx);
