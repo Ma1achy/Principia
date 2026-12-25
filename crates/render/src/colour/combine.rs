@@ -1,11 +1,12 @@
-//! The combiners in Rust (dd_colouring §3.5; colour_composition §4.1; R-77), the mirror of the built-in combiner
+//! The combiners in Rust (dd_colouring §3.5; colour_composition §4.1), the mirror of the built-in combiner
 //! occupants `shaders/wgsl/frag/combiner/replace_l.wgsl` and `multiply.wgsl`, and of the `Option` handling the
 //! generated `shade()` applies around them ([`crate::codegen::combine`]). The tests compare the WGSL with it.
 //!
 //! **Replace-L**, Principia's default: the base colour, linear sRGB, to OKLab; `L ← L_min + (L_max − L_min)·b`, with
-//! defaults `L_min = 0`, `L_max = 1`, so the default is `L = b` (R-77); `(a, b_ab)` untouched; back to linear sRGB. A
+//! defaults `L_min = 0`, `L_max = 1`, so the default is `L = b`; `(a, b_ab)` untouched; back to linear sRGB. A
 //! bound brightness owns L, and the colour contributes hue and chroma only (render contract Part 4, L-ownership). Its
-//! option **keep in gamut**, off by default, then scales `(a, b_ab)` by [`gamut_scale`] of the new L.
+//! option **keep in gamut**, off by default, then brings a colour that is out of gamut to the gamut's edge at its own
+//! lightness and hue ([`replace_l_in_gamut`]).
 //! **Multiply**: `rgb·b` in linear space, which keeps the base's own L structure.
 //!
 //! **`None` is the identity of `combine`** (colour_composition §4.1's truth table; render_gui_spec §13): colour and
@@ -24,7 +25,7 @@ pub const MID_GREY_L: f64 = 0.6;
 pub const WHITE: [f64; 3] = [1.0, 1.0, 1.0];
 
 /// Replace-L's lightness range, `L_min` and `L_max` (dd_colouring §3.5). Its default is `L_min = 0`, `L_max = 1`, so
-/// `L = b` (R-77); the WGSL occupant's uniforms `l_min` and `l_max` default to the same.
+/// `L = b`; the WGSL occupant's uniforms `l_min` and `l_max` default to the same.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LRange {
     pub l_min: f64,
@@ -32,7 +33,7 @@ pub struct LRange {
 }
 
 impl LRange {
-    /// R-77's defaults: `L_min = 0`, `L_max = 1`.
+    /// The defaults: `L_min = 0`, `L_max = 1`.
     pub const DEFAULT: LRange = LRange {
         l_min: 0.0,
         l_max: 1.0,
@@ -40,9 +41,11 @@ impl LRange {
 
     /// The lightness brightness `b` gives: `L_min + (L_max − L_min)·b`, evaluated as `L_min·(1 − b) + L_max·b`,
     /// which is the same value and, in floating point, exact at each end: `b = 0` gives `L_min` and `b = 1` gives
-    /// `L_max`, and at the defaults it is `b` itself. The WGSL evaluates the same form.
+    /// `L_max`, and at the defaults it is `b` itself. Both limits are held to [0, 1]: past black or white no colour is
+    /// in gamut. The WGSL evaluates the same form.
     pub fn lightness<T: Real>(self, b: T) -> T {
-        T::of(self.l_min) * (T::of(1.0) - b) + T::of(self.l_max) * b
+        let [l_min, l_max] = [self.l_min, self.l_max].map(|l| T::of(l.clamp(0.0, 1.0)));
+        l_min * (T::of(1.0) - b) + l_max * b
     }
 }
 
@@ -96,46 +99,31 @@ pub fn replace_l<T: Real>(range: LRange, rgb: [T; 3], b: T) -> [T; 3] {
     oklab_to_linear(replace_l_oklab(range, rgb, b))
 }
 
-/// Keep in gamut's knees: below the first lightness and within the second of white, chroma falls in proportion to what is
-/// left (dd_colouring §3.5, state map SM15). The shader holds the same two numbers.
-pub const GAMUT_KNEES: [f64; 2] = [0.75, 0.35];
-
-/// The chroma scale of keep in gamut at lightness `l`: `min(1, l/0.75, (1 − l)/0.35)`.
-// The plan is unclear here; chose 0 where `l` is outside [0, 1], because the bare formula goes negative there and would
-// turn the hue to its opposite.
-pub fn gamut_scale<T: Real>(l: T) -> T {
-    let least = |a: T, b: T| if a < b { a } else { b };
-    let k = least(
-        l / T::of(GAMUT_KNEES[0]),
-        (T::of(1.0) - l) / T::of(GAMUT_KNEES[1]),
-    );
-    if k > T::of(0.0) {
-        least(k, T::of(1.0))
-    } else {
-        T::of(0.0)
-    }
-}
-
 /// The halvings that place a chroma on the gamut's edge, to a millionth of itself.
 const GAMUT_HALVINGS: usize = 20;
 
-/// Replace-L with keep in gamut on: [`replace_l`], the chroma scaled by [`gamut_scale`] of the new lightness, and then,
-/// where a channel is still outside [0, 1], down to the gamut's edge.
-// The plan is unclear here; chose the second step because the scale alone leaves Viridis's yellow out of gamut below
-// L = 0.75.
+/// How far past 0 or 1 rounding can put a channel of a colour in gamut. Don't make it 0: towards pure blue the gamut
+/// dips inward, so blue, rounded to just out, would be cut back to before the dip, a fifth of its chroma lost. Don't
+/// allow it in the search for the edge: near black a channel of 1e-6 is a large share of the colour.
+const GAMUT_ROUNDING: f64 = 1e-6;
+
+/// Replace-L with keep in gamut on: [`replace_l`]'s colour, bit for bit, where every channel is in [0, 1] but for
+/// rounding; otherwise its chroma scaled down to the gamut's edge, its lightness and hue kept.
 pub fn replace_l_in_gamut<T: Real>(range: LRange, rgb: [T; 3], b: T) -> [T; 3] {
     let [l, a, b_ab] = replace_l_oklab(range, rgb, b);
-    let k = gamut_scale(l);
-    let at = |s: T| oklab_to_linear([l, a * k * s, b_ab * k * s]);
-    let within = |rgb: [T; 3]| rgb.iter().all(|c| *c >= T::of(0.0) && *c <= T::of(1.0));
-    let scaled = at(T::of(1.0));
-    if within(scaled) {
-        return scaled;
+    let within = |rgb: [T; 3], room: f64| {
+        let (least, most) = (T::of(-room), T::of(1.0 + room));
+        rgb.iter().all(|c| *c >= least && *c <= most)
+    };
+    let plain = oklab_to_linear([l, a, b_ab]);
+    if within(plain, GAMUT_ROUNDING) {
+        return plain;
     }
+    let at = |s: T| oklab_to_linear([l, a * s, b_ab * s]);
     let (mut inside, mut outside) = (T::of(0.0), T::of(1.0));
     for _ in 0..GAMUT_HALVINGS {
         let mid = (inside + outside) * T::of(0.5);
-        if within(at(mid)) {
+        if within(at(mid), 0.0) {
             inside = mid;
         } else {
             outside = mid;

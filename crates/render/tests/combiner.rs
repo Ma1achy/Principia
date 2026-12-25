@@ -1738,8 +1738,13 @@ mod combiner_truth_table {
 ///   gamut too, and moves L.
 /// - **Off, the default.** The declaration's default is off, and the node's picture is bit for bit that of the shader
 ///   without the option, at every colour, brightness and range of this file.
-/// - **Any colour.** The same over a 9³ lattice of the whole sRGB cube at the lightnesses 0 to 1 by 0.05: 0 out of gamut,
-///   the lightness kept, and where the lightness scale alone is in gamut the result is that scale's within `EPS`.
+/// - **Any colour.** Over a 9³ lattice of the whole sRGB cube at the lightnesses 0 to 1 by 0.05: 0 out of gamut, the
+///   lightness and the hue kept, where the option's colour off is in gamut the colour on is it bit for bit, and any other
+///   is on the gamut's edge: with 1e-5 of the chroma it came in with added back it is out.
+/// - **In gamut, untouched, in the shader.** Wherever the shader off gives a colour in gamut, the shader on gives the
+///   same bits, at every colour, brightness and range of this file and at each colour's own lightness.
+/// - **At its own lightness** every colour of the lattice, the cube's faces among them, comes back within a tenth of an
+///   8-bit sRGB step a channel, on the CPU and in the shader: rounding can put a face's colour just out of gamut.
 /// - **The shader on** is the CPU twin's within 1e-5 in OKLab: ten times `TOL_F32`, because where a colour is placed on
 ///   the gamut's edge the channel rounding is divided by the channel's slope along the chroma.
 mod replace_l_chroma {
@@ -1859,7 +1864,7 @@ mod replace_l_chroma {
 
     negative_control!(
         replace_l_chroma_keeps_every_flat_node_in_gamut,
-        "Replace-L without the chroma scale leaves the gamut",
+        "Replace-L without the option leaves the gamut",
         expected = "those out of gamut",
         check_in_gamut(combine::replace_l)
     );
@@ -1875,51 +1880,55 @@ mod replace_l_chroma {
         );
     }
 
-    /// The scale of the lightness alone.
-    fn by_lightness(range: LRange, rgb: [f64; 3], b: f64) -> [f64; 3] {
-        let [l, x, y] = combine::replace_l_oklab(range, rgb, b);
-        let k = combine::gamut_scale(l);
-        space::oklab_to_linear([l, k * x, k * y])
-    }
-
-    mod replace_l_chroma_by_lightness {
-        use super::*;
-
-        negative_control!(
-            replace_l_chroma_keeps_every_flat_node_in_gamut,
-            "the lightness scale alone leaves the one-axis gradients' yellow out",
-            expected = "those out of gamut",
-            check_in_gamut(by_lightness)
-        );
+    /// The colours of a 9³ lattice of the sRGB cube, its faces among them.
+    fn lattice() -> Vec<[f64; 3]> {
+        let level = |k: i32| space::srgb_to_linear(f64::from(k) / 8.0);
+        (0..9 * 9 * 9)
+            .map(|i| [level(i % 9), level(i / 9 % 9), level(i / 81)])
+            .collect()
     }
 
     fn check_any_colour(on: fn(LRange, [f64; 3], f64) -> [f64; 3]) {
-        let level = |k: i32| space::srgb_to_linear(f64::from(k) / 8.0);
-        let (mut samples, mut shrunk) = (0, 0);
-        for i in 0..9 * 9 * 9 {
-            let rgb = [level(i % 9), level(i / 9 % 9), level(i / 81)];
+        let within = |c: [f64; 3]| c.iter().all(|x| (0.0..=1.0).contains(x));
+        let (mut same, mut shrunk) = (0, 0);
+        for rgb in lattice() {
             for j in 0..=20 {
                 let l = f64::from(j) / 20.0;
                 let c = on(LRange::DEFAULT, rgb, l);
-                let inside = |c: [f64; 3]| c.iter().all(|x| (-EPS..=1.0 + EPS).contains(x));
-                assert!(inside(c), "{rgb:?} at {l} is out of gamut: {c:?}");
                 assert!(
-                    (space::linear_to_oklab(c)[0] - l).abs() <= EPS,
-                    "{rgb:?} loses its lightness {l}"
+                    c.iter().all(|x| (-EPS..=1.0 + EPS).contains(x)),
+                    "{rgb:?} at {l} is out of gamut: {c:?}"
                 );
-                let plain = by_lightness(LRange::DEFAULT, rgb, l);
-                samples += 1;
-                if (0..3).all(|k| (0.0..=1.0).contains(&plain[k])) {
+                let plain = combine::replace_l(LRange::DEFAULT, rgb, l);
+                if within(plain) {
+                    same += 1;
                     assert!(
-                        (0..3).all(|k| (c[k] - plain[k]).abs() <= EPS),
-                        "{rgb:?} at {l} is changed though in gamut"
+                        c.map(f64::to_bits) == plain.map(f64::to_bits),
+                        "{rgb:?} at {l} is changed though in gamut: {c:?}, not {plain:?}"
                     );
-                } else {
-                    shrunk += 1;
+                    continue;
                 }
+                shrunk += 1;
+                let [got, a, b] = space::linear_to_oklab(c);
+                assert!(
+                    (got - l).abs() <= EPS,
+                    "{rgb:?} loses its lightness {l}: {got}"
+                );
+                let [_, x, y] = space::linear_to_oklab(rgb);
+                let chroma = libm::hypot(x, y);
+                assert!(
+                    (a * y - b * x).abs() <= EPS * chroma && a * x + b * y >= -EPS * chroma,
+                    "{rgb:?} at {l} turns its hue: ({a}, {b}), not along ({x}, {y})"
+                );
+                let k = (a * x + b * y) / (chroma * chroma) + 1e-5;
+                assert!(
+                    !within(space::oklab_to_linear([l, k * x, k * y])),
+                    "{rgb:?} at {l} is short of the gamut's edge: {c:?}"
+                );
             }
         }
-        println!("{shrunk} of {samples} colours are shrunk past the lightness scale");
+        println!("{same} colours in gamut, unchanged; {shrunk} brought to the gamut's edge");
+        assert!(same > 1_000 && shrunk > 1_000, "{same} and {shrunk}");
     }
 
     #[test]
@@ -1929,9 +1938,74 @@ mod replace_l_chroma {
 
     negative_control!(
         replace_l_chroma_keeps_any_colour_in_gamut,
-        "the lightness scale alone",
+        "Replace-L without the option",
         expected = "is out of gamut",
-        check_any_colour(by_lightness)
+        check_any_colour(combine::replace_l)
+    );
+
+    mod replace_l_chroma_dulled {
+        use super::*;
+
+        negative_control!(
+            replace_l_chroma_keeps_any_colour_in_gamut,
+            "chroma scaled by the lightness first dulls colours in gamut",
+            expected = "is changed though in gamut",
+            check_any_colour(|range, rgb, b| {
+                let [l, x, y] = combine::replace_l_oklab(range, rgb, b);
+                let k = (l / 0.75).min((1.0 - l) / 0.35).min(1.0);
+                combine::replace_l_in_gamut(range, space::oklab_to_linear([l, k * x, k * y]), b)
+            })
+        );
+    }
+
+    mod replace_l_chroma_grey {
+        use super::*;
+
+        negative_control!(
+            replace_l_chroma_keeps_any_colour_in_gamut,
+            "a colour out of gamut made grey is short of the edge",
+            expected = "is short of the gamut's edge",
+            check_any_colour(|range, rgb, b| {
+                let plain = combine::replace_l(range, rgb, b);
+                if plain.iter().all(|x| (0.0..=1.0).contains(x)) {
+                    plain
+                } else {
+                    space::oklab_to_linear([range.lightness(b), 0.0, 0.0])
+                }
+            })
+        );
+    }
+
+    /// How far, in 8-bit sRGB steps, the furthest channel of `got` is from `want`'s, both linear.
+    fn steps_off(got: [f64; 3], want: [f64; 3]) -> f64 {
+        (0..3)
+            .map(|k| 255.0 * (space::linear_to_srgb(got[k]) - space::linear_to_srgb(want[k])).abs())
+            .fold(0.0, f64::max)
+    }
+
+    fn check_own_lightness(on: fn(LRange, [f64; 3], f64) -> [f64; 3]) {
+        let mut most = 0.0_f64;
+        for rgb in lattice() {
+            let c = on(LRange::DEFAULT, rgb, space::linear_to_oklab(rgb)[0]);
+            most = most.max(steps_off(c, rgb));
+        }
+        println!("a colour at its own lightness is within {most:.2e} of an 8-bit step");
+        assert!(most <= 0.1, "a colour in the cube moves {most} steps");
+    }
+
+    #[test]
+    fn replace_l_chroma_leaves_a_colour_at_its_own_lightness() {
+        check_own_lightness(combine::replace_l_in_gamut);
+    }
+
+    negative_control!(
+        replace_l_chroma_leaves_a_colour_at_its_own_lightness,
+        "a tenth of the chroma lost shows",
+        expected = "a colour in the cube moves",
+        check_own_lightness(|range, rgb, b| {
+            let [l, x, y] = combine::replace_l_oklab(range, rgb, b);
+            space::oklab_to_linear([l, 0.9 * x, 0.9 * y])
+        })
     );
 
     fn cases() -> Vec<(u32, [f32; 3], f32, f32)> {
@@ -1989,6 +2063,87 @@ mod replace_l_chroma {
         check_off_by_default(1.0)
     );
 
+    /// Each colour of [`lattice`] at its own lightness.
+    fn own_lightness() -> Vec<(u32, [f32; 3], f32, f32)> {
+        lattice()
+            .into_iter()
+            .map(|rgb| {
+                (
+                    COMBINE,
+                    f32s(rgb),
+                    space::linear_to_oklab(rgb)[0] as f32,
+                    0.0,
+                )
+            })
+            .collect()
+    }
+
+    fn check_shader_leaves_what_is_in_gamut(file: File) {
+        let own = own_lightness();
+        let mut cases = cases();
+        cases.extend(&own);
+        let (mut same, mut most) = (0, 0.0_f64);
+        for range in [LRange::DEFAULT].iter().chain(&RANGES) {
+            let on = run_at(file, *range, true, &cases);
+            let off = run_at(file, *range, false, &cases);
+            for ((_, x, b, _), (g, w)) in cases.iter().zip(on.iter().zip(&off)) {
+                if w.iter().all(|c| (0.0..=1.0).contains(c)) {
+                    same += 1;
+                    assert!(
+                        g.map(f32::to_bits) == w.map(f32::to_bits),
+                        "{x:?} at {b}, {range:?} is changed though in gamut: {g:?}, not {w:?}"
+                    );
+                }
+            }
+            if *range == LRange::DEFAULT {
+                let at = cases.len() - own.len();
+                for ((_, x, _, _), g) in own.iter().zip(&on[at..]) {
+                    most = most.max(steps_off(wide(*g), wide(*x)));
+                }
+            }
+        }
+        println!("{same} colours in gamut, unchanged; {most:.2e} of a step at their own lightness");
+        assert!(same > 1_000, "{same} colours in gamut");
+        assert!(most <= 0.1, "a colour in the cube moves {most} steps");
+    }
+
+    #[test]
+    fn replace_l_chroma_shader_leaves_what_is_in_gamut() {
+        check_shader_leaves_what_is_in_gamut(REPLACE_L_FILE);
+    }
+
+    negative_control!(
+        replace_l_chroma_shader_leaves_what_is_in_gamut,
+        "a shader that returns a colour in gamut a tenth duller",
+        expected = "is changed though in gamut",
+        check_shader_leaves_what_is_in_gamut(File {
+            text: &replaced(
+                REPLACE_L,
+                "if (in_gamut(rgb, GAMUT_ROUNDING)) { return rgb; }",
+                "if (in_gamut(rgb, GAMUT_ROUNDING)) { return oklab_to_linear(vec3<f32>(lab.x, 0.9 * lab.yz)); }",
+            ),
+            step: "x",
+        })
+    );
+
+    mod replace_l_chroma_strict {
+        use super::*;
+
+        negative_control!(
+            replace_l_chroma_shader_leaves_what_is_in_gamut,
+            "a gamut with no room for rounding dulls pure blue",
+            expected = "a colour in the cube moves",
+            check_shader_leaves_what_is_in_gamut(File {
+                text: &replaced(
+                    REPLACE_L,
+                    "const GAMUT_ROUNDING: f32 = 1e-6;",
+                    "const GAMUT_ROUNDING: f32 = 0.0;",
+                ),
+                step: "x",
+            })
+        );
+    }
+
     fn check_twin(on: fn(LRange, [f32; 3], f32) -> [f32; 3]) {
         let mut most = 0.0_f64;
         for range in [LRange::DEFAULT].iter().chain(&RANGES) {
@@ -2018,36 +2173,79 @@ mod replace_l_chroma {
         expected = "is not the twin's",
         check_twin(combine::replace_l)
     );
+}
 
-    /// The scale at its knees, its ends and past them.
-    fn check_scale(scale: fn(f64) -> f64) {
-        for (l, want) in [
-            (-0.5, 0.0),
-            (0.0, 0.0),
-            (0.375, 0.5),
-            (0.65, 0.65 / 0.75),
-            (0.75, 0.25 / 0.35),
-            (0.825, 0.5),
-            (1.0, 0.0),
-            (1.5, 0.0),
-        ] {
-            let got = scale(l);
-            assert!(
-                (got - want).abs() <= 1e-15,
-                "the scale at {l}: {got}, not {want}"
-            );
+/// L min and L max outside [0, 1]: the lightness is that of the limits held to [0, 1], bit for bit, on the mirror and in
+/// the shader, at every brightness of this file.
+mod replace_l_limits {
+    use super::*;
+
+    /// Ranges past black, past white and both, each with its limits held to [0, 1].
+    const PAST: [(LRange, LRange); 4] = {
+        const fn range(l_min: f64, l_max: f64) -> LRange {
+            LRange { l_min, l_max }
+        }
+        [
+            (range(-0.5, 1.5), range(0.0, 1.0)),
+            (range(-0.25, 0.75), range(0.0, 0.75)),
+            (range(0.25, 1.0625), range(0.25, 1.0)),
+            (range(1.5, 2.0), range(1.0, 1.0)),
+        ]
+    };
+
+    fn check_mirror(lightness: fn(LRange, f64) -> f64) {
+        for (range, held) in PAST {
+            for b in BRIGHTNESSES {
+                let (got, want) = (lightness(range, b), mirror_lightness(held, b));
+                assert!(
+                    got.to_bits() == want.to_bits(),
+                    "L = {got} at b = {b}, {range:?}; held to [0, 1] it is {want}"
+                );
+            }
         }
     }
 
     #[test]
-    fn replace_l_chroma_scale_is_its_formula() {
-        check_scale(combine::gamut_scale);
+    fn replace_l_limits_are_held_to_black_and_white() {
+        check_mirror(mirror_lightness);
     }
 
     negative_control!(
-        replace_l_chroma_scale_is_its_formula,
-        "the bare formula is negative below black",
-        expected = "the scale at -0.5",
-        check_scale(|l| (l / 0.75).min((1.0 - l) / 0.35).min(1.0))
+        replace_l_limits_are_held_to_black_and_white,
+        "the range form of the limits as given",
+        expected = "held to [0, 1] it is",
+        check_mirror(|r, b| r.l_min * (1.0 - b) + r.l_max * b)
+    );
+
+    fn check_shader(file: File) {
+        let cases = lab_cases(STEP);
+        for (range, held) in PAST {
+            let (got, want) = (run(file, range, &cases), run(file, held, &cases));
+            for ((_, _, b, _), (g, w)) in cases.iter().zip(got.iter().zip(&want)) {
+                assert!(
+                    g.map(f32::to_bits) == w.map(f32::to_bits),
+                    "GPU: {g:?} at b = {b}, {range:?}; held to [0, 1] it is {w:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn replace_l_limits_are_held_in_the_shader() {
+        check_shader(REPLACE_L_FILE);
+    }
+
+    negative_control!(
+        replace_l_limits_are_held_in_the_shader,
+        "a shader that takes L max as given",
+        expected = "held to [0, 1] it is",
+        check_shader(File {
+            text: &replaced(
+                REPLACE_L,
+                "clamp(uniforms.l_max, 0.0, 1.0)",
+                "uniforms.l_max"
+            ),
+            ..REPLACE_L_FILE
+        })
     );
 }

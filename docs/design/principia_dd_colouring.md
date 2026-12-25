@@ -114,7 +114,7 @@ Stability×Hue:  L = 0.25 + 0.55 · ½(1 − maxⱼ n̂·b̂ⱼ)
 
 ### 3.5 Combiners
 
-**Replace-L (Principia default)**: base RGB → OKLab; `L ← L_min + (L_max − L_min)·b`, with defaults `L_min = 0`, `L_max = 1` — so the default is `L = b`, as `principia_colour_composition.md` §4.1's truth table has it; the range form is the general case (R-77); `(a, b_ab)` untouched; → RGB. Preserves hue and chroma exactly. Its option **keep in gamut** (`principia_state_map.md` SM15), off by default, also scales `(a, b_ab)` by `min(1, L/0.75, (1 − L)/0.35)` with the replaced L, and a colour still out of gamut down to the gamut's edge; at the default nothing here changes. **Multiply**: `rgb·b` in linear space — preserves the base's own L structure (the escape hatch for monotone-L LUTs).
+**Replace-L (Principia default)**: base RGB → OKLab; `L ← L_min + (L_max − L_min)·b`, with defaults `L_min = 0`, `L_max = 1`, each held to [0, 1] — so the default is `L = b`, as `principia_colour_composition.md` §4.1's truth table has it; the range form is the general case; `(a, b_ab)` untouched; → RGB. Preserves hue and chroma exactly. Its option **keep in gamut** (`principia_state_map.md` SM15), off by default, scales `(a, b_ab)` of a colour that is out of gamut at the replaced L down to the gamut's edge, its L and hue kept; a colour in gamut is left bit for bit, and at the default nothing here changes. **Multiply**: `rgb·b` in linear space — preserves the base's own L structure (the escape hatch for monotone-L LUTs).
 
 ### 3.6 Compaction (payload scalar → b ∈ [0,1]; forms per ledger `scale`)
 
