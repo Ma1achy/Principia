@@ -667,7 +667,7 @@ has the same colour, its cost (SM6).
 - **Brightness.** Displacement: `B = 0.18 + 0.66·min(1, |e(t) − e(0)|/(½·D))`, `D` the quotient's diameter (sphere 2,
   cylinder `2√2`, simplex `√2`, plane `2√2`); Left its starting tile: `B = 0.30` if the tile (Shape n̂: the nearest site)
   is the same at `t` and `t = 0`, else `0.78`. The `t = 0` point is the pixel's own IC through the projection, with no
-  march. Replace-L then sets `L = B` and scales `(a, b)` by `min(1, B/0.75, (1 − B)/0.35)` (SM15; RQ-496).
+  march. Replace-L then sets `L = B` and, where the colour is out of gamut, scales `(a, b)` down to the gamut's edge (SM15).
   *Amended by R-612:* under a Torus base the tile compared is the Torus's period cell `(⌊X⌋, ⌊Y⌋)` in periods.
 - **The Torus's Repeats** (R-543; `sm_gn`). 1, 2, 3, 4, 6 or 8 across the square, **2** by default, shown only when Torus
   is chosen; on the cylinder θ stays once round whatever it is. Its "no longer one-to-one" warning under a brightness
@@ -699,7 +699,7 @@ has the same colour, its cost (SM6).
 | Layers in order | grid over checkerboard differs from checkerboard over grid wherever both are in band; a layer at 0% opacity changes nothing | layers applied as an unordered set |
 | Whole periods | on the cylinder, the tile count round θ is a multiple of 6, so every base and layer closes: θ and θ + 2π give the same tile colour — **0 of 7200** differ, over 6 patterns × 6 counts | a count that is not a multiple of 3 (index colours) or 2 (checker), which draws a seam |
 | Plane map one-to-one | binned at 2e-3 over a 300² grid of `[−1, 1]²`: worst same-bin pair **0.028** apart in s, inside the bin's own diagonal (0.030) | an angle or unwrap on a flat chart |
-| Replace-L in gamut | chroma scaled by `min(1, L/0.75, (1 − L)/0.35)`, then, where a colour is still out (the one-axis gradients' yellow, chroma 0.185, by up to 0.015 of a channel), down to the gamut's edge: **0** out-of-gamut samples over every flat colour node at every brightness level used (0.18, 0.30, 0.50, 0.78, 0.84). Without the scaling, the 0.30 level clipped to near-black in the prototype, the undetermined colour | per-pixel clipping |
+| Replace-L in gamut | where a colour is out, chroma scaled down to the gamut's edge, a colour in gamut left bit for bit: **0** out-of-gamut samples over every flat colour node at every brightness level used (0.18, 0.30, 0.50, 0.78, 0.84). Without the scaling, the 0.30 level clipped to near-black in the prototype, the undetermined colour | per-pixel clipping |
 | Torus seam (R-543) | colour at (u, v) equals colour at (u + P, v) and (u, v + P_y) to 1e-12 over a sweep reaching well past the square (prototype: 2.7e-17) | a period computed in squashed or compacted units; an off-by-one in the period count |
 | Torus one-to-one (R-543) | within one period, distinct grid points have distinct colours (minimum OKLab separation > 0 on a 200² grid) | R ≤ r, or L and chroma swapped so the tube self-intersects |
 | Torus gamut (R-543) | 0 samples out of sRGB on a 240² (θ, φ) sweep, with no clipping in the shader path | constants raised past the gamut, or a per-pixel clamp added |
@@ -823,8 +823,8 @@ combinators with flat band patterns, wired one after another; a comment frame or
 as one unit.
 
 **Value and combine.** Displacement and Left its starting tile are maths and map nodes producing a value, like any
-other. Replace-L's option **keep in gamut**, off by default, scales chroma by `min(1, L/0.75, (1 − L)/0.35)` along with
-L, and a colour still out down to the gamut's edge, so every level stays in gamut; the Displacement and Mixing presets set it on. Before
+other. Replace-L's option **keep in gamut**, off by default, scales the chroma of a colour that is out of gamut
+down to the gamut's edge at its own L and hue, so every level stays in gamut and a colour in gamut is left as it is; the Displacement and Mixing presets set it on. Before
 that, the 0.30 level clipped to near-black, the undetermined colour. Replace-L stays the default.
 
 **Wiring.** The add menu opened from a Chart position wire offers only what that wire takes. Changing Chart position's

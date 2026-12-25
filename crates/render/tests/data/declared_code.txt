@@ -18,8 +18,8 @@ Presentation registry combiner/overlay: df4e369671599179
 Debug registry combiner/overlay: c08b4c13a530c72b
 Presentation registry combiner/pass_through: fb559e88506228b9
 Debug registry combiner/pass_through: e979d5291633074b
-Presentation registry combiner/replace_l: 6ac245d03bc102fa
-Debug registry combiner/replace_l: 5ab484d70e45f48e
+Presentation registry combiner/replace_l: 8308fe26f01b1517
+Debug registry combiner/replace_l: b0752b681eea6c85
 Presentation registry combiner/screen: 0e38274c61741f63
 Debug registry combiner/screen: e92435a7e61105ef
 Presentation registry constant/colour: 76294935936fa7ca

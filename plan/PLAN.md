@@ -683,8 +683,8 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   Left its starting tile need the t = 0 point, which no stain input carries; their CPU twins are built), the cylinder
   in the shader (no app chart reaches it), and the per-outcome palette after its end
 - Chart position's Picture base, the fade off the slice and the ensemble's nominal copy, and the wrap mode named in the legend's readout (TASK-M7-49)
-- Replace-L's keep in gamut option: chroma scaled by min(1, L/0.75, (1 − L)/0.35), then down to
-  the gamut's edge where a colour is still out, off by default (TASK-M7-50)
+- Replace-L's keep in gamut option: a colour out of gamut brought to the gamut's edge at its own lightness and hue, a
+  colour in gamut left bit for bit, off by default (TASK-M7-50)
 - The one projection: each target chart's projection, the leaving rule on main's clamped encode and a curve axis's
   nearest point, one Rust source for Chart position and the trace (TASK-M7-52)
 - The schema version hashes only the layout and kernel columns; a ledger scale edit re-styles with zero recompute
