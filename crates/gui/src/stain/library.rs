@@ -130,11 +130,8 @@ pub fn yours_scopes(s: &Scratch) -> Vec<Scope> {
 // graphs.
 pub fn load(stain: Loaded, s: &mut Scratch, g: &StainGraph, out: &mut Out) {
     s.yours.remembered.clear();
-    s.canvas.removed.clear();
     if stain.graph != *g {
         out.loads = true;
-        // Don't clear the places here: the old graph is drawn once more and would fill them again.
-        s.canvas.arriving = Some(stain.graph.clone());
     }
     out.select = Some(stain);
 }

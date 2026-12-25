@@ -16,17 +16,29 @@ const SIDE: f32 = 26.0;
 pub const SELECT: ScopeId = "stain_tool_select";
 pub const PAN: ScopeId = "stain_tool_pan";
 pub const ADD: ScopeId = "stain_tool_add";
+pub const COMMENT: ScopeId = "stain_tool_comment";
 pub const FRAME: ScopeId = "stain_tool_frame";
 pub const CONSOLE: ScopeId = "stain_tool_console";
 
 /// The tools, top to bottom, each with its name and its key; the last is at the strip's foot.
-pub const TOOLS: [(ScopeId, &str, &str); 5] = [
+pub const TOOLS: [(ScopeId, &str, &str); 6] = [
     (SELECT, "Select", "V"),
     (PAN, "Pan", "H"),
     (ADD, "Add node", "A"),
+    (COMMENT, "Comment around selection", "C"),
     (FRAME, "Frame all", "F"),
     (CONSOLE, "Console", "`"),
 ];
+
+/// The shortcut of `key` with the platform's command key, as a label.
+pub fn command(key: &str) -> String {
+    let held = if cfg!(target_os = "macos") {
+        "Cmd"
+    } else {
+        "Ctrl"
+    };
+    format!("{held}+{key}")
+}
 
 /// Tool `id`, clicked, Enter on it or its key; whether it is one the canvas takes.
 pub fn activate(id: &str, canvas: &mut Canvas) -> bool {
@@ -34,6 +46,7 @@ pub fn activate(id: &str, canvas: &mut Canvas) -> bool {
         SELECT => canvas.tool = Tool::Select,
         PAN => canvas.tool = Tool::Pan,
         ADD => canvas.look = Some(Look::Add),
+        COMMENT => canvas.look = Some(Look::Comment),
         FRAME => canvas.look = Some(Look::All),
         _ => return false,
     }
@@ -104,6 +117,16 @@ fn icon(painter: &Painter, id: &str, c: Pos2, ink: Color32) {
             line(&[(-6.0, 0.0), (6.0, 0.0)]);
             line(&[(0.0, -6.0), (0.0, 6.0)]);
         }
+        COMMENT => line(&[
+            (-7.0, -6.0),
+            (7.0, -6.0),
+            (7.0, 3.5),
+            (0.0, 3.5),
+            (-3.5, 7.0),
+            (-3.5, 3.5),
+            (-7.0, 3.5),
+            (-7.0, -6.0),
+        ]),
         FRAME => {
             for (x, y) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
                 line(&[(x * 7.0, y * 2.5), (x * 7.0, y * 6.0), (x * 3.0, y * 6.0)]);

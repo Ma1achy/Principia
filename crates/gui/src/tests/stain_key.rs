@@ -85,7 +85,8 @@ fn the_parts_of_a_stain_are_in_the_add_menu_and_not_in_the_library() {
         }
     };
     check(&menu);
-    rejects("a part left out", || check(&menu[..menu.len() - 1]));
+    // The last entry is the reroute, which holds nothing.
+    rejects("a part left out", || check(&menu[..menu.len() - 2]));
     let whole =
         |g: &StainGraph| g.nodes().any(|n| n.kind == NodeKind::Out) && !g.wires().is_empty();
     assert!(catalogue().tables.graphs.iter().all(whole));

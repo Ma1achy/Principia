@@ -262,7 +262,9 @@ fn overlays(o: &Overlays) -> String {
 /// The stain graph as the log writes it (gui_state_contract §2): its nodes in id order, each `id kind occupant`, the
 /// occupant a built-in's id, a source's field, `custom` for custom WGSL or `none`, its params, if any, as
 /// `{name=value, …}`, a value of several components in `(…)`, and a `colour` node's ramp, if any, as
-/// `ramp[position=(L, a, b), …]`, then ` cyclic` where it is cyclic; then its wires, each `from→to.port`.
+/// `ramp[position=(L, a, b), …]`, then ` cyclic` where it is cyclic; then its wires, each `from→to.port`; then, where
+/// it is laid out, each node's place, `id (x, y)`, `collapsed` after it where it is, and each comment's title and
+/// rectangle, so an edit of the layout alone reads as one.
 pub fn stain_graph(g: &StainGraph) -> String {
     let number = |v: &[f64]| match v {
         [one] => one.to_string(),
@@ -310,7 +312,29 @@ pub fn stain_graph(g: &StainGraph) -> String {
         .iter()
         .map(|w| format!("{}→{}.{}", w.from.0, w.to.0, w.port))
         .collect();
-    format!("[{}; {}]", nodes.join(", "), wires.join(", "))
+    let layout = g.layout();
+    if layout.is_empty() {
+        return format!("[{}; {}]", nodes.join(", "), wires.join(", "));
+    }
+    let laid = g.nodes().filter_map(|n| {
+        let at = layout.places.get(&n.id).map(|p| number(p));
+        let collapsed = layout.collapsed.contains(&n.id);
+        let words = [at, collapsed.then(|| "collapsed".to_owned())];
+        let words: Vec<String> = words.into_iter().flatten().collect();
+        (!words.is_empty()).then(|| format!("{} {}", n.id.0, words.join(" ")))
+    });
+    let comments = layout.comments.iter().map(|c| {
+        let [r, g, b] = c.colour;
+        let (at, size) = (number(&c.at), number(&c.size));
+        format!("comment {:?} #{r:02x}{g:02x}{b:02x} {at} {size}", c.title)
+    });
+    let laid: Vec<String> = laid.chain(comments).collect();
+    format!(
+        "[{}; {}; {}]",
+        nodes.join(", "),
+        wires.join(", "),
+        laid.join(", ")
+    )
 }
 
 /// The wall-clock time now, in milliseconds since the Unix epoch (the log entry's `at`, gui_state_contract §2).

@@ -4,12 +4,11 @@
 //! graphs.
 //!
 //! What a node holds is read here and in the catalogue, never by the canvas: a removed map is one holding None
-//! ([`holds_none`], [`to_none`]), the identity.
+//! ([`holds_none`]), the identity.
 
-use engine::contract::render_state::{Node, NodeId, NodeKind, Occupant, PortType, StainGraph};
+use engine::contract::render_state::{Node, NodeKind, Occupant, PortType, StainGraph};
 use engine::contract::stain::assembled::source_fields;
 use engine::contract::stain::describe::Accepts;
-use engine::contract::stain::edit::StainEdit;
 use engine::contract::stain::modes::{self, Arriving};
 use engine::contract::stain::ports::Port;
 
@@ -50,7 +49,7 @@ pub fn kind_group(kind: NodeKind) -> &'static str {
         NodeKind::Map => "Map",
         NodeKind::Constant => "Constant",
         NodeKind::Math => "Maths",
-        NodeKind::Reroute => "Reroute",
+        NodeKind::Reroute => "Utility",
         NodeKind::Source => "Source",
         NodeKind::Combiner => "Combiner",
         NodeKind::Out => "OUT",
@@ -130,6 +129,21 @@ pub fn entries(content: &Content) -> Vec<Entry> {
             }
         }
     }
+    if let Some((ins, port)) = ports(NodeKind::Reroute, &Occupant::None) {
+        let group = kind_group(NodeKind::Reroute);
+        let dot = picture::Picture::Drawn(vec![vec![[0.0, 0.2], [1.0, 0.8]]], vec![[0.5, 0.5]]);
+        out.push(Entry {
+            group: group.to_owned(),
+            kind: NodeKind::Reroute,
+            occupant: Occupant::None,
+            name: "Reroute".to_owned(),
+            ins,
+            out: port,
+            accepts: Vec::new(),
+            through: None,
+            item: Item::new("Reroute", group, "a bend point for a wire", "").picture(Some(dot)),
+        });
+    }
     out
 }
 
@@ -150,6 +164,9 @@ pub fn accepting(entries: Vec<Entry>, ty: PortType, what: Option<Arriving>) -> V
     entries
         .into_iter()
         .filter_map(|mut e| {
+            if e.kind == NodeKind::Reroute {
+                return Some((e, 0));
+            }
             let mode = match &e.occupant {
                 Occupant::Named(name) if e.kind == NodeKind::Map => modes::mode(name),
                 _ => None,
@@ -217,7 +234,9 @@ pub fn feeding(entries: Vec<Entry>, g: &StainGraph, to: &Node, port: u32) -> Vec
     entries
         .into_iter()
         .filter(|e| {
-            let Some(out) = e.out else { return false };
+            let Some(out) = e.out else {
+                return e.kind == NodeKind::Reroute;
+            };
             if out.ty == PortType::Field && ty == PortType::Field {
                 return takes(
                     words.as_ref(),
@@ -234,12 +253,4 @@ pub fn feeding(entries: Vec<Entry>, g: &StainGraph, to: &Node, port: u32) -> Vec
 /// Whether node `n` holds None: the identity, an empty slot.
 pub fn holds_none(n: &Node) -> bool {
     n.occupant == Occupant::None
-}
-
-/// The edit setting node `node` to None.
-pub fn to_none(node: NodeId) -> StainEdit {
-    StainEdit::Occupant {
-        node,
-        occupant: Occupant::None,
-    }
 }

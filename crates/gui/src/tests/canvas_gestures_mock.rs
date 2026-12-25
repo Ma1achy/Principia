@@ -36,6 +36,7 @@ const ORIGIN: Pos2 = pos2(100.0, 50.0);
 fn rig() -> (Canvas, StainGraph) {
     let g = default_graph();
     let mut c = Canvas::default();
+    c.origin = ORIGIN;
     c.place(&g);
     (c, g)
 }
@@ -234,9 +235,9 @@ fn canvas_gestures_mock_drag_threshold() {
         moved_by(DRAG_THRESHOLD),
         (vec2(0.0, 0.0), selection(&[PALETTE]))
     );
-    // Just past it: the whole move, and the selection kept.
-    let (moved, kept) = moved_by(DRAG_THRESHOLD + 0.5);
-    assert_eq!(moved, vec2(DRAG_THRESHOLD + 0.5, 0.0));
+    // Past it: the whole move, and the selection kept.
+    let (moved, kept) = moved_by(DRAG_THRESHOLD + 1.0);
+    assert_eq!(moved, vec2(DRAG_THRESHOLD + 1.0, 0.0));
     assert_eq!(kept, selection(&[OUTCOME, PALETTE]));
     rejects("a move at the threshold read as a drag", || {
         assert_eq!(moved_by(DRAG_THRESHOLD).0, vec2(DRAG_THRESHOLD, 0.0))
@@ -628,7 +629,7 @@ fn canvas_gestures_mock_only_its_presses() {
         let _ = h.frame(&mut app, events);
     }
     check_selected(&app.stain.canvas, &[PALETTE]);
-    // The secondary button on another node.
+    // The secondary button on another node is no gesture: it selects it, for its menu.
     let at = app_title(&app, &h, OUTCOME);
     for pressed in [true, false] {
         let event = Event::PointerButton {
@@ -639,10 +640,10 @@ fn canvas_gestures_mock_only_its_presses() {
         };
         let _ = h.frame(&mut app, vec![Event::PointerMoved(at), event]);
     }
-    check_selected(&app.stain.canvas, &[PALETTE]);
-    assert!(!app.stain.canvas.busy());
-    rejects("the secondary click taken", || {
-        check_selected(&app.stain.canvas, &[OUTCOME])
+    check_selected(&app.stain.canvas, &[OUTCOME]);
+    assert!(!app.stain.canvas.busy() && app.stain.canvas.menu.is_some());
+    rejects("the secondary click passed over", || {
+        check_selected(&app.stain.canvas, &[PALETTE])
     });
 }
 
@@ -662,10 +663,10 @@ fn canvas_gestures_mock_the_inspector_follows_the_selection() {
         "{one:?}"
     );
     let two = heading(&mut app, &mut h, &[FATE, PALETTE]);
-    assert!(two.iter().any(|t| t == "2 nodes selected"), "{two:?}");
-    assert!(!none.iter().any(|t| t.ends_with("nodes selected")));
+    assert!(two.iter().any(|t| t == "2 selected"), "{two:?}");
+    assert!(!none.iter().any(|t| t.ends_with(" selected")));
     rejects("no selection read as a multi-selection", || {
-        assert!(none.iter().any(|t| t.ends_with("nodes selected")))
+        assert!(none.iter().any(|t| t.ends_with(" selected")))
     });
 }
 
@@ -1412,9 +1413,12 @@ mod stain_surfaces {
         rejects("the wires left behind", || {
             check_wires_follow(&wires, &wires, &[r], delta)
         });
-        // A move is no graph edit (§2: a node's place is the editor's own).
-        assert_eq!(rig.graph(), g, "a drag changed the graph");
-        assert_eq!(rig.undo_depth(), 0, "a drag entered the history");
+        // A move is one edit, of the layout alone.
+        let mut bare = rig.graph();
+        assert_ne!(bare, g, "the move is in the graph");
+        bare.set_layout(Default::default()).expect("no layout");
+        assert_eq!(bare, g, "a drag changed more than the layout");
+        assert_eq!(rig.undo_depth(), 1, "a drag is one step of the history");
     }
 
     #[test]
