@@ -6,9 +6,8 @@
 //!   problem of the graph, the port reading as unwired, never a refusal; while it is dragged, the in-ports that take it
 //!   are highlighted and the rest dimmed; released on empty canvas, it opens a menu of only the nodes with an in-port
 //!   of its type, less the map modes that do not take what it carries, and a pick adds that node there, wired, as one undoable edit.
-//! - `stain_remove_undo`: Delete on a map node sets it to None and draws it ghosted where it was; its Restore puts back
-//!   the graph as it was; undo and redo step over both, one `SetField` each; Delete on `OUT` is refused; a second
-//!   Delete removes the ghost.
+//! - `stain_remove_undo`: Delete removes a node with its wires, one `SetField`, which undo and redo step over; Delete on
+//!   `OUT` is refused.
 //!
 //! - `wire_drag_filter`, `wire_remove`, `node_palette`, `subtype_morph`: a wire dragged off a pin dims the in-ports the
 //!   graph refuses and opens a menu of the nodes with an in-port of its type; both gestures that remove a wire; the
@@ -38,13 +37,13 @@ use gui::stain::canvas::{default_position, Adding, Drawn, OffPin, TITLE_H};
 use gui::stain::{palette, Regions};
 
 /// The mock's nodes (`gui::mock::stain::default_graph`): its two sources, its palette map and its fade map.
-const OUTCOME: NodeId = NodeId(2);
-const FATE: NodeId = NodeId(3);
-const PALETTE: NodeId = NodeId(4);
-const FADE: NodeId = NodeId(5);
+pub(super) const OUTCOME: NodeId = NodeId(2);
+pub(super) const FATE: NodeId = NodeId(3);
+pub(super) const PALETTE: NodeId = NodeId(4);
+pub(super) const FADE: NodeId = NodeId(5);
 
 /// Asserts that `check` panics: the check can fail on the input it was given.
-fn rejects(what: &str, check: impl FnOnce()) {
+pub(super) fn rejects(what: &str, check: impl FnOnce()) {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(check));
     assert!(
         outcome.is_err(),
@@ -53,14 +52,14 @@ fn rejects(what: &str, check: impl FnOnce()) {
 }
 
 /// The app on the frozen mock, no canvas, on the Stain page.
-struct Rig {
-    app: App<MockSide>,
-    h: Headless,
-    canvas: Rect,
+pub(super) struct Rig {
+    pub(super) app: App<MockSide>,
+    pub(super) h: Headless,
+    pub(super) canvas: Rect,
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut app = App::new(MockSide::new(MockEngine::frozen(), None), FORMAT);
         app.view.mode = Mode::Stain;
         let h = Headless::new(SIZE, PIXELS_PER_POINT);
@@ -72,26 +71,26 @@ impl Rig {
         rig
     }
 
-    fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
+    pub(super) fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
         self.h.frame(&mut self.app, events)
     }
 
-    fn idle(&mut self, n: usize) {
+    pub(super) fn idle(&mut self, n: usize) {
         for _ in 0..n {
             let _ = self.frame(Vec::new());
         }
     }
 
-    fn names(&mut self) -> Vec<Name> {
+    pub(super) fn names(&mut self) -> Vec<Name> {
         let out = self.frame(Vec::new());
         self.h.names(&out)
     }
 
-    fn graph(&self) -> StainGraph {
+    pub(super) fn graph(&self) -> StainGraph {
         self.app.snapshot().render.stain_graph.clone()
     }
 
-    fn drawn(&self, id: NodeId) -> Drawn {
+    pub(super) fn drawn(&self, id: NodeId) -> Drawn {
         let g = self.graph();
         self.app
             .stain
@@ -102,24 +101,24 @@ impl Rig {
             .unwrap_or_else(|| panic!("node {} is drawn", id.0))
     }
 
-    fn zoom(&self) -> f32 {
+    pub(super) fn zoom(&self) -> f32 {
         self.app.stain.canvas.view.zoom
     }
 
-    fn out_port(&self, id: NodeId) -> Pos2 {
+    pub(super) fn out_port(&self, id: NodeId) -> Pos2 {
         self.drawn(id).out_port(self.zoom())
     }
 
-    fn in_port(&self, id: NodeId, port: usize) -> Pos2 {
+    pub(super) fn in_port(&self, id: NodeId, port: usize) -> Pos2 {
         self.drawn(id).in_port(port, self.zoom())
     }
 
-    fn title(&self, id: NodeId) -> Pos2 {
+    pub(super) fn title(&self, id: NodeId) -> Pos2 {
         let r = self.drawn(id).rect;
         pos2(r.min.x + 30.0, r.min.y + TITLE_H / 2.0)
     }
 
-    fn button(pos: Pos2, pressed: bool) -> Event {
+    pub(super) fn button(pos: Pos2, pressed: bool) -> Event {
         Event::PointerButton {
             pos,
             button: PointerButton::Primary,
@@ -129,7 +128,7 @@ impl Rig {
     }
 
     /// A press at `from` and moves towards `to`, the button still held.
-    fn hold(&mut self, from: Pos2, to: Pos2) {
+    pub(super) fn hold(&mut self, from: Pos2, to: Pos2) {
         let _ = self.frame(vec![Event::PointerMoved(from)]);
         let _ = self.frame(vec![Self::button(from, true)]);
         for k in 1..=4 {
@@ -138,12 +137,12 @@ impl Rig {
         }
     }
 
-    fn release(&mut self, at: Pos2) {
+    pub(super) fn release(&mut self, at: Pos2) {
         let _ = self.frame(vec![Self::button(at, false)]);
         self.idle(2);
     }
 
-    fn click(&mut self, at: Pos2) {
+    pub(super) fn click(&mut self, at: Pos2) {
         let _ = self.frame(vec![Event::PointerMoved(at)]);
         let _ = self.frame(vec![Self::button(at, true)]);
         let _ = self.frame(vec![Self::button(at, false)]);
@@ -151,7 +150,7 @@ impl Rig {
     }
 
     /// Clicks the first control named `name`.
-    fn click_named(&mut self, name: &str) {
+    pub(super) fn click_named(&mut self, name: &str) {
         let names = self.names();
         let rect = names
             .iter()
@@ -165,7 +164,7 @@ impl Rig {
         ));
     }
 
-    fn key(&mut self, key: Key) {
+    pub(super) fn key(&mut self, key: Key) {
         for pressed in [true, false] {
             let _ = self.frame(vec![Event::Key {
                 key,
@@ -178,7 +177,7 @@ impl Rig {
         self.idle(2);
     }
 
-    fn right_click(&mut self, at: Pos2) {
+    pub(super) fn right_click(&mut self, at: Pos2) {
         let button = |pressed| Event::PointerButton {
             pos: at,
             button: PointerButton::Secondary,
@@ -192,7 +191,7 @@ impl Rig {
     }
 
     /// The add menu, open.
-    fn menu(&self) -> Adding {
+    pub(super) fn menu(&self) -> Adding {
         self.app
             .stain
             .canvas
@@ -202,30 +201,31 @@ impl Rig {
     }
 
     /// The names of the rows the open menu shows, best first.
-    fn found(&self) -> Vec<String> {
+    pub(super) fn found(&self) -> Vec<String> {
         let menu = self.menu();
         let offered = menu.offered.expect("read once drawn");
-        let name = |&k: &usize| offered[k].0.name.clone();
-        menu.popup.found.iter().map(name).collect()
+        // The rows past the entries are no nodes.
+        let name = |&k: &usize| Some(offered.get(k)?.0.name.clone());
+        menu.popup.found.iter().filter_map(name).collect()
     }
 
     /// Types `text` into what has the focus.
-    fn type_text(&mut self, text: &str) {
+    pub(super) fn type_text(&mut self, text: &str) {
         let _ = self.frame(vec![Event::Text(text.to_owned())]);
         self.idle(2);
     }
 
     /// Whether any control is named `name`.
-    fn shows(&mut self, name: &str) -> bool {
+    pub(super) fn shows(&mut self, name: &str) -> bool {
         self.names().iter().any(|n| n.name == name)
     }
 
-    fn undo(&mut self) {
+    pub(super) fn undo(&mut self) {
         self.app.undo();
         self.idle(2);
     }
 
-    fn redo(&mut self) {
+    pub(super) fn redo(&mut self) {
         self.app.redo();
         self.idle(2);
     }
@@ -457,134 +457,62 @@ fn stain_canvas_typed_wiring() {
     );
 }
 
-/// Node `id` is in `g`, a map node holding None, the fate source still wired into it: removed to None, its
-/// topology kept (colour_composition §4.1: "occupants are switched off, never structurally deleted").
-fn check_none(g: &StainGraph, id: NodeId) {
-    let n = g.node(id).expect("the removed node is still in the graph");
-    assert_eq!(n.kind, NodeKind::Map);
-    assert_eq!(n.occupant, Occupant::None, "removing it sets None");
-    assert_eq!(feeding(g, id, 0), Some(FATE), "the wire into it is kept");
-}
-
-/// The frame's names show node `id` ghosted: its title reads None, its Restore drawn.
-fn check_ghost_drawn(names: &[Name]) {
-    assert!(
-        names.iter().any(|n| n.name == "map · None"),
-        "the ghost's title reads None"
-    );
-    assert!(
-        names.iter().any(|n| n.name == "Restore"),
-        "its Restore is drawn"
-    );
+/// Node `id` is gone from `g`, no wire left into or out of it.
+fn check_gone(g: &StainGraph, id: NodeId) {
+    assert!(g.node(id).is_none(), "the node is removed");
+    let touches = |w: &engine::contract::render_state::Wire| w.from == id || w.to == id;
+    assert!(!g.wires().iter().any(touches), "its wires go with it");
 }
 
 #[test]
 fn stain_remove_undo() {
     let mut rig = Rig::new();
     let g0 = rig.graph();
-    let names0 = rig.names();
-
-    // Remove the brightness node: select it, Delete.
-    rig.click(rig.title(FADE));
-    assert!(
-        rig.app.stain.canvas.selection.contains(&FADE),
-        "the click selected it"
-    );
-    rig.key(Key::Delete);
-    let g1 = rig.graph();
-    check_none(&g1, FADE);
-    rejects("the graph before the removal", || check_none(&g0, FADE));
-    let deleted = match apply(&g0, &StainEdit::Delete { node: FADE })
-        .expect("a brightness is deletable")
-        .edit
-    {
-        Edit::Render(RenderField::StainGraph(g)) => g,
-        _ => unreachable!("a stain edit writes the graph"),
-    };
-    rejects("a removal that deletes the node", || {
-        check_none(&deleted, FADE)
-    });
-    assert_eq!(
-        feeding(&g1, COMBINER, 1),
-        Some(FADE),
-        "the ghost still feeds the combiner"
-    );
-    let names1 = rig.names();
-    check_ghost_drawn(&names1);
-    rejects("the frame before the removal", || {
-        check_ghost_drawn(&names0)
-    });
-
-    // Restore puts the graph back as it was: occupant, params and the wire into it.
-    rig.click_named("Restore");
-    let g2 = rig.graph();
-    assert_eq!(g2, g0, "restore restores");
-
-    // Undo steps back over the restore, then the removal; redo forward again: each one `SetField`.
-    rig.undo();
-    assert_eq!(rig.graph(), g1, "undo undoes the restore");
-    rig.undo();
-    assert_eq!(rig.graph(), g0, "undo undoes the removal");
-    rig.redo();
-    assert_eq!(rig.graph(), g1, "redo removes again");
-
-    // Delete on OUT is refused, with why; the graph and its history as they were.
+    // A map ours and a map of the user's own go the same way.
+    for id in [FADE, PALETTE] {
+        rig.click(rig.title(id));
+        assert_eq!(rig.app.stain.canvas.selection, [id].into());
+        rig.key(Key::Delete);
+        let g1 = rig.graph();
+        check_gone(&g1, id);
+        rejects("the graph before the removal", || check_gone(&g0, id));
+        assert_eq!(g1.nodes().count() + 1, g0.nodes().count(), "it alone went");
+        rig.undo();
+        assert_eq!(rig.graph(), g0, "undo brings it back");
+        rig.redo();
+        assert_eq!(rig.graph(), g1, "redo removes it again");
+        rig.undo();
+    }
+    // Delete on OUT is refused, with why; the graph as it was.
     rig.click(rig.title(OUT));
     rig.key(Key::Delete);
-    assert_eq!(rig.graph(), g1, "OUT refuses");
+    assert_eq!(rig.graph(), g0, "OUT refuses");
     let note = rig.app.stain.canvas.note.clone().unwrap_or_default();
     assert!(note.contains("OUT stays"), "the refusal says why: {note:?}");
-
-    // A second Delete on the ghost removes it: its consumer's in-port reads None.
-    rig.click(rig.title(FADE));
-    rig.key(Key::Delete);
-    let g3 = rig.graph();
-    assert!(g3.node(FADE).is_none(), "the ghost is removed");
-    assert_eq!(
-        feeding(&g3, COMBINER, 1),
-        None,
-        "the combiner's second input reads None"
-    );
-    rig.undo();
-    assert_eq!(rig.graph(), g1, "undo brings the ghost back");
-
-    // A colour node removes to None in the same way.
-    rig.undo();
-    assert_eq!(rig.graph(), g0);
-    rig.click(rig.title(PALETTE));
-    rig.key(Key::Delete);
-    let n = rig
-        .graph()
-        .node(PALETTE)
-        .cloned()
-        .expect("the colour stays");
-    assert_eq!(n.occupant, Occupant::None, "the colour is None");
 }
 
-/// A Delete of several nodes at once is one edit: the map among them set to None, the source removed, `OUT` refused
-/// with why, the rest still made.
+/// An [`Ask`] to delete `ids`.
+fn delete<const N: usize>(ids: [NodeId; N]) -> gui::stain::canvas::Ask {
+    gui::stain::canvas::Ask::Delete {
+        nodes: ids.into(),
+        comments: Default::default(),
+    }
+}
+
+/// A Delete of several nodes at once is one edit: the map and the source removed, `OUT` refused with why, the rest
+/// still made.
 #[test]
 fn stain_remove_undo_a_selection_is_one_edit() {
-    use gui::stain::canvas::{resolve, Ask, Canvas};
+    use gui::stain::canvas::{resolve, Canvas};
     let g0 = default_graph();
     let mut c = Canvas::default();
     c.place(&g0);
     let check = |g: &StainGraph| {
-        assert_eq!(
-            g.node(FADE).map(|n| &n.occupant),
-            Some(&Occupant::None),
-            "the brightness is None"
-        );
-        assert!(g.node(OUTCOME).is_none(), "the source is removed");
+        check_gone(g, FADE);
+        check_gone(g, OUTCOME);
         assert!(g.node(OUT).is_some(), "OUT stays");
-        assert_eq!(
-            feeding(g, PALETTE, 0),
-            None,
-            "the removed source's consumer reads None"
-        );
     };
-    let ask = Ask::Delete([OUT, OUTCOME, FADE].into_iter().collect());
-    let edit = resolve(ask, &g0, &mut c).expect("the rest are made");
+    let edit = resolve(delete([OUT, OUTCOME, FADE]), &g0, &mut c).expect("the rest are made");
     let Edit::Render(RenderField::StainGraph(g1)) = edit.edit else {
         unreachable!("a stain edit writes the graph");
     };
@@ -593,25 +521,17 @@ fn stain_remove_undo_a_selection_is_one_edit() {
     rejects("the graph before", || check(&g0));
     let note = c.note.clone().unwrap_or_default();
     assert!(note.contains("OUT stays"), "the refusal is said: {note:?}");
-    assert!(
-        c.removed.contains_key(&FADE),
-        "what the brightness held is kept for its Restore"
-    );
-    assert!(
-        !c.removed.contains_key(&OUTCOME),
-        "a removed node keeps nothing"
-    );
 
     // OUT alone: refused, no edit.
     let mut c = Canvas::default();
     c.place(&g0);
-    let refused = resolve(Ask::Delete([OUT].into_iter().collect()), &g0, &mut c);
+    let refused = resolve(delete([OUT]), &g0, &mut c);
     assert!(refused.is_none(), "no edit");
     assert!(c.note.is_some(), "with why");
 }
 
 /// The `remove_brightness` screenshot step's events, on a rig with no canvas: its click lands on the brightness node
-/// and its Delete sets that node to None, the colour node untouched.
+/// and its Delete removes that node, the colour node untouched.
 #[test]
 fn stain_remove_undo_the_screenshot_step_removes_the_brightness() {
     let mut rig = Rig::new();
@@ -627,74 +547,19 @@ fn stain_remove_undo_the_screenshot_step_removes_the_brightness() {
     rig.idle(2);
     let g1 = rig.graph();
     let check = |g: &StainGraph| {
-        assert_eq!(
-            g.node(FADE).map(|n| &n.occupant),
-            Some(&Occupant::None),
-            "the brightness is None"
-        );
+        check_gone(g, FADE);
         assert_eq!(g.node(PALETTE), g0.node(PALETTE), "the colour is untouched");
     };
     check(&g1);
     rejects("the graph before the step", || check(&g0));
-    let colour_removed = match apply(
-        &g0,
-        &StainEdit::Occupant {
-            node: PALETTE,
-            occupant: Occupant::None,
-        },
-    )
-    .expect("a colour takes None")
-    .edit
+    let colour_removed = match apply(&g0, &StainEdit::Delete { node: PALETTE })
+        .expect("a colour is deletable")
+        .edit
     {
         Edit::Render(RenderField::StainGraph(g)) => g,
         _ => unreachable!("a stain edit writes the graph"),
     };
     rejects("a step that removed the colour", || check(&colour_removed));
-}
-
-/// Restore puts back the params a node held, not only its occupant.
-#[test]
-fn stain_remove_undo_restore_keeps_the_params() {
-    use gui::mock::stain::FADE as FADE_PARAM;
-    use gui::stain::canvas::{resolve, Ask, Canvas};
-    let graph = |e: engine::contract::set_field::SetField| match e.edit {
-        Edit::Render(RenderField::StainGraph(g)) => g,
-        _ => unreachable!("a stain edit writes the graph"),
-    };
-    let set = StainEdit::Param {
-        node: FADE,
-        name: FADE_PARAM.to_owned(),
-        value: vec![0.5],
-    };
-    let g0 = graph(apply(&default_graph(), &set).expect("the fade takes 0.5"));
-    let mut c = Canvas::default();
-    c.place(&g0);
-    let g1 =
-        graph(resolve(Ask::Delete([FADE].into_iter().collect()), &g0, &mut c).expect("removed"));
-    assert!(
-        g1.node(FADE).is_some_and(|n| n.params.is_empty()),
-        "None holds no params"
-    );
-    let restored = graph(resolve(Ask::Restore(FADE), &g1, &mut c).expect("restored"));
-    let check = |g: &StainGraph| assert_eq!(*g, g0, "restore restores the params too");
-    check(&restored);
-    let occupant_only = graph(
-        apply(
-            &g1,
-            &StainEdit::Occupant {
-                node: FADE,
-                occupant: g0.node(FADE).expect("fade").occupant.clone(),
-            },
-        )
-        .expect("the occupant back"),
-    );
-    rejects("a restore of the occupant alone", || check(&occupant_only));
-    // A node with nothing kept is not restored.
-    let mut fresh = Canvas::default();
-    assert!(
-        resolve(Ask::Restore(FADE), &g1, &mut fresh).is_none(),
-        "nothing kept, nothing restored"
-    );
 }
 
 /// Backspace while the library's filter has the keys types there: no node is deleted, though one is selected and the
@@ -781,28 +646,25 @@ fn stain_canvas_typed_wiring_highlights_are_drawn() {
     rig.release(to);
 }
 
-/// The code under the canvas and the Problems pane's notes follow the graph: once the brightness is None, the
-/// generated code is not the code before, and the note on the brightness's range is gone. The control is the mock's
-/// placeholder text, the pane's before, which read the same either side of the removal.
+/// The code under the canvas and the Problems pane's notes follow the graph: once the brightness is removed, the
+/// generated code is not the code before, and the note on the brightness's range is gone. The control is a pane that
+/// did not follow.
 #[test]
 fn stain_remove_undo_the_code_pane_follows() {
-    use gui::mock::stain::{assembled, content, NOTE};
+    use gui::mock::stain::{content, NOTE};
     let mut rig = Rig::new();
     let g0 = rig.graph();
     rig.click(rig.title(FADE));
     rig.key(Key::Delete);
     let g1 = rig.graph();
-    check_none(&g1, FADE);
+    check_gone(&g1, FADE);
     let check = |before: &str, after: &str| {
-        assert_ne!(
-            before, after,
-            "the code changes when the brightness goes to None"
-        )
+        assert_ne!(before, after, "the code changes when the brightness goes")
     };
     let (c0, c1) = (content(&g0), content(&g1));
     check(&c0.code, &c1.code);
-    rejects("the placeholder text", || {
-        check(&assembled(&g0), &assembled(&g1))
+    rejects("a pane left on the graph before", || {
+        check(&c0.code, &content(&g0).code)
     });
     assert!(
         c0.notes.iter().any(|n| n == NOTE),
@@ -810,7 +672,7 @@ fn stain_remove_undo_the_code_pane_follows() {
     );
     assert!(
         !c1.notes.iter().any(|n| n == NOTE),
-        "no range note once it is None"
+        "no range note once it is gone"
     );
     let shown = rig.app.side().stain_content().expect("content");
     assert_eq!(
@@ -819,23 +681,24 @@ fn stain_remove_undo_the_code_pane_follows() {
     );
 }
 
-/// The inspector of a None node reads None, its Restore names what it brings back, it marks none of its kind's
-/// shaders as its own, and offers no Shader section: no code to edit, copy or save. The control: the same checks on the node
-/// before its removal.
+/// The inspector of a None node reads None, it marks none of its kind's shaders as its own, and offers no Shader
+/// section: no code to edit, copy or save. The control: the same checks on the node before it held None.
 #[test]
 fn stain_remove_undo_the_inspector_of_none() {
     let mut rig = Rig::new();
     rig.click(rig.title(FADE));
     let before = rig.names();
-    rig.key(Key::Delete);
+    let none = StainEdit::Occupant {
+        node: FADE,
+        occupant: Occupant::None,
+    };
+    let edit = apply(&rig.graph(), &none).expect("a map takes None");
+    rig.app.set_field(edit);
+    rig.idle(2);
     let after = rig.names();
     let has = |names: &[Name], text: &str| names.iter().any(|n| n.name == text);
     let check = |names: &[Name]| {
         assert!(has(names, "Map · None"), "the title reads None");
-        assert!(
-            has(names, "Restore Late fade"),
-            "Restore names what it brings back"
-        );
         for gone in [
             "Edit this node's WGSL",
             "Duplicate",
@@ -846,10 +709,10 @@ fn stain_remove_undo_the_inspector_of_none() {
         }
     };
     check(&after);
-    rejects("the node before its removal", || check(&before));
+    rejects("the node holding its shader", || check(&before));
     let content = rig.app.side().stain_content().expect("content");
     let g = rig.graph();
-    let n = g.node(FADE).expect("the ghost");
+    let n = g.node(FADE).expect("the None node");
     let mine: Vec<_> = gui::stain::choices(n, &content)
         .into_iter()
         .filter(|c| gui::stain::chosen(n, c, &content))
@@ -864,7 +727,7 @@ fn stain_remove_undo_the_inspector_of_none() {
 // ── Wires dragged off a pin, removed, and the palette ──────────────────────────────────────────────────────────────
 
 /// A point of empty canvas on the default graph at the default pan and zoom.
-fn empty_point(rig: &Rig) -> Pos2 {
+pub(super) fn empty_point(rig: &Rig) -> Pos2 {
     let at = rig.canvas.min + vec2(330.0, 440.0);
     let g = rig.graph();
     let nodes = rig.app.stain.canvas.drawn(&g, rig.canvas.min);
@@ -875,12 +738,18 @@ fn empty_point(rig: &Rig) -> Pos2 {
     at
 }
 
-/// Pass criterion: every entry offered has a vec3 in-port at the port given, and none is a source, which has no in-port.
+/// Pass criterion: every entry offered has a vec3 in-port at the port given, or is a reroute, which takes any wire; none
+/// is a source, which has no in-port.
 fn check_vec3_menu(offered: &[(palette::Entry, u32)]) {
     assert!(!offered.is_empty(), "the menu offers something");
     for (e, port) in offered {
         assert_ne!(e.kind, NodeKind::Source, "{} takes no wire", e.name);
-        assert_eq!(e.ins.get(*port as usize).copied(), Some(PortType::Vec3));
+        let takes = e.ins.get(*port as usize).copied();
+        assert!(
+            e.kind == NodeKind::Reroute || takes == Some(PortType::Vec3),
+            "{}",
+            e.name
+        );
     }
 }
 
@@ -916,7 +785,7 @@ fn wire_drag_filter_a_wire_dims_what_the_graph_refuses_and_offers_what_takes_its
     check_vec3_menu(&offered);
     let takers = all
         .iter()
-        .filter(|e| e.kind != NodeKind::Source && e.ins.contains(&PortType::Vec3))
+        .filter(|e| e.kind == NodeKind::Reroute || e.ins.contains(&PortType::Vec3))
         .filter(|e| match &e.occupant {
             Occupant::Named(n) if e.kind == NodeKind::Map && modes::mode(n).is_some() => {
                 modes::takes(n, modes::Arriving::Colour).expect("read")
@@ -927,7 +796,7 @@ fn wire_drag_filter_a_wire_dims_what_the_graph_refuses_and_offers_what_takes_its
     assert_eq!(
         offered.len(),
         takers,
-        "every node with a vec3 in-port is offered"
+        "every node with a vec3 in-port is offered, and the reroute"
     );
     assert!(
         offered.iter().any(|(e, _)| e.kind == NodeKind::Combiner)
@@ -1198,25 +1067,33 @@ fn a_loaded_stain_and_its_undo_are_placed_afresh() {
         .expect("a map")
         .id;
     let moved = rig.app.stain.canvas.positions[&map] + egui::vec2(0.0, 40.0);
-    rig.app.stain.canvas.positions.insert(map, moved);
-    rig.idle(1);
+    let from = rig.title(map);
+    rig.hold(from, from + egui::vec2(0.0, 40.0) * rig.zoom());
+    rig.release(from + egui::vec2(0.0, 40.0) * rig.zoom());
     assert_eq!(rig.app.stain.canvas.positions[&map], moved, "it stays put");
     rig.click_named("Time to event");
     let next = rig.graph();
     assert_eq!(kind(&next, map), Some(NodeKind::Map));
     check_placed(&rig, true);
+    // Over the second load, the move and the first load.
+    rig.undo();
+    assert_eq!(
+        rig.app.stain.canvas.positions[&map], moved,
+        "its place comes back"
+    );
     rig.undo();
     rig.undo();
-    rig.idle(2);
     assert_eq!(rig.graph(), opening, "the load is undone");
     check_placed(&rig, true);
-    // The places of the other graph's ids, as they stand without the fresh start.
-    let g = rig.graph();
-    for n in loaded.nodes().filter(|n| kind(&g, n.id).is_some()) {
-        let at = default_position(n.kind, 0);
-        rig.app.stain.canvas.positions.insert(n.id, at);
-    }
-    rejects("nodes at the last graph's places", || {
+    let map = opening
+        .nodes()
+        .find(|n| n.kind == NodeKind::Map)
+        .expect("a map")
+        .id;
+    let from = rig.title(map);
+    rig.hold(from, from + egui::vec2(60.0, 0.0));
+    rig.release(from + egui::vec2(60.0, 0.0));
+    rejects("a node moved out of its column", || {
         check_placed(&rig, false)
     });
 }
@@ -1227,9 +1104,10 @@ fn node_palette_right_click_opens_it_and_a_pick_adds_an_unwired_node() {
     let before = rig.graph();
     let content = rig.app.side().stain_content().expect("content");
     let entries = palette::entries(&content);
-    // On a node: nothing opens.
+    // On a node: its own menu, not the add menu.
     rig.right_click(rig.title(PALETTE));
     assert_eq!(rig.app.stain.canvas.adding, None, "a node takes no palette");
+    assert!(rig.app.stain.canvas.menu.is_some(), "a node has a menu");
     let empty = empty_point(&rig);
     let on_canvas: Vec<String> = rig.names().into_iter().map(|n| n.name).collect();
     rig.right_click(empty);

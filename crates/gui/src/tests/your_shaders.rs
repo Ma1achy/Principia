@@ -1008,6 +1008,23 @@ fn a_newer_file_is_offered_and_taken_or_kept_from() {
     rejects("the offer still listed", || {
         assert!(drawn(&mut app, &mut h, "1 update"))
     });
+    // The panel takes the place of a comment's inspector too.
+    app.stain
+        .canvas
+        .select_comment(engine::contract::stain::layout::CommentId(0));
+    let framed = |app: &mut App<MockSide>, h: &mut Headless| {
+        assert_eq!(app.stain.canvas.selected(), 0, "nothing is selected");
+        assert!(drawn(app, h, "Your shaders"));
+    };
+    rejects("a comment selected", || framed(&mut app, &mut h));
+    crate::stain::yours::activate(
+        yours::SHELF,
+        &mut app.stain,
+        &g,
+        None,
+        &mut crate::stain::Out::default(),
+    );
+    framed(&mut app, &mut h);
     // Still to be had on the node itself: one undoable edit.
     app.stain.canvas.selection = [PALETTE].into();
     let _ = h.frame(&mut app, Vec::new());

@@ -7,6 +7,7 @@ mod chart_path_consolidate;
 mod mirror_step_presets;
 mod outcome_legend_recorded;
 mod stain_canvas;
+mod stain_structure;
 
 mod layout {
     use std::collections::BTreeSet;

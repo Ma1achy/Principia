@@ -96,6 +96,18 @@ pub enum Step {
     SelectWire,
     /// Right-click empty canvas on the Stain page ([`palette_point`]): the node palette opens.
     OpenPalette,
+    /// Click the stain's first map node's title, then its second's with Shift held.
+    SelectMaps,
+    /// Put a comment round the selection and title it.
+    Comment,
+    /// Double-click the wire into `OUT`.
+    Reroute,
+    /// Click the collapse triangle of the stain's combiner.
+    Collapse,
+    /// Copy the selection, and paste it on empty canvas below the nodes.
+    CopyPaste,
+    /// Right-click the stain's first map node's title.
+    NodeMenu,
     /// Open the Run window on its Refinement section and apply the case's quality choice.
     Run(RunCase),
     /// Select the tier on the Run window's quality selector, the window left as it is: the picture at that tier's `E`.
@@ -408,7 +420,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 67] = [
+pub const STEPS: [(&str, Step); 73] = [
     ("state_map", Step::StateMap),
     ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
@@ -452,6 +464,12 @@ pub const STEPS: [(&str, Step); 67] = [
     ("remove_brightness", Step::RemoveBrightness),
     ("select_wire", Step::SelectWire),
     ("open_palette", Step::OpenPalette),
+    ("select_maps", Step::SelectMaps),
+    ("comment", Step::Comment),
+    ("reroute", Step::Reroute),
+    ("collapse", Step::Collapse),
+    ("copy_paste", Step::CopyPaste),
+    ("node_menu", Step::NodeMenu),
     ("run_quality_high", Step::Run(RunCase::High)),
     ("run_edit_e", Step::Run(RunCase::EditE)),
     ("tier_low", Step::Tier(engine::field::ensemble::Tier::Low)),
@@ -804,6 +822,74 @@ pub fn shoot_case(
     (shot, compass)
 }
 
+/// The events of a `step` that edits the stain's structure, at the places its nodes are drawn.
+pub fn structure(
+    g: &engine::contract::render_state::StainGraph,
+    layout: &crate::layout::Layout,
+    step: &Step,
+) -> Vec<Vec<Event>> {
+    use crate::stain::canvas::{wire, Canvas, Drawn, TITLE_H};
+    use engine::contract::render_state::NodeKind;
+    let canvas = crate::stain::Regions::new(layout, PIXELS_PER_POINT, false).canvas;
+    let mut placed = Canvas::default();
+    placed.place(g);
+    let nodes = placed.drawn(g, canvas.min);
+    let of = |kind| nodes.iter().filter(move |d| d.kind == kind);
+    let title = |d: &Drawn, x: f32| d.rect.min + egui::vec2(x, TITLE_H / 2.0);
+    let mut maps = of(NodeKind::Map).map(|d| title(d, 40.0));
+    match step {
+        Step::SelectMaps => {
+            let mut out: Vec<_> = maps.next().into_iter().flat_map(click).collect();
+            let mut second: Vec<_> = maps.next().into_iter().flat_map(click).collect();
+            for event in second.iter_mut().flatten() {
+                if let Event::PointerButton { modifiers, .. } = event {
+                    *modifiers = Modifiers::SHIFT;
+                }
+            }
+            out.append(&mut second);
+            out
+        }
+        Step::Comment => {
+            let typed = vec![vec![], vec![], vec![Event::Text("What it becomes".into())]];
+            let enter = key(Key::Enter, Modifiers::NONE);
+            key(Key::C, Modifiers::NONE)
+                .into_iter()
+                .chain(typed)
+                .chain(enter)
+                .collect()
+        }
+        Step::Reroute => {
+            let out = of(NodeKind::Out).next();
+            let into = out.and_then(|d| Some((d, d.sources.first().copied().flatten()?)));
+            let ends = into.and_then(|(to, id)| Some((nodes.iter().find(|d| d.id == id)?, to)));
+            let Some((from, to)) = ends else {
+                return Vec::new();
+            };
+            let c = wire(from.out_port(1.0), to.in_port(0, 1.0), 1.0).map(egui::Pos2::to_vec2);
+            let middle = ((c[0] + (c[1] + c[2]) * 3.0 + c[3]) / 8.0).to_pos2();
+            // The second click follows at once, or the two are too far apart to be a double-click.
+            [&click(middle)[..], &click(middle)[1..]].concat()
+        }
+        Step::Collapse => {
+            let toggle = of(NodeKind::Combiner).next().map(|d| title(d, 13.0));
+            toggle.into_iter().flat_map(click).collect()
+        }
+        Step::CopyPaste => {
+            let at = palette_point(layout, PIXELS_PER_POINT);
+            let paste = vec![Event::Paste(String::new())];
+            // Off what was pasted, so no tooltip covers it.
+            let away = vec![Event::PointerMoved(at - egui::vec2(60.0, 0.0))];
+            vec![
+                vec![Event::Copy],
+                vec![Event::PointerMoved(at)],
+                paste,
+                away,
+            ]
+        }
+        _ => maps.next().into_iter().flat_map(right_click).collect(),
+    }
+}
+
 /// One `step` on any engine side: the key and pointer events it sends are queued in `frames`, the frames after it,
 /// and the edits it makes are made now. The warning and error steps raise one on the mock and are the mock's own
 /// ([`shoot_case`]); here they are refused.
@@ -858,6 +944,15 @@ fn play<S: crate::side::EngineSide>(
         }
         Step::SelectWire => frames.extend(click(wire_point(layout, PIXELS_PER_POINT))),
         Step::OpenPalette => frames.extend(right_click(palette_point(layout, PIXELS_PER_POINT))),
+        Step::SelectMaps
+        | Step::Comment
+        | Step::Reroute
+        | Step::Collapse
+        | Step::CopyPaste
+        | Step::NodeMenu => {
+            let g = &app.snapshot().render.stain_graph;
+            frames.extend(structure(g, layout, step));
+        }
         Step::Run(case) => run_case(app, headless, *case),
         Step::Tier(tier) => app
             .windows

@@ -245,12 +245,9 @@ fn flat(label: &str, swatch: [u8; 3]) -> LegendEntry {
     }
 }
 
-/// The node feeding in-port `port` of `to`.
+/// The node whose output arrives at in-port `port` of `to`, past reroutes.
 fn feeder(g: &StainGraph, to: NodeId, port: u32) -> Option<&Node> {
-    g.wires()
-        .into_iter()
-        .find(|w| w.to == to && w.port == port)
-        .and_then(|w| g.node(w.from))
+    g.node(g.origin(to, port as usize)?)
 }
 
 /// Whether `n` holds the shipped source `name`.

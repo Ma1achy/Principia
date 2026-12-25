@@ -7,7 +7,7 @@
 //! writes it: a control that needs it asks the app ([`Ask`]). Nothing is written by a setting or by an edit of code,
 //! which the stain holds, undoable; only a Save writes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use eframe::egui::{self, vec2, Align, Button, RichText, TextEdit, Ui};
 use engine::contract::render_state::{Node, NodeId, Occupant, StainGraph};
@@ -468,7 +468,7 @@ pub fn activate(
     let of = |prefix: &str| id.strip_prefix(prefix)?.parse::<usize>().ok();
     let asked = match id {
         SHELF => {
-            s.canvas.selection = BTreeSet::new();
+            s.canvas.deselect();
             s.yours.said = None;
             return true;
         }

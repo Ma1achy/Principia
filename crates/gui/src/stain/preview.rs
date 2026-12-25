@@ -13,12 +13,12 @@ use eframe::egui::{self, pos2, vec2, Button, Rect, RichText, Sense, Ui, UiBuilde
 use eframe::egui_wgpu;
 use engine::contract::display::fields::Kind;
 use engine::contract::legend::{out_key, LegendKey};
-use engine::contract::render_state::NodeKind;
+use engine::contract::render_state::{NodeKind, StainGraph};
 use engine::contract::stain::describe::{OutPort, Standing};
 
 use super::{
     canvas, choices, chosen, controls, description, duplicable, library, morph, needs, palette,
-    picture, standing, yours, Out, Page, Scratch, DUPLICATE, EDIT_WGSL, RESTORE, REVERT, SHADER,
+    picture, standing, yours, Out, Page, Scratch, DUPLICATE, EDIT_WGSL, REVERT, SEVERAL, SHADER,
 };
 use crate::keyboard::scopes::ScopeId;
 use crate::windows::Keys;
@@ -98,6 +98,36 @@ fn heading(ui: &mut Ui, title: &str, dead: bool) -> egui::Response {
     .inner
 }
 
+/// The inspector of a comment, or of several nodes and comments: how many, and what is done to them together.
+fn selection(
+    ui: &mut Ui,
+    g: &StainGraph,
+    s: &Scratch,
+    keys: &mut Keys<'_>,
+    clicked: &mut Vec<ScopeId>,
+) {
+    let many = s.canvas.selected();
+    if many == 1 {
+        let c = s.canvas.framed.iter().next();
+        ui.label(RichText::new("Comment").heading());
+        if let Some(c) = c.and_then(|id| g.layout().comment(*id)) {
+            ui.label(&c.title);
+        }
+        return;
+    }
+    ui.label(RichText::new("Selection").heading());
+    ui.label(RichText::new(format!("{many} selected")).weak());
+    ui.horizontal(|ui| {
+        for (id, label) in SEVERAL {
+            let button = ui.button(label);
+            if button.clicked() {
+                clicked.push(id);
+            }
+            keys.place(id, &button);
+        }
+    });
+}
+
 /// The inspector: the selected node's, or the graph's.
 fn inspector(
     ui: &mut Ui,
@@ -109,15 +139,16 @@ fn inspector(
 ) {
     let g = page.graph;
     let Some(n) = s.selected().and_then(|id| g.node(id)) else {
-        // No node, or several: the one-node case is the node's.
+        if s.canvas.selected() > 0 {
+            return selection(ui, g, s, keys, clicked);
+        }
         let preset = s.preset.as_ref().filter(|p| !p.name.is_empty());
         let row = page.content.and_then(|c| {
             library::highlighted(c, &s.library, s.preset.as_ref()).and_then(|k| library::row(c, k))
         });
-        let (heading, locked) = match (s.canvas.selection.len(), preset) {
-            (0, Some(p)) => (p.name.clone(), p.locked),
-            (0, None) => (row.unwrap_or(library::UNTITLED).to_owned(), false),
-            (n, _) => (format!("{n} nodes selected"), false),
+        let (heading, locked) = match preset {
+            Some(p) => (p.name.clone(), p.locked),
+            None => (row.unwrap_or(library::UNTITLED).to_owned(), false),
         };
         ui.horizontal(|ui| {
             ui.label(RichText::new(heading).heading());
@@ -127,8 +158,14 @@ fn inspector(
             }
         });
         let nodes = g.nodes().count();
-        ui.label(RichText::new(format!("{nodes} nodes · {} wires", g.wires().len())).weak());
-        if let (true, Some(c)) = (s.canvas.selection.is_empty(), page.content) {
+        let mut counts = format!("{nodes} nodes · {} wires", g.wires().len());
+        match g.layout().comments.len() {
+            0 => {}
+            1 => counts.push_str(" · 1 comment"),
+            n => counts.push_str(&format!(" · {n} comments")),
+        }
+        ui.label(RichText::new(counts).weak());
+        if let Some(c) = page.content {
             yours::panel(ui, &c.yours, &s.yours, keys, clicked);
         }
         return;
@@ -144,17 +181,6 @@ fn inspector(
     ui.label(RichText::new(title).heading())
         .on_hover_text(says.join("\n"));
     let none = palette::holds_none(n);
-    if canvas::restorable(&s.canvas, n) {
-        let label = match canvas::restores_to(&s.canvas, n) {
-            Some(was) => format!("Restore {was}"),
-            None => "Restore".to_owned(),
-        };
-        let restore = ui.button(label);
-        if restore.clicked() {
-            clicked.push(RESTORE);
-        }
-        keys.place(RESTORE, &restore);
-    }
     if let Some(line) = reads_as(&d.out) {
         ui.label(RichText::new(line).weak());
     }
