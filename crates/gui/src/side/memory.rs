@@ -389,8 +389,7 @@ impl RealSide {
         self.memory.state = next;
         #[cfg(test)]
         {
-            let pinned = self.cache.keys().filter(|k| self.cache.is_pinned(k));
-            self.memory.pinned = pinned.cloned().collect();
+            self.memory.pinned = self.cache.pinned().cloned().collect();
         }
         if next == State::Reclaiming {
             #[cfg(test)]

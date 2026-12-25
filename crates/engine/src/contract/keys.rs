@@ -12,6 +12,8 @@
 //! Nothing here is keyed on an initial condition: two charts that pass through one start each compute it. Don't look a
 //! record up by its start: its descriptor and its place in the quad are its chart's.
 
+use std::hash::{Hash, Hasher};
+use std::mem::discriminant;
 use std::sync::OnceLock;
 
 use kernel::payload::PAYLOAD_SCHEMA_VERSION;
@@ -22,8 +24,8 @@ use super::canonical;
 use super::fast_math::FastMath;
 use super::render_state::{GraphError, Overlays, Palette, RenderState, TimeAxisSpec};
 use super::sim_config::{
-    Chart, ChartTilt, Collision, Escape, Horizon, Integrator, KernelVariant, Links, Plane,
-    SimConfig, Window,
+    Chart, ChartId, ChartTilt, Collision, Escape, Horizon, Integrator, KernelVariant, LinkChoice,
+    Links, Plane, SimConfig, Window,
 };
 use super::sim_uniforms::SimUniforms;
 use crate::deep::{morph, switchover};
@@ -115,6 +117,155 @@ pub struct SimKey {
     config: SimConfig,
     /// The build's constants.
     build: Build,
+    /// [`hash_of`] the config: equal for equal keys, so a map of keys finds one without comparing it with the rest.
+    hash: u64,
+}
+
+/// One multiply a word: a step is a bijection of the word, so two configs that differ in one number differ in hash. Don't
+/// use the standard hasher: a frame makes thousands of keys, each of some sixty numbers, and it takes a millisecond.
+struct Mix(u64);
+
+impl Hasher for Mix {
+    #[inline]
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0.rotate_left(29) ^ x).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for part in bytes.chunks(8) {
+            let mut word = [0; 8];
+            word[..part.len()].copy_from_slice(part);
+            self.write_u64(u64::from_le_bytes(word));
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// A hash of every field of `config` a key keeps ([`SimConfig::keyed`]), the same for two configs that compare equal.
+/// Every field is named, so one added to the config fails to compile here: left out, the maps that differ only in it
+/// would share a hash and a lookup would compare them all.
+fn hash_of(config: &SimConfig) -> u64 {
+    // `-0.0 == 0.0`, and adding 0 makes them one pattern.
+    fn put(h: &mut Mix, xs: &[f64]) {
+        xs.iter().for_each(|x| (x + 0.0).to_bits().hash(h));
+    }
+    let SimConfig {
+        chart:
+            Chart {
+                id,
+                window: Window { centre, half },
+                mapping,
+                lz_star,
+            },
+        plane: Plane { z0, q1, q2 },
+        slice: _,
+        lock: _,
+        links,
+        integrator,
+        kernel_variant,
+        fast_math,
+        horizon: Horizon { t, delta_sync },
+        collision: Collision { r_coll },
+        escape: Escape {
+            rule,
+            params,
+            stop_on_escape,
+        },
+        quality: _,
+    } = config;
+    let h = &mut Mix(0);
+    discriminant(id).hash(h);
+    match id {
+        ChartId::Latent => {}
+        ChartId::InvariantLe {
+            z_cfg,
+            z_mass,
+            k_max,
+            gamma_k,
+            tilt: _,
+        } => [&z_cfg[..], z_mass, &[*k_max, *gamma_k]]
+            .iter()
+            .for_each(|xs| put(h, xs)),
+        ChartId::MassSimplex {
+            nu0,
+            eps_m,
+            tilt: _,
+        } => put(h, &[*nu0, *eps_m]),
+        ChartId::ThirdBody { masses } => put(h, masses),
+        ChartId::SuvakovPlane { m3 } => put(h, &[*m3]),
+        ChartId::BurrauThetaK {
+            theta_range,
+            k_max,
+            gamma_k,
+            tilt: _,
+        } => [&theta_range[..], &[*k_max, *gamma_k]]
+            .iter()
+            .for_each(|xs| put(h, xs)),
+        ChartId::BurrauThetaLz {
+            theta_range,
+            k,
+            lz_fraction,
+            held_k,
+            tilt: _,
+        } => [&theta_range[..], &[*k, *lz_fraction], held_k]
+            .iter()
+            .for_each(|xs| put(h, xs)),
+        ChartId::BurrauThetaDeltaM {
+            theta_range,
+            m_target,
+            tilt: _,
+        } => [&theta_range[..], m_target]
+            .iter()
+            .for_each(|xs| put(h, xs)),
+        ChartId::ShapeSphere {
+            z_mass,
+            z_mom,
+            tilt: _,
+        } => [&z_mass[..], z_mom].iter().for_each(|xs| put(h, xs)),
+    }
+    if let Some(ChartTilt {
+        tau1,
+        tau2,
+        map,
+        x,
+        y,
+        pivot,
+    }) = id.tilt()
+    {
+        put(h, &[*tau1, *tau2, pivot[0], pivot[1]]);
+        (discriminant(map), x, y).hash(h);
+    }
+    for xs in [&centre[..], half, z0, q1, q2, &[*t, *delta_sync, *r_coll]] {
+        put(h, xs);
+    }
+    put(h, lz_star.as_slice());
+    for (_, LinkChoice { id, params }) in links.blocks() {
+        id.hash(h);
+        params.iter().for_each(|(name, x)| {
+            name.hash(h);
+            put(h, &[*x]);
+        });
+    }
+    params.iter().for_each(|(name, x)| {
+        name.hash(h);
+        put(h, &[*x]);
+    });
+    (
+        mapping.map(|m| discriminant(&m)),
+        integrator,
+        stop_on_escape,
+    )
+        .hash(h);
+    (
+        discriminant(kernel_variant),
+        discriminant(fast_math),
+        discriminant(rule),
+    )
+        .hash(h);
+    h.finish()
 }
 
 impl SimKey {
@@ -133,13 +284,18 @@ impl SimKey {
         if config.chart.id.tilt().is_some_and(ChartTilt::untilted) {
             config.chart.id = config.chart.id.with_tilt(None).unwrap_or(config.chart.id);
         }
-        Self { config, build }
+        Self {
+            hash: hash_of(&config),
+            config,
+            build,
+        }
     }
 
     /// A key of `config` as it stands, nothing reset: a control's.
     #[cfg(any(test, feature = "controls"))]
     pub fn raw(config: SimConfig) -> Self {
         Self {
+            hash: hash_of(&config),
             config,
             build: Build::current(),
         }
@@ -148,6 +304,11 @@ impl SimKey {
     /// The config a march under this key reads.
     pub fn config(&self) -> &SimConfig {
         &self.config
+    }
+
+    /// The key's hash in this process: equal for equal keys, and two that differ may share it.
+    pub(crate) fn hash(&self) -> u64 {
+        self.hash
     }
 
     /// The build's constants.
@@ -310,7 +471,12 @@ impl QuadKey {
         // Destructured, so a field added to either goes to one of the parts or is left out by name. The three left out of
         // the config are at their reset values in every key.
         let QuadKey {
-            sim: SimKey { config, build },
+            sim:
+                SimKey {
+                    config,
+                    build,
+                    hash: _,
+                },
             address,
             n,
             source,

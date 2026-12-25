@@ -34,6 +34,9 @@
 //!   two frames in the app's order, the first at the figure it opens with and the second at 940 × 780, no quad computed:
 //!   the largest single allocation is smaller than one quad's bytes, and both views are granted. Control: the same frames
 //!   asking the allocator, whose largest is the second view to the byte: its 29 quads at two landings in four planes.
+//! - `kept_maps_cost_a_frame_nothing`: the view at rest with fifteen maps of it kept, each at another horizon: a frame, and one
+//!   that comes back to it from a zoom, visit exactly the cached quads they visit with one kept. Control: a frame that looks
+//!   up every quad held.
 //! - `the_run_window_shows_the_memory`: each row is a label and a value, the first the state's name. Control: the rows
 //!   of another state.
 
@@ -41,7 +44,7 @@ use std::sync::{Arc, OnceLock};
 
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::{Plane, SimConfig};
+use engine::contract::sim_config::{Horizon, Plane, SimConfig};
 use engine::field::{Cpu, Field, FieldBackend, FieldError, Stored};
 use engine::memory::pressure::State;
 use engine::quadtree::cache::quad_bytes;
@@ -629,4 +632,79 @@ fn the_run_window_shows_the_memory() {
     rejects_with("the rows of another state", "the state", || {
         check_rows(State::Pressured)
     });
+}
+
+/// Frames until the view's quads are all in and drawn. A map just asked for is blank or coarse on the way.
+fn rest(side: &mut RealSide) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while {
+        frame(side);
+        side.computing() || side.blank_cells() != Some(0)
+    } {
+        assert!(std::time::Instant::now() < end, "the view never settles");
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+}
+
+/// The cached quads visited by a frame at rest, and by the one that comes back from a zoom to quads all held: it takes
+/// the pins and draws the picture anew. `frame` is the side's.
+fn frame_visits(side: &mut RealSide, frame: &dyn Fn(&mut RealSide)) -> [u64; 2] {
+    let home = side.engine().snapshot().sim.plane.clone();
+    [1.0, 0.125].map(|from| {
+        look(side, &home, from, [0.5; 2]);
+        rest(side);
+        look(side, &home, 1.0, [0.5; 2]);
+        let before = side.cache_mut().visited();
+        frame(side);
+        let visits = side.cache_mut().visited() - before;
+        rest(side);
+        visits
+    })
+}
+
+fn set(side: &mut RealSide, edit: SimField) {
+    side.engine().set_field(SetField {
+        edit: Edit::Sim(edit),
+        no_history: true,
+    });
+}
+
+fn check_kept_maps(frame: &dyn Fn(&mut RealSide)) {
+    let mut side = side();
+    rest(&mut side);
+    let home = side.engine().snapshot().sim.horizon.t;
+    // The zoomed view's own quads are held before either count, and each view is come back to by the same edit: the tree
+    // reads both.
+    frame_visits(&mut side, frame);
+    let [few, many] = [1..2, 2..15].map(|maps| {
+        for k in maps.rev().chain([0]) {
+            let t = home + f64::from(k) / 64.0;
+            set(&mut side, SimField::Horizon(Horizon::at(t)));
+            rest(&mut side);
+        }
+        let quads = side.refinement().expect("quads").quads;
+        let held = side.cache_mut().len();
+        (held, quads, frame_visits(&mut side, frame))
+    });
+    println!("held, the view's, visited at rest and coming back: {few:?}, {many:?}");
+    assert!(many.0 >= 4 * few.0, "{} quads kept, then {}", few.0, many.0);
+    assert_eq!(many.1, few.1, "the view is of other quads");
+    assert!(few.2[0] > 0 && few.2[1] > few.2[0], "nothing drawn anew");
+    assert_eq!(many.2, few.2, "the maps kept cost a frame");
+}
+
+#[test]
+fn kept_maps_cost_a_frame_nothing() {
+    check_kept_maps(&frame);
+    rejects_with(
+        "a frame that looks up every quad held",
+        "the maps kept cost a frame",
+        || {
+            check_kept_maps(&|side| {
+                frame(side);
+                let cache = side.cache_mut();
+                assert!(cache.keys().filter(|k| cache.is_pinned(k)).count() > 0);
+            })
+        },
+    );
 }
