@@ -187,6 +187,7 @@ impl FieldBackend for Recorder {
             records: vec![Record::default(); n],
             read: engine::field::default_grid(8).read(),
             steps: None,
+            echo: None,
         }))
     }
 }

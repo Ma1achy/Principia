@@ -74,6 +74,13 @@ pub enum LegendKey {
         /// The channel sampled at equal steps over `[lo, hi]`, pushed through the combiner: 8-bit sRGB.
         samples: Vec<[u8; 3]>,
     },
+    /// Values by name, as text: the uniform echo's.
+    Values {
+        /// What they are, e.g. "march".
+        title: String,
+        /// The values, in the view's order.
+        entries: Vec<LegendValue>,
+    },
     /// Chart position's colour slot drawn over the target chart, and the hovered system's mark on it (state map SM9).
     Chart {
         /// What the dimension is, e.g. "State map · on the target chart".
@@ -107,6 +114,17 @@ impl Legend {
             .iter()
             .any(|k| matches!(k, LegendKey::Chart { .. }))
     }
+}
+
+/// One value of a [`LegendKey::Values`] key.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LegendValue {
+    /// Its name.
+    pub label: String,
+    /// The value, or the two that should be one: `0.01 ≠ 0.02`, sent then received.
+    pub value: String,
+    /// Whether it is two.
+    pub differs: bool,
 }
 
 /// One class of a categorical key.

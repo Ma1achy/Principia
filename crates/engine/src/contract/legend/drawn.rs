@@ -26,11 +26,12 @@ use render::colour::field_ramp::{
 use render::colour::{chazy, outcome, palette};
 use render::present::{self, Rgb};
 
-use super::{out_key, Legend, LegendEntry, LegendKey, SwatchStyle};
+use super::{out_key, Legend, LegendEntry, LegendKey, LegendValue, SwatchStyle};
 use crate::contract::stain::describe::describe_node;
 use crate::contract::stain::graph::{Node, NodeId, NodeKind, Occupant, StainGraph};
 use crate::field::measured::scalar;
 use crate::field::{Field, Stored};
+use crate::uniform_echo::{MARCH, READ};
 
 /// The title of the outcome palette's key.
 pub const OUTCOME: &str = "outcome";
@@ -155,6 +156,9 @@ pub fn classify(frame: &Frame) -> Classified {
     let Some(colour) = at else {
         return Classified { keys };
     };
+    if let Some(values) = echo_keys(frame, colour) {
+        return Classified { keys: values };
+    }
     let (colour, lightness) = if named(colour, render::registry::REPLACE_L) {
         (
             feeder(frame.graph, colour.id, 0),
@@ -179,6 +183,60 @@ pub fn classify(frame: &Frame) -> Classified {
         keys.extend(styles_key(frame, n));
     }
     Classified { keys }
+}
+
+/// The uniform echo's keys where `n` is its view and the records hold their march's uniforms: the march's values, then
+/// the read side's as sent. What the device received of the read side's is the picture's alone.
+fn echo_keys(frame: &Frame, n: &Node) -> Option<Vec<Pending>> {
+    if !named(n, render::registry::UNIFORM_ECHO) {
+        return None;
+    }
+    let stored = frame.records?;
+    let echo = stored.echo.as_ref()?;
+    let entry = |label: &str, sent: String, received: String| LegendValue {
+        label: label.to_owned(),
+        differs: sent != received,
+        value: if sent == received {
+            sent
+        } else {
+            format!("{sent} ≠ {received}")
+        },
+    };
+    let mut march: Vec<LegendValue> = MARCH
+        .iter()
+        .zip(echo.sent.march.iter().zip(&echo.received.march))
+        .map(|(s, (&a, &b))| LegendValue {
+            differs: a != b,
+            ..entry(s.name, s.value(a), s.value(b))
+        })
+        .collect();
+    let all = echo.sent.thresholds.len().to_string();
+    march.push(entry(
+        "N_sub thresholds",
+        all,
+        echo.thresholds_agreeing().to_string(),
+    ));
+    let r = &stored.read;
+    // A stored record is read with no ensemble (`Record::read`).
+    let read = [
+        r.dt_macro.to_bits(),
+        r.delta_0.to_bits(),
+        r.n_renorm,
+        r.horizon_steps,
+        r.delta_sync.to_bits(),
+        0,
+    ];
+    let read = READ.iter().zip(read).map(|(s, x)| {
+        let value = s.value(x);
+        entry(s.name, value.clone(), value)
+    });
+    let key = |title: &str, entries| {
+        Pending::from(LegendKey::Values {
+            title: title.to_owned(),
+            entries,
+        })
+    };
+    Some(vec![key("march", march), key("read side", read.collect())])
 }
 
 /// The keys of a Chazy time stain whose last node is `mask`: "when it was decided", its classes, then the bar of their

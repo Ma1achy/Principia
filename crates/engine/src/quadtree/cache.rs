@@ -45,6 +45,7 @@ use crate::contract::keys::SimKey;
 use crate::contract::sim_config::SimConfig;
 use crate::field::{Outcome, Record};
 use crate::field_service::Body;
+use crate::uniform_echo::Echo;
 
 /// What a cached quad is: the sim key it was computed under, its quad and its resolution.
 #[derive(Clone, Debug, PartialEq)]
@@ -191,7 +192,8 @@ struct Entry {
     pinned: bool,
 }
 
-/// The bytes a body holds: its samples' outcomes and, where it has them, their stored records and interval steps.
+/// The bytes a body holds: its samples' outcomes and, where it has them, their stored records and interval steps, and
+/// its march's uniforms.
 fn body_bytes(body: &Body) -> usize {
     let samples = match body {
         Body::Stored(s) => s.records.len(),
@@ -206,9 +208,14 @@ fn body_bytes(body: &Body) -> usize {
         Body::Stored(s) => s.steps.as_ref().map_or(0, Vec::len),
         Body::Outcomes { .. } => 0,
     };
+    let echo = match body {
+        Body::Stored(s) => s.echo.as_ref().map_or(0, |_| size_of::<Echo>()),
+        Body::Outcomes { .. } => 0,
+    };
     samples
         .saturating_mul(per)
         .saturating_add(steps.saturating_mul(size_of::<u32>()))
+        .saturating_add(echo)
 }
 
 /// The bytes a whole `n × n` quad with records holds in the cache: what [`QuadCache::budget`] is divided by to say how many
@@ -216,6 +223,7 @@ fn body_bytes(body: &Body) -> usize {
 pub fn quad_bytes(n: usize) -> usize {
     n.saturating_mul(n)
         .saturating_mul(size_of::<Outcome>() + size_of::<Record>() + size_of::<u32>())
+        .saturating_add(size_of::<Echo>())
 }
 
 /// Whether `body` is a whole quad of `n × n` samples, with a record for each where it has records.

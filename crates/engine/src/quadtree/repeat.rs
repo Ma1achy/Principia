@@ -239,6 +239,7 @@ impl Image {
                     .steps
                     .as_ref()
                     .map(|t| (0..n * n).map(|i| t[pick(i)]).collect()),
+                echo: s.echo.clone(),
             }),
             Body::Outcomes { field: f, why } => Body::Outcomes {
                 field: field(f),

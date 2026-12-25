@@ -58,6 +58,7 @@ fn outline(legend: &Legend) -> Vec<(String, Vec<String>)> {
             ),
             LegendKey::Ramp { title, .. }
             | LegendKey::Number { title, .. }
+            | LegendKey::Values { title, .. }
             | LegendKey::Chart { title, .. } => (title.clone(), Vec::new()),
         })
         .collect()

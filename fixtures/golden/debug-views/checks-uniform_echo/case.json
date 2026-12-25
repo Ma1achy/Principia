@@ -1,0 +1,1 @@
+{"render": {"harness": "checks-uniform_echo", "width": 64, "height": 64}, "reference": "reference.png", "tolerance": "exact", "expect": "pass", "lines": {"row_4": {"from": [0, 4], "to": [63, 4]}}}

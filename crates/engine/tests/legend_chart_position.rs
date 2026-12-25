@@ -109,6 +109,7 @@ fn title(key: &LegendKey) -> &str {
         LegendKey::Categorical { title, .. }
         | LegendKey::Number { title, .. }
         | LegendKey::Ramp { title, .. }
+        | LegendKey::Values { title, .. }
         | LegendKey::Chart { title, .. } => title,
     }
 }

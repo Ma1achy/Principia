@@ -29,6 +29,7 @@ use engine::contract::stain::chart_position;
 use engine::contract::stain::view::{self, CompileError, FrameInputs, Records, Stain, StainView};
 use engine::field::{measured, Field, FieldBackend, RecordBytes, Stored};
 use engine::render::colour::outcome::{shown, Shown};
+use engine::uniform_echo::Echo;
 
 use crate::stain::needs::Run;
 
@@ -224,8 +225,11 @@ impl Payload {
     pub fn of_bodies(bodies: Vec<engine::field_service::Body>) -> Result<Self, String> {
         let mut bodies = bodies.into_iter();
         let mut payload = Self::of_body(bodies.next().ok_or("a picture with no copy")?)?;
+        let echo_of = |p: &Self| p.stored.as_ref().and_then(|s| s.echo.clone());
+        let mut echoes: Vec<_> = echo_of(&payload).into_iter().collect();
         for body in bodies {
             let copy = Self::of_body(body)?;
+            echoes.extend(echo_of(&copy));
             if copy.field.size != payload.field.size {
                 return Err(format!(
                     "a copy of {:?} samples beside a picture of {:?}",
@@ -241,7 +245,17 @@ impl Payload {
             });
             payload.copies += 1;
         }
+        // Every copy's march is echoed in the one picture.
+        if let Some(stored) = payload.stored.as_mut().filter(|_| payload.copies > 1) {
+            Arc::make_mut(stored).echo = Echo::over(&echoes);
+        }
         Ok(payload)
+    }
+
+    /// Its march's uniforms for the echo; `None` where the records say no march.
+    fn echo(&self) -> Option<engine::render::uniform_echo::Values> {
+        let echo = self.stored.as_ref()?.echo.as_ref()?;
+        Some(echo.values())
     }
 
     /// What a body of samples is as the canvas draws it.
@@ -396,6 +410,7 @@ impl View {
             ic,
             steps: payload.steps.as_deref(),
         })?;
+        self.view.set_echo(payload.echo());
         self.view.set_inputs(payload.inputs);
         self.measured.clear();
         self.graph = None;
@@ -1044,7 +1059,7 @@ impl RealCanvas {
         shown: u64,
     ) -> Result<View, String> {
         let RecordBytes { simstate, word, ic } = &payload.bytes;
-        let view = StainView::with_copies(
+        let mut view = StainView::with_copies(
             &self.context.device,
             &self.context.queue,
             format,
@@ -1059,6 +1074,7 @@ impl RealCanvas {
             stain::TIER,
             payload.inputs,
         )?;
+        view.set_echo(payload.echo());
         Ok(View {
             shown,
             view,

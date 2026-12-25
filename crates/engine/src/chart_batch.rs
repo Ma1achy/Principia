@@ -619,6 +619,8 @@ pub struct BatchField {
     pub stored: Vec<crate::field::record::Record>,
     /// What the records' read side needs.
     pub read: kernel::payload::ReadParams,
+    /// The march's uniforms ([`Stored::echo`]).
+    pub echo: Option<std::sync::Arc<crate::uniform_echo::Echo>>,
 }
 
 /// The field of `chart` over `sim.chart.window`, `size` pixels: every pixel solved on the pool (a pixel's answer is a
@@ -675,6 +677,7 @@ pub fn field_at(
         }
     });
     let marcher = Marcher::with_source(sim, size, false, source)?.at_landing(landing)?;
+    let echo = Some(marcher.echo(marcher.top()));
     let Some((outcomes, stored, read)) = Cpu.copies_with(pool, marcher, 0, cancel)? else {
         return Ok(None);
     };
@@ -683,6 +686,7 @@ pub fn field_at(
         solved,
         stored,
         read,
+        echo,
     }))
 }
 
@@ -733,6 +737,7 @@ impl FieldBackend for Backend {
             records: b.stored,
             read: b.read,
             steps: None,
+            echo: b.echo,
         })
     }
 
@@ -763,6 +768,7 @@ impl FieldBackend for Backend {
                 records: b.stored,
                 read: b.read,
                 steps: None,
+                echo: b.echo,
             }),
         )
     }

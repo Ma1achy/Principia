@@ -295,6 +295,9 @@ pub mod quadtree;
 /// The prebake: a uniform grid of quads over a sim key's window, every one marched to one time and stitched.
 pub mod prebake;
 
+/// The uniform echo: a march's uniforms as its device received them, beside the CPU's own values.
+pub mod uniform_echo;
+
 // The Precision ring: computeIC, computeQuad, stepOnce and decodeOnly over the kernel at f64, and the Inspector's RK45
 // reference, held outside the occupant system (parity_contract §1; TASK-M3-19): documented in the module itself.
 pub mod precision;

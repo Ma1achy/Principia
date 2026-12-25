@@ -113,6 +113,10 @@ pub const STEPS_BINDING: u32 = 6;
 /// ([`crate::chazy_lane`]).
 pub const CHAZY_BINDING: u32 = 7;
 
+/// The uniform echo's binding, in the context's group, where the real stain pipeline binds it too
+/// ([`crate::uniform_echo`]).
+pub const ECHO_BINDING: u32 = 8;
+
 /// The words [`CHART_BINDING`] holds for the samples' classification `forbidden`, in sample order: bit `i mod 32` of
 /// word `i / 32` set where `forbidden[i]`; at least one word, as a storage binding holds.
 pub fn chart_words(forbidden: &[bool]) -> Vec<u32> {
@@ -710,6 +714,8 @@ pub struct Payload<'a> {
     pub steps: Option<&'a [u8]>,
     /// The samples' Chazy lane, [`crate::chazy_lane::bytes`] ([`CHAZY_BINDING`]).
     pub chazy: Option<&'a [u8]>,
+    /// The uniform echo's table, [`crate::uniform_echo::table`]'s words ([`ECHO_BINDING`]).
+    pub echo: Option<&'a [u8]>,
 }
 
 impl Payload<'_> {
@@ -719,6 +725,7 @@ impl Payload<'_> {
         Payload {
             steps: self.steps.filter(|_| SampleLane::Steps.binds(source)),
             chazy: self.chazy.filter(|_| SampleLane::Chazy.binds(source)),
+            echo: self.echo.filter(|_| SampleLane::Echo.binds(source)),
             ..self
         }
     }
@@ -727,6 +734,7 @@ impl Payload<'_> {
         match lane {
             SampleLane::Steps => self.steps,
             SampleLane::Chazy => self.chazy,
+            SampleLane::Echo => self.echo,
         }
     }
 }

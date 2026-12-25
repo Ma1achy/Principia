@@ -601,6 +601,7 @@ fn check_bodies(resolve: fn(&[&Stored], i32, f64) -> Result<QuadResolve, Resolve
         records,
         read,
         steps: None,
+        echo: None,
     };
     let a = stored(vec![bounded(); 4]);
     let mut b = stored(vec![bounded(); 4]);
@@ -726,6 +727,7 @@ fn check_quad_repeats(distinct: bool) {
         records,
         read,
         steps: None,
+        echo: None,
     };
     let q = quad(&[&s, &s], 0, TAU).expect("one size");
     assert_eq!(q.counts.repeat, 4, "the repeated decode was not counted");

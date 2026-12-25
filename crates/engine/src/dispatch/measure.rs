@@ -28,6 +28,7 @@ use crate::field::{Cancel, CpuKept, Field, FieldBackend, FieldError, Kept, Store
 use crate::field_service::{guarded, JobError};
 use crate::quadtree::device::Device;
 use crate::quadtree::shown_key;
+use crate::uniform_echo::Echo;
 
 /// How a grid is cut: `across` quads a side of `n` texels a side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -248,6 +249,7 @@ impl Uniform {
             read: self.quads[0].read,
             // The grid stands at the horizon alone, so no interval is counted.
             steps: None,
+            echo: Echo::over(self.quads.iter().filter_map(|q| q.echo.as_ref())),
         });
         self.quads.clear();
     }

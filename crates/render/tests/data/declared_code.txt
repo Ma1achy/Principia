@@ -36,6 +36,8 @@ Presentation registry debug/accumulators/interval_steps: 239df74597b42a6f
 Debug registry debug/accumulators/interval_steps: ed0b8b972b0939b0
 Presentation registry debug/checks/diffusion: 39bfb9c3319c4f8f
 Debug registry debug/checks/diffusion: 5fe556209670e49e
+Presentation registry debug/checks/uniform_echo: 440353b6813747af
+Debug registry debug/checks/uniform_echo: 2610d94b57d32472
 Presentation registry debug/checks/winding: dc74eeeac326b974
 Debug registry debug/checks/winding: 0bf54864ec3df8f7
 Presentation registry debug/checks/word: 0d45951488d5c3d2

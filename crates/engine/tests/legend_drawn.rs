@@ -9,14 +9,19 @@
 //!   decode drawn the background leaves it), and the shares sum to 100 to 1e-9;
 //! - the outcome stain gives one categorical key; Outcome × t_end and Outcome × FTLE add the lightness bar and the
 //!   ramp's styles; a colour field ramp gives its bar and its styles;
+//! - the uniform echo gives two keys of values, the march's and the read side's: each label with the config's own value
+//!   as text, a value or a threshold received otherwise than sent the two of them, marked; records that hold no echo
+//!   give neither;
 //! - Outcome × t_end's bar runs from `t_end_step = 0` to the horizon, white at 0 (low is bright), black at the horizon.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use engine::contract::legend::drawn::{legend, Frame, NOT_YET, NO_VALUE, OUTCOME};
 use engine::contract::legend::{Legend, LegendKey, SwatchStyle, SWATCHES};
 use engine::contract::stain::graph::{NodeId, NodeKind, Occupant, StainGraph};
-use engine::field::{Field, Outcome};
+use engine::field::{Cpu, Field, FieldBackend, Outcome, Stored};
+use engine::uniform_echo::Echo;
 use render::colour::outcome::{self, OKLAB_UNIFORM};
 use render::presets::file::Section;
 use validation::negative_control;
@@ -217,6 +222,7 @@ fn kinds(l: &Legend) -> Vec<(&'static str, String)> {
             ),
             LegendKey::Ramp { title, .. } => ("ramp", title.clone()),
             LegendKey::Number { title, .. } => ("number", title.clone()),
+            LegendKey::Values { title, .. } => ("values", title.clone()),
             LegendKey::Chart { title, .. } => ("chart", title.clone()),
         })
         .collect()
@@ -326,4 +332,91 @@ negative_control!(
             .expect("a polarity");
         check_t_end_bar(&g)
     }
+);
+
+/// Marches a picture to 1, breaks its echo by `edit`, and checks the uniform echo's keys: `blocks` and `thresholds` are
+/// what those two entries must read, and whether each is marked.
+fn check_echo(edit: fn(&mut Echo), blocks: (&str, bool), thresholds: (&str, bool)) {
+    let sim = validation::three_arm::zero_view(1.0);
+    let mut stored = Cpu.stored(&sim, [2, 2]).expect("the records");
+    edit(Arc::make_mut(stored.echo.as_mut().expect("an echo")));
+    let graph = engine::presets::named_view(render::registry::UNIFORM_ECHO).expect("the view");
+    let keys = |stored: &Stored| {
+        let frame = Frame {
+            graph: &graph,
+            field: &stored.field,
+            records: Some(stored),
+            ranges: &BTreeMap::new(),
+            horizon_steps: stored.read.horizon_steps,
+            bar_samples: BAR,
+        };
+        legend(&frame, &[1; 4])
+    };
+    let l = keys(&stored);
+    let titles = [
+        ("values", "march".to_owned()),
+        ("values", "read side".to_owned()),
+    ];
+    assert_eq!(kinds(&l), titles);
+    let entry = |key: usize, label: &str| {
+        let LegendKey::Values { entries, .. } = &l.keys[key] else {
+            unreachable!("both keys are values");
+        };
+        let e = entries.iter().find(|e| e.label == label);
+        let e = e.unwrap_or_else(|| panic!("no `{label}`: {entries:?}"));
+        (e.value.clone(), e.differs)
+    };
+    let read = |value: &str, differs: bool| (value.to_owned(), differs);
+    assert_eq!(entry(0, "tick"), read("0.001", false));
+    assert_eq!(entry(0, "landings"), read("8", false));
+    assert_eq!(entry(0, "horizon tick"), read("1000", false));
+    assert_eq!(entry(0, "Δ_sync"), read("0.125", false));
+    assert_eq!(entry(0, "blocks"), read(blocks.0, blocks.1), "the blocks");
+    assert_eq!(
+        entry(0, "N_sub thresholds"),
+        read(thresholds.0, thresholds.1),
+        "the thresholds"
+    );
+    assert_eq!(entry(1, "dt_macro"), read("0.001", false));
+    assert_eq!(entry(1, "horizon steps"), read("1000", false));
+    assert_eq!(entry(1, "ensemble"), read("off", false));
+    stored.echo = None;
+    assert!(
+        !kinds(&keys(&stored))
+            .iter()
+            .any(|(kind, _)| *kind == "values"),
+        "values of no echo"
+    );
+}
+
+#[test]
+fn the_uniform_echos_keys_are_the_marchs_values() {
+    let sent = kernel_blocks().to_string();
+    check_echo(|_| (), (&sent, false), ("256", false));
+    check_echo(
+        |e| {
+            e.received.march[6] += 1;
+            e.received.thresholds[40] ^= 1;
+        },
+        (&format!("{sent} ≠ {}", kernel_blocks() + 1), true),
+        ("256 ≠ 255", true),
+    );
+}
+
+/// The blocks a march of [`check_echo`]'s config is sent.
+fn kernel_blocks() -> u32 {
+    let sim = validation::three_arm::zero_view(1.0);
+    let echo = Cpu.stored(&sim, [2, 2]).expect("the records").echo;
+    echo.expect("an echo").sent.march[6]
+}
+
+negative_control!(
+    the_uniform_echos_keys_are_the_marchs_values,
+    "a threshold received otherwise than sent",
+    expected = "the thresholds",
+    check_echo(
+        |e| e.received.thresholds[40] ^= 1,
+        (&kernel_blocks().to_string(), false),
+        ("256", false)
+    )
 );

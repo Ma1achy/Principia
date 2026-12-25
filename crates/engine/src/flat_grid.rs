@@ -47,6 +47,7 @@ use crate::dispatch::validate::check_total_substeps;
 use crate::field::{call_work, FieldError, CHUNK_WORK};
 use crate::first_slice::{narrow, MarchKey};
 use crate::quadtree::QUAD_REDUCTION_SIZE;
+use crate::uniform_echo;
 use crate::variants::{plain_entry, ModuleLoader, SurveyVariant};
 
 /// The quad side `N`, the register's `survey_quad_side`.
@@ -774,11 +775,7 @@ impl Survey {
             );
             self.words_on = false;
             self.uniform = self.uniform.marching_words(false);
-            queue.write_buffer(
-                &self.uniform_buffer,
-                0,
-                &bytes(&uniform_words(&self.uniform)),
-            );
+            self.send(queue, &self.uniform);
         }
     }
 
@@ -860,7 +857,7 @@ impl Survey {
             None => pipelines.get(Which::March(self.integrator))?,
         };
         let u = chunk.applied_to(self.uniform, self.integrator);
-        queue.write_buffer(&self.uniform_buffer, 0, &bytes(&uniform_words(&u)));
+        self.send(queue, &u);
         let marched_list = match index {
             Index::Compacted => &self.list,
             Index::Every => {
@@ -992,23 +989,42 @@ impl Survey {
         read(device, queue, &self.states)
     }
 
-    /// The `SimState` slots' words and, where the word buffer is allocated, the words', in one round trip.
-    pub fn states_and_words(
+    /// Writes the uniform `u` into the buffer every entry binds.
+    pub fn send(&self, queue: &wgpu::Queue, u: &SurveyUniforms) {
+        queue.write_buffer(&self.uniform_buffer, 0, &bytes(&uniform_words(u)));
+    }
+
+    /// Writes `words` over the uniform as they are: a control's fault, a value at another's offset.
+    #[cfg(feature = "controls")]
+    pub fn send_words(&self, queue: &wgpu::Queue, words: &[u32; 16]) {
+        queue.write_buffer(&self.uniform_buffer, 0, &bytes(words));
+    }
+
+    /// The march as its last round left it: the uniforms the device received ([`crate::uniform_echo`]), the `SimState`
+    /// slots' words and, where the word buffer is allocated, the words', in one round trip.
+    pub fn read_landing(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-    ) -> Result<(Vec<u32>, Option<Vec<u32>>), ComputeError> {
-        let mut buffers = vec![&self.states];
+        echo: &uniform_echo::Pass,
+    ) -> Result<Landing, ComputeError> {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let received = echo.record(device, &mut encoder, &self.uniform_buffer, &self.thresholds)?;
+        let mut buffers = vec![&received, &self.states];
         buffers.extend(self.words_on.then_some(&self.words));
-        let encoder = device.create_command_encoder(&Default::default());
         let sections = Readback::whole(device, &buffers)
             .read_after(queue, encoder)
             .wait(device)?;
         let mut sections = sections.into_iter();
-        let states = sections
-            .next()
-            .ok_or_else(|| ComputeError("a readback with no sections".into()))?;
-        Ok((states, sections.next()))
+        let (Some(received), Some(states)) = (sections.next(), sections.next()) else {
+            return Err(ComputeError("a readback with sections missing".into()));
+        };
+        Ok(Landing {
+            uniforms: uniform_echo::Words::of_device(&received)
+                .ok_or_else(|| ComputeError("the uniform echo's words are short".into()))?,
+            states,
+            words: sections.next(),
+        })
     }
 
     /// The marks' words ([`kernel::stage::survey::mark_words`] a slot): the carried states and where each march stopped.
@@ -1091,6 +1107,17 @@ impl Survey {
             .checkered(checker);
         Ok(())
     }
+}
+
+/// What [`Survey::read_landing`] reads back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Landing {
+    /// The march's uniforms as the device received them.
+    pub uniforms: uniform_echo::Words,
+    /// The `SimState` slots' words.
+    pub states: Vec<u32>,
+    /// The word buffer's, where it is allocated.
+    pub words: Option<Vec<u32>>,
 }
 
 /// A chunk: at most `intervals` intervals, ended at the first landing past `work` units of work, `work` at most

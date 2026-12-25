@@ -97,7 +97,9 @@ impl Kept for Outside {
             return Ok(None);
         }
         let (outcomes, records) = (self.outcomes.clone(), self.records.clone());
-        let stored = self.marcher.stored_on(landing, outcomes, records)?;
+        let mut stored = self.marcher.stored_on(landing, outcomes, records)?;
+        // Nothing marched, so no march received a uniform.
+        stored.echo = None;
         check_steps(&self.sim, &stored.read)?;
         Ok(Some(stored))
     }

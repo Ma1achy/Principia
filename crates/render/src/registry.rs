@@ -236,6 +236,8 @@ pub const VALUE_RAMP: &str = "value_ramp";
 pub const FIELD_STYLES: &str = "field_styles";
 /// See [`PASS_THROUGH`].
 pub const SITE_BLEND: &str = "site_blend";
+/// The debug view that draws a march's uniforms ([`crate::uniform_echo`]).
+pub const UNIFORM_ECHO: &str = "debug/checks/uniform_echo";
 
 /// The debug catalogue's generated views, by field: the registry's entries under [`GENERATED_DIR`].
 #[derive(Clone, Debug, PartialEq)]

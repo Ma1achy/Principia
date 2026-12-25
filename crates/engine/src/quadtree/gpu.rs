@@ -46,15 +46,18 @@ use crate::flat_grid::{
     cpu_rounds, cpu_rounds_on, survey_uniforms, Chunk, CpuSurvey, FlatGrid, Index, Slots, Survey,
     SurveyModes,
 };
+use crate::uniform_echo::{Echo, Pass, Words};
 use crate::variants::{plain_lane, ModuleLoader};
 
 /// The survey's slots after their march, every sample in slot order.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Marched {
     /// [`state_words`] a slot.
     pub states: Vec<u32>,
     /// Four words a slot.
     pub words: Vec<u32>,
+    /// The march's uniforms as what ran it received them.
+    pub uniforms: Words,
 }
 
 /// What marches a quad's survey slots: the survey on a device ([`OnGpu`]) or its lanes on the host ([`OnCpu`]).
@@ -129,6 +132,7 @@ pub struct OnGpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipelines: Arc<SurveyModes>,
+    echo: Arc<Pass>,
 }
 
 impl OnGpu {
@@ -144,6 +148,7 @@ impl OnGpu {
             device: device.clone(),
             queue: queue.clone(),
             pipelines: Arc::new(SurveyModes::new(device, wgsl, modules)?),
+            echo: Arc::default(),
         })
     }
 
@@ -162,12 +167,19 @@ fn marched(
     survey: &Survey,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    echo: &Pass,
 ) -> Result<Marched, FieldError> {
-    let (states, words) = survey
-        .states_and_words(device, queue)
+    let landing = survey
+        .read_landing(device, queue, echo)
         .map_err(|e| FieldError::Readback(e.0))?;
-    let words = words.ok_or_else(|| FieldError::Readback("the survey kept no words".into()))?;
-    Ok(Marched { states, words })
+    let words = landing
+        .words
+        .ok_or_else(|| FieldError::Readback("the survey kept no words".into()))?;
+    Ok(Marched {
+        states: landing.states,
+        words,
+        uniforms: landing.uniforms,
+    })
 }
 
 impl SurveyRun for OnGpu {
@@ -200,7 +212,7 @@ impl SurveyRun for OnGpu {
         if stopped {
             return Ok(None);
         }
-        marched(&survey, &self.device, &self.queue).map(Some)
+        marched(&survey, &self.device, &self.queue, &self.echo).map(Some)
     }
 
     fn keep(
@@ -217,6 +229,7 @@ impl SurveyRun for OnGpu {
             device: self.device.clone(),
             queue: self.queue.clone(),
             pipelines: Arc::clone(&self.pipelines),
+            echo: Arc::clone(&self.echo),
             survey,
             slots: slots.len(),
         }))
@@ -228,6 +241,7 @@ struct KeptOnGpu {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pipelines: Arc<SurveyModes>,
+    echo: Arc<Pass>,
     survey: Survey,
     slots: usize,
 }
@@ -261,7 +275,7 @@ impl KeptRun for KeptOnGpu {
         if stopped {
             return Ok(None);
         }
-        marched(&self.survey, &self.device, &self.queue).map(Some)
+        marched(&self.survey, &self.device, &self.queue, &self.echo).map(Some)
     }
 
     fn bytes(&self) -> usize {
@@ -312,6 +326,7 @@ impl SurveyRun for OnCpu {
         Ok((!stopped).then_some(Marched {
             states: b.states,
             words: b.words,
+            uniforms: Words::of_survey(&u, &key.loop_values.thresholds),
         }))
     }
 
@@ -379,6 +394,7 @@ impl KeptRun for KeptOnCpu {
         Ok((!stopped).then(|| Marched {
             states: self.buffers.states.clone(),
             words: self.buffers.words.clone(),
+            uniforms: Words::of_survey(&u, &self.thresholds),
         }))
     }
 
@@ -689,7 +705,7 @@ impl Kept for SurveyKept {
             Some(k) => self.marcher.stored_on(k, outcomes, records)?,
             None => self.marcher.stored(outcomes, records)?,
         };
-        Ok(Some(stored))
+        Ok(Some(echoed(stored, &key, marched.uniforms)))
     }
 
     fn texels(&self) -> &[u32] {
@@ -706,6 +722,17 @@ impl Kept for SurveyKept {
             + self.texels.capacity() * size_of::<u32>()
             + self.run.bytes()
             + self.stashed()
+    }
+}
+
+/// `stored` with the uniforms of the survey that marched it: `key`'s, and `received`, what ran it was given.
+fn echoed(stored: Stored, key: &MarchKey, received: Words) -> Stored {
+    Stored {
+        echo: Some(Arc::new(Echo {
+            sent: Words::of_key(key),
+            received,
+        })),
+        ..stored
     }
 }
 
@@ -805,7 +832,8 @@ impl<R: SurveyRun> FieldBackend for SurveyField<R> {
                 ic: *descriptor,
             });
         }
-        marcher.stored(outcomes, records).map(Some)
+        let stored = marcher.stored(outcomes, records)?;
+        Ok(Some(echoed(stored, &key, marched.uniforms)))
     }
 
     fn kept(

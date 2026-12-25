@@ -46,6 +46,7 @@ use kernel::chart::Latent;
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::driver::carried::Carried;
+use kernel::driver::march::LoopUniforms;
 use kernel::regularisation::heggie::{HgParams, DEFAULT_TIME};
 use kernel::regularisation::sync::{boundary_at_or_before, delta_sync};
 use kernel::stage::decode::DecodeOut;
@@ -53,6 +54,7 @@ use render::colour::outcome::{shown, Shown, Swatch, K, SWATCHES};
 
 use crate::contract::sim_config::SimConfig;
 use crate::first_slice::{narrow, uniforms_for, MarchKey, Quad};
+use crate::uniform_echo;
 
 pub mod chart;
 pub mod chazy;
@@ -503,6 +505,7 @@ impl FieldBackend for Cpu {
         let marcher = Marcher::new(sim, size, true)?
             .at_copy(copy)
             .at_landing(landing)?;
+        let echo = marcher.echo(marcher.top());
         let Some((outcomes, records, read)) = self.copies_with(pool, marcher, 0, Some(cancel))?
         else {
             return Ok(None);
@@ -512,6 +515,7 @@ impl FieldBackend for Cpu {
             records,
             read,
             steps: None,
+            echo: Some(echo),
         };
         check_steps(sim, &stored.read)?;
         Ok(Some(stored))
@@ -559,12 +563,17 @@ impl Cpu {
         size: [usize; 2],
         word: bool,
     ) -> Result<Stored, FieldError> {
+        let echo = {
+            let marcher = Marcher::new(sim, size, word)?;
+            marcher.echo(marcher.top())
+        };
         let (outcomes, records, read) = self.copies_on(pool, sim, size, word, 0)?;
         Ok(Stored {
             field: Field { size, outcomes },
             records,
             read,
             steps: None,
+            echo: Some(echo),
         })
     }
 
@@ -630,7 +639,11 @@ impl Cpu {
         size: [usize; 2],
         e: u32,
     ) -> Result<Supersampled, FieldError> {
-        let (outcomes, records, read) = self.copies_on(pool, sim, size, true, e)?;
+        let marcher = Marcher::new(sim, size, true)?;
+        let echo = marcher.echo(marcher.top());
+        let (outcomes, records, read) = self
+            .copies_with(pool, marcher, e, None)?
+            .expect("a march with no cancellation runs to its end");
         check_steps(sim, &read)?;
         Ok(Supersampled {
             copies: e,
@@ -638,6 +651,7 @@ impl Cpu {
             outcomes,
             records,
             read,
+            echo,
         })
     }
 }
@@ -949,6 +963,7 @@ impl Marcher {
             records,
             read,
             steps: None,
+            echo: Some(self.echo(landing)),
         })
     }
 
@@ -959,16 +974,20 @@ impl Marcher {
         outcomes: Vec<Outcome>,
         records: Vec<Record>,
     ) -> Result<Stored, FieldError> {
-        let read = self.read();
-        error::check_horizon_steps(self.horizon, read.horizon_steps)?;
-        Ok(Stored {
-            field: Field {
-                size: self.quad.size,
-                outcomes,
-            },
-            records,
-            read,
-            steps: None,
+        self.stored_on(self.top(), outcomes, records)
+    }
+
+    /// The uniforms of this march to landing `landing`: the key's, and what its samples' loops are handed.
+    pub fn echo(&self, landing: u32) -> std::sync::Arc<uniform_echo::Echo> {
+        let (radius, stop) = (self.key.radius, self.key.stop_on_escape);
+        let sent = LoopUniforms {
+            landings: landing,
+            ..self.key.loop_uniforms()
+        };
+        let received = self.grid.with_top(landing).values;
+        std::sync::Arc::new(uniform_echo::Echo {
+            sent: uniform_echo::Words::of_loop(&sent, radius, stop),
+            received: uniform_echo::Words::of_loop(&received, radius, stop),
         })
     }
 }

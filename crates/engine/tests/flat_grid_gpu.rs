@@ -2590,6 +2590,58 @@ mod quad_source {
         );
     }
 
+    /// Pass criteria, written before the run: the root quad marched on the device from 0 to landing 16, and kept on it
+    /// to landings 1, 16 and then the horizon, carries an echo whose every value the device received as the CPU sent
+    /// it, bit for bit, and as the CPU's own march to that landing holds it. Control: the field marching every quad to
+    /// the horizon, whose device received the horizon's landings.
+    fn check_echo(field: impl Fn(OnGpu) -> SurveyField<OnGpu>) {
+        let on_gpu = field_with(field);
+        let request = request_at(&Threaded::with_workers(std::sync::Arc::new(Cpu), 1), None);
+        let (sim, size) = (request.sim.clone(), [N, N]);
+        let cancel = engine::field::Cancel::new();
+        let check = |how: &str, landing: Option<u32>, got: Option<engine::field::Stored>| {
+            let got = got.expect("a march nothing cancelled").echo;
+            let got = got.expect("a march on the device echoes its uniforms");
+            let cpu = Cpu
+                .stored_at(&sim, size, 0, landing, &cancel)
+                .unwrap_or_else(|e| panic!("{e}"))
+                .expect("a march nothing cancelled")
+                .echo
+                .expect("the CPU's march echoes its uniforms");
+            assert_eq!(
+                got.received, cpu.sent,
+                "{how} at {landing:?}: the device received other values than the CPU's"
+            );
+            assert!(
+                got.agrees(),
+                "{how} at {landing:?}: received otherwise than sent"
+            );
+        };
+        let mut kept = on_gpu
+            .kept(&sim, size, 0)
+            .expect("the survey keeps its march")
+            .unwrap_or_else(|e| panic!("{e}"));
+        for landing in [Some(1), Some(LANDING), None] {
+            let got = kept.to(landing, &cancel).unwrap_or_else(|e| panic!("{e}"));
+            check("kept", landing, got);
+        }
+        let from_zero = on_gpu.stored_at(&sim, size, 0, Some(LANDING), &cancel);
+        let from_zero = from_zero.unwrap_or_else(|e| panic!("{e}"));
+        check("from 0", Some(LANDING), from_zero);
+    }
+
+    #[test]
+    fn a_gpu_quad_echoes_the_cpus_uniforms() {
+        check_echo(SurveyField::new);
+    }
+
+    validation::negative_control!(
+        a_gpu_quad_echoes_the_cpus_uniforms,
+        "the GPU's field marching every quad to the horizon",
+        expected = "the device received other values than the CPU's",
+        check_echo(|run| { SurveyField::faulty(run, engine::quadtree::gpu::Fault::IgnoreLanding) })
+    );
+
     /// Pass criteria, written before the run: the root quad kept on the device, landing 1 whole, then landings 2 to 8
     /// checkered ([`engine::checkerboard::Checker`] of the root at each): every texel's record is the device's own march
     /// from 0 bit for bit at the landing its phase puts it on (the landing on its phase, the one before off it). The

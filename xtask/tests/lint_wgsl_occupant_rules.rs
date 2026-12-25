@@ -22,10 +22,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use validation::negative_control;
 use xtask::lint_wgsl::{
-    accessors, check, check_fragment, check_fragment_after, check_occupant_after, excepted, lint,
-    occupancy, projection, uniform_block, view_context, Occupancy, Rule, DEBUG_OCCUPANTS,
-    DEBUG_VIEWS, EXCEPTIONS, GENERATED, LIB_FILES, OCCUPANT_DIR, PRELUDE, READ_SIDE_FILE,
-    REDUCTION_VIEWS, RUNTIME_DEBUG, RUNTIME_DIR, SOURCE_DIR, STAIN_DIR,
+    accessors, check, check_fragment, check_fragment_after, check_occupant_after, excepted,
+    lane_blocks, lint, occupancy, projection, uniform_block, view_context, Occupancy, Rule,
+    DEBUG_OCCUPANTS, DEBUG_VIEWS, EXCEPTIONS, GENERATED, LIB_FILES, OCCUPANT_DIR, PRELUDE,
+    READ_SIDE_FILE, REDUCTION_VIEWS, RUNTIME_DEBUG, RUNTIME_DIR, SOURCE_DIR, STAIN_DIR,
 };
 
 /// The fixtures' directory.
@@ -450,7 +450,8 @@ fn check_exceptions(exceptions: &[(&str, Rule)]) {
             let source = read(&root.join(&rel));
             let occupancy = occupancy(&rel).expect("an occupant");
             let prefix_text = format!(
-                "{context}{}{}",
+                "{context}{}{}{}",
+                lane_blocks(&context, &source),
                 projection(&source).unwrap_or_else(|e| panic!("{e}")),
                 uniform_block(&source).unwrap_or_else(|e| panic!("{e}"))
             );
