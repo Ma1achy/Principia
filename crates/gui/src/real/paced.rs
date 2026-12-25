@@ -122,4 +122,8 @@ impl<S: QuadSource> QuadSource for Paced<S> {
     fn marched(&mut self) -> MarchCount {
         self.inner.marched()
     }
+
+    fn checkers(&self) -> bool {
+        self.inner.checkers()
+    }
 }

@@ -48,7 +48,7 @@ pub struct SimConfig {
     /// The escape rule and whether the first escape label stops the march.
     pub escape: Escape,
     /// The quality settings (§6). Not every quality field is sim-key: `tau`, `render_scale`, `lock_to_native`,
-    /// `MAX_REL_DEPTH` and `checkerboard_mode` invalidate nothing.
+    /// `MAX_REL_DEPTH` and `checkerboard` invalidate nothing.
     pub quality: Quality,
 }
 
@@ -56,7 +56,8 @@ impl SimConfig {
     /// What a march is keyed on: this config with the fields the march never reads reset. They are the slice frame, which
     /// only says how the plane's basis was reached; the lock, which moves no start; and the quality group: `tau`,
     /// which the footprint resolve reads after the march; the spread-copy add-on, which is the copy count, each copy its
-    /// own entry; and the FTLE add-on, which no march reads yet. Every cache of a march compares and keys through this,
+    /// own entry; the FTLE add-on, which no march reads yet; and the checkerboard, which chooses the landing each texel
+    /// shows and never what a record holds there. Every cache of a march compares and keys through this,
     /// never through the whole config: a `tau` edit or an add-on toggled would march every quad again for the same
     /// records. The change that marches the shadow must key the FTLE add-on here.
     pub fn keyed(&self) -> SimConfig {
@@ -872,6 +873,9 @@ pub struct Quality {
     /// The Potato and Low tiers' "FTLE" add-on: the Benettin shadow on, where the tier alone has it off. Read under
     /// those two tiers only; the tier stays selected.
     pub ftle: bool,
+    /// When the live set marches half its texels a landing (`crate::checkerboard`). No march record depends on it, so
+    /// [`SimConfig::keyed`] resets it: a change marches nothing.
+    pub checkerboard: Checkerboard,
 }
 
 impl Default for Quality {
@@ -880,6 +884,38 @@ impl Default for Quality {
             tau: REFINE_TAU.number(),
             spread_copy: false,
             ftle: false,
+            checkerboard: Checkerboard::default(),
+        }
+    }
+}
+
+/// The checkerboard's three states (checkerboard contract §3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Checkerboard {
+    /// Whenever the playhead plays forward, with the camera moving or still.
+    #[default]
+    Permanent,
+    /// Only while the playhead plays forward under a moving camera: static playback is drawn whole.
+    MotionOnly,
+    /// Never.
+    Off,
+}
+
+impl Checkerboard {
+    /// Every state, the default first.
+    pub const ALL: [Checkerboard; 3] = [
+        Checkerboard::Permanent,
+        Checkerboard::MotionOnly,
+        Checkerboard::Off,
+    ];
+
+    /// The state's name as the Run window shows it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Checkerboard::Permanent => "Permanent",
+            Checkerboard::MotionOnly => "Motion only",
+            Checkerboard::Off => "Off",
         }
     }
 }

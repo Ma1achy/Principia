@@ -143,7 +143,7 @@ pub(crate) const KEY_ONLY: [SimEdit; 3] = [
 ];
 
 /// Every edit of the sim config no march reads.
-pub(crate) const UNREAD: [SimEdit; 5] = [
+pub(crate) const UNREAD: [SimEdit; 6] = [
     ("the lock", |s| {
         s.lock.locked = true;
         s.lock.z_locked = s.plane.z0;
@@ -155,6 +155,10 @@ pub(crate) const UNREAD: [SimEdit; 5] = [
     ("tau", |s| s.quality.tau *= 0.5),
     ("the spread copy", |s| s.quality.spread_copy = true),
     ("the FTLE add-on", |s| s.quality.ftle = true),
+    // How a quad is marched to its records, not what they are: a quad held whole is served under any setting.
+    ("the checkerboard", |s| {
+        s.quality.checkerboard = engine::contract::sim_config::Checkerboard::Off
+    }),
 ];
 
 /// The edits that move the view on the plane it is on.

@@ -17,11 +17,15 @@
 //! - Two paints of one view in one pass, each at its own placement, equal two views' paints of the same field at those
 //!   placements, byte for byte (`stain_view_paints_two_placements_as_two_views_do`), and the one view uploaded the
 //!   records once (`stain_view_paints_two_placements_from_one_upload`).
+//! - Under a hold (`StainView::set_hold`), a texel kept shows the colour it was last shaded with, whatever its record and
+//!   its neighbours' now hold, and a fresh or behind texel its new record's colour, every 8-bit code exactly
+//!   (`stale_reconstruction_keeps_each_held_texels_own_colour`): the reconstruction reads the texel's own last colour
+//!   and nothing else.
 //! - Blurred, a field of two copies is each copy blurred on the CPU in linear light, reads past a copy's own edge
 //!   clamped to it, and the two averaged, within 2 codes a channel on both targets: a code for the two 8-bit stores
 //!   between the passes, one for the average's (`stain_view_blurs_each_copy`).
 //!
-//! Each test registers its negative control (R-176), which breaks its property and shows the check fails.
+//! Each test registers its negative control, which breaks its property and shows the check fails.
 
 use render::colour::outcome::{self, Shown};
 use render::headless::{read_back, Image, Target};
@@ -857,4 +861,76 @@ negative_control!(
     "a valid flat colour in the node instead: the picture changes",
     expected = "the picture changed",
     check_broken(true)
+);
+
+// ── The hold: a kept texel shows its own last colour ─────────────────────────────────────────────────────────────
+
+/// The class of sample `i` in the hold test: half the texels kept on a checkerboard, the rest fresh, but for the
+/// first row's last two, a landing behind.
+fn hold_class(i: u32) -> u8 {
+    let (x, y) = (i % W, i / W);
+    if y == 0 && x >= W - 2 {
+        render::pipeline_cache::HOLD_BEHIND as u8
+    } else if (x + y) % 2 == 1 {
+        render::pipeline_cache::HOLD_KEPT as u8
+    } else {
+        render::pipeline_cache::HOLD_FRESH as u8
+    }
+}
+
+/// The field drawn once, then its records replaced by others whose every sample is another state (each kept texel and
+/// all its neighbours poisoned) and drawn again under the hold of [`hold_class`] (none with `held` false, the
+/// control's): every kept texel shows the colour it was drawn with the first time, and every fresh and behind texel the
+/// new records' colour.
+fn check_hold(held: bool) {
+    let h = gpu();
+    let first = records(false);
+    let swatches = outcome::defaults();
+    let (mut v, _) = view(&h, wgpu::TextureFormat::Rgba8Unorm, &first);
+    v.render(W * PX, H * PX).unwrap_or_else(|e| panic!("{e}"));
+    let n = W * H;
+    let grid = Grid::new([n, 1], 1, 0, 1).unwrap_or_else(|e| panic!("{e}"));
+    let mut set = Synthetic::flat(grid, 0);
+    for i in 0..n {
+        let (state, detail) = state_detail((i + 3) % n);
+        set.sample(i).state(state).detail(detail).times(40, 0);
+    }
+    let second = set.bytes();
+    v.set_records(Records {
+        simstate: &second.simstate,
+        word: &second.word,
+        ic: &second.ic,
+        steps: None,
+    })
+    .unwrap_or_else(|e| panic!("{e}"));
+    let classes: Vec<u8> = (0..n).map(hold_class).collect();
+    v.set_hold(held.then_some((&classes[..], Some(INPUTS))))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let image = v.render(W * PX, H * PX).unwrap_or_else(|e| panic!("{e}"));
+    let bad = differing(&image, |x, y| {
+        let i = sample_at(x, y);
+        if u32::from(hold_class(i)) == render::pipeline_cache::HOLD_KEPT {
+            cpu_palette(i, &swatches)
+        } else {
+            cpu_palette((i + 3) % n, &swatches)
+        }
+    });
+    assert!(
+        bad.is_empty(),
+        "a texel shows another colour than its own (kept: its last; else its new record's) at {} pixels, first {:?}",
+        bad.len(),
+        &bad[..bad.len().min(4)]
+    );
+}
+
+#[test]
+fn stale_reconstruction_keeps_each_held_texels_own_colour() {
+    check_hold(true);
+}
+
+negative_control!(
+    stale_reconstruction_keeps_each_held_texels_own_colour,
+    "no hold: every texel shaded from the new records",
+    expected = "a texel shows another colour than its own",
+    check_hold(false)
 );

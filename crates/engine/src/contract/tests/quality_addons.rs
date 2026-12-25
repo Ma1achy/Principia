@@ -1,18 +1,20 @@
-//! The Potato and Low tiers' add-ons, `quality.spread_copy` and `quality.ftle`, on the sim key.
+//! The Potato and Low tiers' add-ons, `quality.spread_copy` and `quality.ftle`, and the checkerboard's states,
+//! `quality.checkerboard`, on the sim key.
 //!
 //! - `addons_on_the_sim_key`: each add-on changes the `SimConfig` and its canonical text, and the ViewState record
 //!   carries it through an export and a restore. Controls: a restore that drops the quality group; a record whose
 //!   quality group is written at its default.
-//! - `addons_on_the_quad_key`: neither add-on changes any copy's quad key, since no march reads them (spread copy is
-//!   the copy count, each copy its own key), and copy 1 is a key apart from copy 0. Control: a key that keeps the
+//! - `addons_on_the_quad_key`: no add-on and no checkerboard state changes any copy's quad key, since no march reads
+//!   them (spread copy is the copy count, each copy its own key; the checkerboard picks a texel's landing, never its
+//!   record), so a change of the setting invalidates no quad, and copy 1 is a key apart from copy 0. Control: a key that keeps the
 //!   quality group.
 
 use crate::contract::canonical;
 #[cfg(feature = "controls")]
 use crate::contract::keys::SimKey;
 use crate::contract::sim_config::{
-    Chart, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane, Quality, SimConfig,
-    Slice, SliceFrame, Window, Z_Q3,
+    Chart, Checkerboard, Collision, Horizon, Integrator, KernelVariant, Links, Lock, Plane,
+    Quality, SimConfig, Slice, SliceFrame, Window, Z_Q3,
 };
 use crate::contract::view_state::{export, restore};
 use crate::quadtree::cache::{QuadKey, Source};
@@ -50,8 +52,8 @@ fn sim(quality: Quality) -> SimConfig {
     }
 }
 
-/// Each add-on alone, with its name.
-fn each() -> [(&'static str, Quality); 2] {
+/// Each add-on alone, and each checkerboard state past the default, with its name.
+fn each() -> [(&'static str, Quality); 4] {
     [
         (
             "spread copy",
@@ -64,6 +66,20 @@ fn each() -> [(&'static str, Quality); 2] {
             "FTLE",
             Quality {
                 ftle: true,
+                ..Quality::default()
+            },
+        ),
+        (
+            "checkerboard motion only",
+            Quality {
+                checkerboard: Checkerboard::MotionOnly,
+                ..Quality::default()
+            },
+        ),
+        (
+            "checkerboard off",
+            Quality {
+                checkerboard: Checkerboard::Off,
                 ..Quality::default()
             },
         ),
@@ -125,7 +141,7 @@ fn shipped(anchor: &SimConfig, copy: u32) -> QuadKey {
     QuadKey::of_copy(anchor, &Quad::root(16), Source::cpu(), copy)
 }
 
-/// Neither add-on changes a copy's quad key, and copy 1 is keyed apart from copy 0.
+/// No add-on or checkerboard state changes a copy's quad key, and copy 1 is keyed apart from copy 0.
 fn check_quad_key(key: &KeyOf) {
     let off = sim(Quality::default());
     for (name, quality) in each() {

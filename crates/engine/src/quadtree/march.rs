@@ -207,7 +207,7 @@ mod threaded {
     use super::super::cache::{Cost, QuadKey};
     use super::super::device::Device;
     use super::super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
-    use super::shelf::{guarded, ready, Job, Ready, Shelf, Timer};
+    use super::shelf::{guarded, ready, Job, Ready, Shelf, Stood, Timer};
     use super::{take, Faults};
     use crate::field::{Cancel, FieldBackend};
     use crate::field_service::{job_body, Body, JobError};
@@ -381,6 +381,11 @@ mod threaded {
         fn marched(&mut self) -> MarchCount {
             self.shared.lock().shelf.marched()
         }
+
+        /// A kept march holds the off phase; one marched from 0 splices the landing before into it.
+        fn checkers(&self) -> bool {
+            true
+        }
     }
 
     impl Drop for Threaded {
@@ -437,7 +442,7 @@ mod threaded {
             }
         };
         let k = kept.as_mut().expect("a kept march");
-        let (from, to) = (k.stands(), landing.unwrap_or(k.top()));
+        let (before, to) = (Stood::of(k.as_ref()), landing.unwrap_or(k.top()));
         timer.before_ms = shared
             .lock()
             .shelf
@@ -454,7 +459,7 @@ mod threaded {
                 st.shelf.weigh(&slot, bytes, timer.cost());
                 // Counted only when it lands: a cancelled march reached no landing worth showing.
                 if stored.is_some() {
-                    st.shelf.count_landed(job, k.as_ref(), from, to);
+                    st.shelf.count_landed(job, k.as_ref(), &before, to);
                 }
                 Ok(stored.map(Body::Stored))
             }

@@ -132,12 +132,56 @@ fn inputs(record: &Record) -> Inputs {
 /// The Chazy lane of `bytes`' samples, in their order: [`read`] over the elements at the ledger's offsets, split over
 /// the cores. Not on the shared pool: its workers may be marching, and the frame waits for this.
 ///
-/// `before` holds the same samples at the previous playhead, which says whose class changed since: samples that started
-/// elsewhere compare with nothing, so it is ignored where its starts differ.
+/// `before` holds the same samples at the previous playhead, which says whose class changed since.
 pub fn lane(bytes: &RecordBytes, before: Option<&RecordBytes>) -> Vec<u8> {
-    let before = before.filter(|b| same_starts(bytes, b));
+    let before = Before {
+        playhead: before,
+        ..Before::default()
+    };
+    lane_since(bytes, &before)
+}
+
+/// The same samples at the playheads a picture is compared with: samples that started elsewhere compare with nothing, so
+/// one whose starts differ is ignored.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Before<'a> {
+    /// At the playhead before the picture's.
+    pub playhead: Option<&'a RecordBytes>,
+    /// At the playhead before the landing the samples of `late` stand on.
+    pub late_playhead: Option<&'a RecordBytes>,
+    /// The samples whose records stand a landing behind the picture (`crate::checkerboard`), one copy's: every copy of a
+    /// sample stands on one landing. Empty for a whole picture.
+    pub late: &'a [bool],
+}
+
+/// `before`'s elements beside a picture's own.
+struct Held<'a> {
+    playhead: Option<&'a [SimBytes]>,
+    late_playhead: Option<&'a [SimBytes]>,
+    late: &'a [bool],
+}
+
+impl Held<'_> {
+    /// Sample `i` at the playhead it is compared with.
+    fn at(&self, i: usize) -> Option<&SimBytes> {
+        let late = !self.late.is_empty() && self.late[i % self.late.len()];
+        let held = if late {
+            self.late_playhead
+        } else {
+            self.playhead
+        };
+        held.map(|h| &h[i])
+    }
+}
+
+/// [`lane`] of a picture whose samples stand on two landings, each compared with the playhead before its own.
+pub fn lane_since(bytes: &RecordBytes, before: &Before) -> Vec<u8> {
     let sims = elements_of(&bytes.simstate);
-    let held = before.map(|b| elements_of(&b.simstate));
+    let held = Held {
+        playhead: same_samples(bytes, before.playhead),
+        late_playhead: same_samples(bytes, before.late_playhead),
+        late: before.late,
+    };
     let ics = bytes.ic.as_chunks::<{ size_of::<ICDescriptor>() }>().0;
     let cores = if cfg!(target_arch = "wasm32") {
         1
@@ -146,7 +190,7 @@ pub fn lane(bytes: &RecordBytes, before: Option<&RecordBytes>) -> Vec<u8> {
     };
     let part = sims.len().div_ceil(cores).max(CHUNK);
     if sims.len() <= part {
-        return elements(sims, held, ics);
+        return elements(sims, 0, &held, ics);
     }
     std::thread::scope(|s| {
         let parts: Vec<_> = sims
@@ -154,8 +198,8 @@ pub fn lane(bytes: &RecordBytes, before: Option<&RecordBytes>) -> Vec<u8> {
             .zip(ics.chunks(part))
             .enumerate()
             .map(|(k, (sims, ics))| {
-                let held = held.map(|h| &h[k * part..k * part + sims.len()]);
-                s.spawn(move || elements(sims, held, ics))
+                let held = &held;
+                s.spawn(move || elements(sims, k * part, held, ics))
             })
             .collect();
         parts
@@ -175,9 +219,11 @@ fn elements_of(simstate: &[u8]) -> &[SimBytes] {
     simstate.as_chunks().0
 }
 
-/// Whether two playheads' records are the same samples: the same starts, in the same order.
-fn same_starts(a: &RecordBytes, b: &RecordBytes) -> bool {
-    a.ic == b.ic && a.simstate.len() == b.simstate.len()
+/// `other`'s elements where its records are the same samples as `bytes`': the same starts, in the same order.
+fn same_samples<'a>(bytes: &RecordBytes, other: Option<&'a RecordBytes>) -> Option<&'a [SimBytes]> {
+    other
+        .filter(|o| o.ic == bytes.ic && o.simstate.len() == bytes.simstate.len())
+        .map(|o| elements_of(&o.simstate))
 }
 
 /// What the classifier reads of the stored elements `sim` and `ic`.
@@ -207,13 +253,14 @@ fn stored_inputs(sim: &SimBytes, ic: &IcBytes) -> Inputs {
     }
 }
 
-/// The lane elements of the samples whose stored elements are `sims` and `ics`, and were `before` at the previous
-/// playhead.
-fn elements(sims: &[SimBytes], before: Option<&[SimBytes]>, ics: &[IcBytes]) -> Vec<u8> {
+/// The lane elements of the samples from `first` on, whose stored elements are `sims` and `ics` and were `before`'s.
+fn elements(sims: &[SimBytes], first: usize, before: &Held, ics: &[IcBytes]) -> Vec<u8> {
     let samples = sims.iter().zip(ics).enumerate().map(|(k, (sim, ic))| {
         let now = stored_inputs(sim, ic);
         now.marched().then(|| Chazy {
-            changed: before.map(|b| stored_inputs(&b[k], ic).coarse() != now.coarse()),
+            changed: before
+                .at(first + k)
+                .map(|b| stored_inputs(b, ic).coarse() != now.coarse()),
             ..now.read()
         })
     });

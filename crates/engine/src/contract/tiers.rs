@@ -191,6 +191,7 @@ pub const TIERS: Table = Table {
             tau: Physics,
             spread_copy: Physics,
             ftle: Physics,
+            checkerboard: Physics,
         }),
     }),
     render: rows!(RenderState {

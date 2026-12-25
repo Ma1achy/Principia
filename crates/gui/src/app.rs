@@ -158,6 +158,11 @@ pub struct App<S: EngineSide> {
     pub present: bool,
     /// An image export asked for and not yet given to the paint callback's slot.
     pub(crate) pending_png: Option<windows::export::Act>,
+    /// Whether the last frame painted the figure shown, where a waiting export is taken.
+    figure_shown: bool,
+    /// The control's: the figure counted as shown before its failure is checked.
+    #[cfg(test)]
+    pub(crate) shown_on_failure: bool,
     /// The export the figure's paint callback runs on the next frame that is rendered, and the note it leaves.
     pub(crate) png: Arc<std::sync::Mutex<PngSlot>>,
     /// F3's fill as each load set it, undone and redone with the load's history entry.
@@ -296,6 +301,9 @@ impl<S: EngineSide> App<S> {
             save_failed: false,
             present: false,
             pending_png: None,
+            figure_shown: false,
+            #[cfg(test)]
+            shown_on_failure: false,
             png: Default::default(),
             fills: Fills::default(),
             held_log: Vec::new(),
@@ -987,7 +995,12 @@ impl<S: EngineSide> App<S> {
         {
             self.view.transport.playing = false;
         }
-        let transport = self.view.transport;
+        // An export waiting on the figure holds the playhead until the figure is whole there; only while the figure is
+        // shown, where the export is taken: hidden, it waits without holding playback.
+        let exporting = self.export_waiting() && std::mem::take(&mut self.figure_shown);
+        self.side.exporting(exporting);
+        let mut transport = self.view.transport;
+        transport.playing &= !exporting;
         let playing = Playing {
             transport,
             t: self.snapshot.render.playhead.t,
@@ -2822,6 +2835,10 @@ impl<S: EngineSide> App<S> {
         clear: [u8; 4],
     ) -> bool {
         let frame = crate::share::Frame::of(layout.window, clip, ctx.pixels_per_point());
+        let ready = self.side.whole();
+        if self.pending_png.is_some() && !ready {
+            return true;
+        }
         let job = match self.pending_png.take() {
             Some(windows::export::Act::SavePng {
                 path,
@@ -2859,6 +2876,11 @@ impl<S: EngineSide> App<S> {
             waiting.overlay = self.export_overlay(ctx, layout, clip, waiting.multiple);
         }
         slot.job.is_some()
+    }
+
+    /// Whether an export is asked for and not yet drawn.
+    fn export_waiting(&self) -> bool {
+        self.pending_png.is_some() || self.png.lock().is_ok_and(|slot| slot.job.is_some())
     }
 
     /// Shows the note of an export the paint callback has run since the last frame.
@@ -2961,7 +2983,6 @@ impl<S: EngineSide> App<S> {
         self.side.show_span(drawn.span);
         self.windows.run.marched = self.side.marched();
         self.windows.run.memory = self.side.memory();
-        self.windows.run.checkerboard = crate::side::checkerboard();
     }
 
     /// Asks for the field the Stain page's preview shows, at the preview's own size, and marks it while it is computed.
@@ -2979,7 +3000,8 @@ impl<S: EngineSide> App<S> {
         if let Some(why) = self.side.failure() {
             crate::loading::finished(ctx, "preview");
             show_failure(ctx, "preview failure", rect, why);
-        } else if self.side.computing() {
+        } else if self.side.computing() && !self.view.transport.playing {
+            // Not while playing, as over the figure: a job is always in hand then.
             let fraction = crate::loading::fraction(self.side.progress());
             crate::loading::show(ctx, rect, "preview", "Field", fraction);
         } else {
@@ -2995,6 +3017,13 @@ impl<S: EngineSide> App<S> {
     /// does not hold, then the figure's view with its background. Hidden in Fit, the field is at the view's
     /// square and clipped to it, the window's clear colour around it; present mode is hidden too.
     fn paint_figure(&mut self, ctx: &egui::Context, layout: &Layout, shown: bool) {
+        // Set where the export can be taken, below: a failed or missing figure must not hold the playhead for an export
+        // it cannot take.
+        self.figure_shown = false;
+        #[cfg(test)]
+        if self.shown_on_failure {
+            self.figure_shown = shown;
+        }
         let drawn = layout.drawn(shown, self.view.f3_fill, ctx.pixels_per_point());
         self.follow_figure(ctx, &drawn, shown);
         let background = clear_colour(&ctx.global_style().visuals).to_array();
@@ -3024,6 +3053,7 @@ impl<S: EngineSide> App<S> {
         let Some(canvas) = self.side.figure(drawn.placement) else {
             return;
         };
+        self.figure_shown = shown;
         // The note comes back from the paint callback after this frame: draw one more to show it.
         // A picture the view has left is not the view's: the export waits for its own.
         let export = shown && !self.side.stale();

@@ -535,8 +535,36 @@ pub struct RenderLoop {
     bound: Option<Bound>,
     binds: u64,
     params: BTreeMap<(NodeKey, String), Vec<f64>>,
-    /// The canvas background, linear RGB, the prelude's uniform (R-467 D2; REQ-COL-108): its caller's clear colour.
+    /// The canvas background, linear RGB, the prelude's uniform: its caller's clear colour.
     background: [f32; 3],
+    /// Each texel's class for the hold, sixteen to a word ([`crate::pipeline_cache::STAIN_ENTRY`]), and the hold in
+    /// force: `None` shades every texel.
+    hold_classes: wgpu::Buffer,
+    hold: Option<Hold>,
+}
+
+/// The colour pass's hold (`crate::stain_view::StainView::set_hold`): the layer is kept, not cleared, and only some
+/// texels are shaded, each class in its own pass, so a texel the hold keeps shows the colour it was last shaded with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hold {
+    /// The inputs of the landing before, which the [`crate::pipeline_cache::HOLD_BEHIND`] texels are shaded under;
+    /// `None` where no texel is of that class.
+    pub behind: Option<FrameInputs>,
+}
+
+/// The words of the class buffer of a `width × height` layer.
+fn hold_words(width: u32, height: u32) -> u64 {
+    (u64::from(width) * u64::from(height)).div_ceil(16).max(1)
+}
+
+/// The class buffer of a `width × height` layer on `device`.
+fn hold_buffer(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("stain hold"),
+        size: 4 * hold_words(width, height),
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
 }
 
 impl RenderLoop {
@@ -552,6 +580,7 @@ impl RenderLoop {
         let compositor = Compositor::new(device, target)?;
         let layers = compositor.layers(device, width, height);
         let (prelude, frame) = frame_buffers(device);
+        let hold_classes = hold_buffer(device, width, height);
         Ok(RenderLoop {
             device: device.clone(),
             queue: queue.clone(),
@@ -569,11 +598,13 @@ impl RenderLoop {
             binds: 0,
             params: BTreeMap::new(),
             background: crate::present::canvas_background(),
+            hold_classes,
+            hold: None,
         })
     }
 
     /// Brings the loop back on `device` and `queue` after the device it was made on was lost: the compositor, the
-    /// layers and the frame buffers made again, the cache recovered ([`PipelineCache::recover`]), the sim buffers
+    /// layers, the frame buffers and the hold's classes made again (no hold in force), the cache recovered ([`PipelineCache::recover`]), the sim buffers
     /// forgotten (they belonged to the dead device: set them again). The keys of the nodes turned off.
     pub fn recover(
         &mut self,
@@ -592,6 +623,9 @@ impl RenderLoop {
         self.prelude = prelude;
         self.frame = frame;
         self.projection = projection_buffer(device);
+        // The layers are new: no colour is kept, and the hold's classes go with the lost device's buffer.
+        self.hold_classes = hold_buffer(device, width, height);
+        self.hold = None;
         self.lanes = Lane::ALL.map(|l| l.buffer(device, queue, None));
         self.sim = None;
         self.ic = None;
@@ -648,6 +682,32 @@ impl RenderLoop {
     pub fn set_ic(&mut self, ic: wgpu::Buffer) {
         self.ic = Some(ic);
         self.bound = None;
+    }
+
+    /// Sets the hold the colour pass draws under: `classes` (two bits a texel, sixteen to a word, texel `y · width + x`
+    /// of the layer) and `hold`, or no hold (`None`: every texel shaded, the layer cleared first). Refused for classes
+    /// that are not the layer's size.
+    pub fn set_hold(&mut self, held: Option<(&[u32], Hold)>) -> Result<(), String> {
+        let Some((classes, hold)) = held else {
+            self.hold = None;
+            return Ok(());
+        };
+        let (w, h) = self.layers.size();
+        if classes.len() as u64 != hold_words(w, h) {
+            return Err(format!(
+                "{} words of hold classes for a {w} × {h} layer",
+                classes.len()
+            ));
+        }
+        self.queue
+            .write_buffer(&self.hold_classes, 0, &bytes(classes));
+        self.hold = Some(hold);
+        Ok(())
+    }
+
+    /// The hold in force.
+    pub fn hold(&self) -> Option<Hold> {
+        self.hold
     }
 
     /// Sets `lane` for a stain that reads it, its elements in the records' order; `None` where it is not known.
@@ -723,45 +783,61 @@ impl RenderLoop {
         Ok(())
     }
 
-    /// The colour stage: the stain into the fresh layer, or the layer cleared and why.
+    /// The colour stage: the stain into the fresh layer, or the layer cleared and why. Under a hold the layer is kept,
+    /// the fresh texels shaded under `inputs` and the texels a landing behind in a pass of their own under the hold's.
+    /// Each pass is its own submit: a queue write lands before every pass of the next submit, so the uniforms of two
+    /// passes in one submit would both be the second's.
     fn colour(&mut self, inputs: &FrameInputs) -> Result<(), String> {
         self.cache.poll();
         let drawn = self.bind();
+        let passes: Vec<(FrameInputs, u32)> = match self.hold {
+            None => vec![(*inputs, 0)],
+            Some(hold) => std::iter::once((*inputs, 1))
+                .chain(hold.behind.map(|b| (b, 2)))
+                .collect(),
+        };
+        let load = if self.hold.is_some() {
+            wgpu::LoadOp::Load
+        } else {
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+        };
         let (width, _) = self.layers.size();
-        self.queue.write_buffer(
-            &self.prelude,
-            0,
-            &bytes(&inputs.prelude_words_on(self.background)),
-        );
-        self.queue
-            .write_buffer(&self.frame, 0, &bytes(&inputs.words(width)));
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("colour"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: self.layers.fresh(),
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if let (Ok(()), Some(b)) = (&drawn, &self.bound) {
-                pass.set_pipeline(b.stain.pipeline());
-                for (g, group) in (0u32..).zip(&b.groups) {
-                    pass.set_bind_group(g, group, &[]);
+        for (inputs, pass) in passes {
+            self.queue.write_buffer(
+                &self.prelude,
+                0,
+                &bytes(&inputs.prelude_words_on(self.background)),
+            );
+            self.queue
+                .write_buffer(&self.frame, 0, &bytes(&inputs.words_held(width, pass)));
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            {
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("colour"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: self.layers.fresh(),
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                if let (Ok(()), Some(b)) = (&drawn, &self.bound) {
+                    pass.set_pipeline(b.stain.pipeline());
+                    for (g, group) in (0u32..).zip(&b.groups) {
+                        pass.set_bind_group(g, group, &[]);
+                    }
+                    pass.draw(0..3, 0..1);
                 }
-                pass.draw(0..3, 0..1);
             }
+            self.queue.submit([encoder.finish()]);
         }
-        self.queue.submit([encoder.finish()]);
         drawn
     }
 
@@ -788,7 +864,13 @@ impl RenderLoop {
                 Ok::<_, String>([
                     current.uniform_group(device, &self.prelude),
                     current.sim_group_ic(device, simstate, word.as_ref(), self.ic.as_ref())?,
-                    current.frame_group(device, &self.frame, &self.projection, &self.lanes),
+                    current.frame_group(
+                        device,
+                        &self.frame,
+                        &self.projection,
+                        &self.hold_classes,
+                        &self.lanes,
+                    ),
                 ])
             })??;
             self.binds += 1;

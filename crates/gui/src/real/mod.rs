@@ -7,6 +7,7 @@
 //! nothing does when the stain changes: an edit of the graph draws the same records another way. `field.wgsl` draws
 //! the outcome palette's image of a field with no stain, what the tests hold the outcome stain's picture to.
 
+pub mod held;
 pub mod hover;
 pub mod legend;
 pub mod orbits;
@@ -29,6 +30,7 @@ use engine::contract::stain::chart_position;
 use engine::contract::stain::view::{self, CompileError, FrameInputs, Records, Stain, StainView};
 use engine::field::{measured, Field, FieldBackend, RecordBytes, Stored};
 use engine::render::colour::outcome::{shown, Shown};
+use engine::render::pipeline_cache::HOLD_FRESH;
 
 use crate::stain::needs::Run;
 
@@ -172,6 +174,10 @@ pub struct Payload {
     /// The supersampling copies `bytes` holds, copy-major, each a whole field's records; `field` and `stored` are copy
     /// 0's, so what reads the picture's outcomes (the lines' ground, the contours, the hover) reads the centres.
     pub copies: u32,
+    /// The side's count of the pictures it presented, 0 for any other payload.
+    pub serial: u64,
+    /// The checkerboard's hold the picture is drawn under ([`held`]); `None`, every texel shaded afresh.
+    pub hold: Option<Arc<held::PictureHold>>,
     /// What its records were marched with, whatever the playhead ([`Payload::marched`]); none where that is not known.
     pub march: Option<Arc<SimConfig>>,
 }
@@ -285,6 +291,8 @@ impl Payload {
             note: Some(NO_FTLE.to_owned()),
             stored: Some(Arc::new(stored)),
             copies: 1,
+            serial: 0,
+            hold: None,
             march: None,
         }
     }
@@ -324,6 +332,8 @@ impl Payload {
             },
             stored: None,
             copies: 1,
+            serial: 0,
+            hold: None,
             march: None,
         })
     }
@@ -369,8 +379,26 @@ struct View {
     measured: HashMap<String, Option<[f64; 2]>>,
     /// The measured range written into each node that takes one.
     ranges: BTreeMap<NodeId, [f64; 2]>,
+    /// The picture last shaded, by its serial, and what its colours were shaded under: what a hold keeps.
+    coloured: Option<(u64, Shading)>,
+    /// The serial of the picture whose hold is in force, and its classes as set (one plane).
+    held: Option<(u64, Vec<u8>)>,
+    /// The control's: a hold set again only where its classes differ, whatever picture it is of.
+    #[cfg(test)]
+    hold_by_classes: bool,
     /// Whether the graph last shown reads the Chazy fields.
     chazy: bool,
+}
+
+/// What a texel's colour depends on besides its record and the read side's values: another of any, and a colour the
+/// layer kept is no longer the one the stain would give. A measured range is not in it: a kept colour keeps the range
+/// of its own landing, as it keeps its landing.
+#[derive(Clone, Debug, PartialEq)]
+struct Shading {
+    graph: StainGraph,
+    generation: u64,
+    background: [u8; 3],
+    projection: [u32; chart_position::UNIFORM_WORDS],
 }
 
 /// What a test breaks of the measured ranges' writes.
@@ -478,17 +506,23 @@ impl View {
 
     /// Gives the records held, `payload`'s, their Chazy fields where the graph shown reads them, compared with those of
     /// `previous`. Records that hold outcomes alone get none, and the stain says so.
-    fn measure_chazy(
-        &mut self,
-        payload: &Payload,
-        previous: Option<&Payload>,
-    ) -> Result<(), String> {
+    fn measure_chazy(&mut self, payload: &Payload, previous: &Previous) -> Result<(), String> {
         if !self.chazy || payload.stored.is_none() || self.view.has_chazy() {
             return Ok(());
         }
-        self.view.set_chazy(&engine::field::chazy::lane(
+        let late: Vec<bool> = payload.hold.as_ref().map_or(Vec::new(), |h| {
+            h.classes
+                .iter()
+                .map(|&c| u32::from(c) != HOLD_FRESH)
+                .collect()
+        });
+        self.view.set_chazy(&engine::field::chazy::lane_since(
             &payload.bytes,
-            previous.map(|p| &p.bytes),
+            &engine::field::chazy::Before {
+                playhead: previous.playhead.map(|p| &p.bytes),
+                late_playhead: previous.late_playhead.map(|p| &p.bytes),
+                late: &late,
+            },
         ))
     }
 
@@ -546,6 +580,52 @@ impl View {
         cache.in_flight() > 0 && cache.rendered() != Some(asked)
     }
 
+    /// Puts `payload`'s hold in force for the next shading, under `shading`: its classes as they are where the layer
+    /// holds the colours of the picture they keep (it shaded that one last, under the same shading), else with every kept
+    /// texel shaded a landing behind. A hold already in force is kept until the shading changes under it.
+    fn hold(&mut self, payload: &Payload, shading: &Shading) -> Result<(), String> {
+        let Some(hold) = &payload.hold else {
+            if self.held.take().is_some() {
+                self.view.set_hold(None)?;
+            }
+            return Ok(());
+        };
+        let layer_holds = |after: u64| {
+            self.coloured
+                .as_ref()
+                .is_some_and(|(serial, under)| *serial == after && under == shading)
+        };
+        let classes = match &self.held {
+            Some((serial, _)) if *serial == payload.serial => {
+                if layer_holds(payload.serial) {
+                    return Ok(());
+                }
+                held::unkept(&hold.classes)
+            }
+            _ if layer_holds(hold.after) => hold.classes.clone(),
+            _ => held::unkept(&hold.classes),
+        };
+        // Don't skip on the classes alone: another picture with the same classes is shaded behind under its own
+        // landing's inputs, and two same-parity landings with no colour kept have the same classes.
+        let same = self.held.as_ref() == Some(&(payload.serial, classes.clone()));
+        #[cfg(test)]
+        let same =
+            same || (self.hold_by_classes && self.held.as_ref().map(|(_, c)| c) == Some(&classes));
+        if same {
+            return Ok(());
+        }
+        let planes = self.view.copies() as usize;
+        let all: Vec<u8> = classes
+            .iter()
+            .copied()
+            .cycle()
+            .take(classes.len() * planes)
+            .collect();
+        self.view.set_hold(Some((&all, Some(hold.behind))))?;
+        self.held = Some((payload.serial, classes));
+        Ok(())
+    }
+
     /// Sets each param waiting that differs from the one held; one refused waits on. While the stain compiles all wait,
     /// and after it failed the failing nodes': the picture still drawn is the last valid one's, whose nodes may declare
     /// params of the same names.
@@ -587,8 +667,8 @@ impl View {
 struct Views {
     format: wgpu::TextureFormat,
     views: Vec<View>,
-    /// The payload last drawn in a graph that reads the Chazy fields, and the last at the playhead before it, which say
-    /// whose class changed. Not each view's own: a view of another size may have drawn the playhead between.
+    /// The whole picture last drawn in a graph that reads the Chazy fields, and the last at the playhead before it, which
+    /// say whose class changed. Not each view's own: a view of another size may have drawn the playhead between.
     playheads: [Option<Arc<Payload>>; 2],
 }
 
@@ -602,19 +682,31 @@ pub(crate) enum PlayheadsBroken {
     AnyMarch,
     /// The playhead is told by its tick.
     ByTick,
+    /// A picture with texels a landing behind is kept and compared as a whole one.
+    CheckeredAsWhole,
 }
 
-/// Steps `playheads` to `payload`, drawn where the graph `reads` the Chazy fields, and gives the picture to compare it
-/// with. Nothing is kept for a graph that reads none, or records that hold outcomes alone.
+/// The pictures whose samples a picture's are compared with.
+#[derive(Default)]
+struct Previous<'a> {
+    /// The last whole one at another playhead than the picture's.
+    playhead: Option<&'a Payload>,
+    /// The last whole one at another playhead than the landing before the picture's, which the texels behind stand on.
+    late_playhead: Option<&'a Payload>,
+}
+
+/// Steps `playheads` to `payload`, drawn where the graph `reads` the Chazy fields, and gives the pictures to compare it
+/// with. Nothing is kept for a graph that reads none, or records that hold outcomes alone. Don't keep a picture with
+/// texels a landing behind: the next would be compared across one landing at half its texels and two at the rest.
 fn step_playheads<'a>(
     playheads: &'a mut [Option<Arc<Payload>>; 2],
     payload: &Arc<Payload>,
     reads: bool,
     #[cfg(test)] broken: PlayheadsBroken,
-) -> Option<&'a Payload> {
+) -> Previous<'a> {
     if !reads || payload.stored.is_none() {
         *playheads = [None, None];
-        return None;
+        return Previous::default();
     }
     let at = |p: &Payload| {
         #[cfg(test)]
@@ -623,21 +715,43 @@ fn step_playheads<'a>(
         }
         p.stored.as_ref().map(|s| s.landing())
     };
-    // By the time drawn, not by the bytes: a finer level at the same playhead is no step in time.
-    if playheads[0].as_ref().is_some_and(|l| at(l) != at(payload)) {
-        playheads[1] = playheads[0].take();
-    }
-    playheads[0] = Some(Arc::clone(payload));
-    let previous = playheads[1].as_deref()?;
-    // After an edit of the physics a changed class would be the edit's, not time's.
-    let one_march = previous.march.is_some() && previous.march == payload.march;
+    let whole = payload.hold.is_none();
     #[cfg(test)]
-    let one_march = one_march || broken == PlayheadsBroken::AnyMarch;
-    one_march.then_some(previous)
+    let whole = whole || broken == PlayheadsBroken::CheckeredAsWhole;
+    if whole {
+        // By the time drawn, not by the bytes: a finer level at the same playhead is no step in time.
+        if playheads[0].as_ref().is_some_and(|l| at(l) != at(payload)) {
+            playheads[1] = playheads[0].take();
+        }
+        playheads[0] = Some(Arc::clone(payload));
+    }
+    let playheads = &*playheads;
+    let before = |landing: Option<u32>| {
+        let last = playheads.iter().flatten().find(|p| at(p) != landing)?;
+        // After an edit of the physics a changed class would be the edit's, not time's.
+        let one_march = last.march.is_some() && last.march == payload.march;
+        #[cfg(test)]
+        let one_march = one_march || broken == PlayheadsBroken::AnyMarch;
+        one_march.then_some(&**last)
+    };
+    let now = at(payload);
+    Previous {
+        playhead: before(now),
+        late_playhead: (!whole)
+            .then(|| before(now.map(|k| k.saturating_sub(1))))
+            .flatten(),
+    }
 }
 
 /// How many views are kept.
 const KEPT_VIEWS: usize = 2;
+
+/// What [`RealCanvas::scalars`] read of a payload: its number, its serial ([`Payload::serial`]) and the quantities.
+struct ReadScalars {
+    of: u64,
+    serial: u64,
+    scalars: Option<crate::side::FigureScalars>,
+}
 
 /// The legend kept ([`RealCanvas::legend`]): the samples classed in the graph last drawn over the field shown, with
 /// its measured ranges; and the legend of the last view of them.
@@ -682,14 +796,20 @@ pub struct RealCanvas {
     /// Whether, since [`RealCanvas::drew_compiling`] was last asked, a draw kept the last valid picture for a compile or
     /// another graph was set.
     drew_compiling: AtomicBool,
-    /// The quantities last read from a payload's records, with that payload's number.
-    scalars: Mutex<Option<(u64, Option<crate::side::FigureScalars>)>>,
+    /// The quantities last read from a whole payload's records.
+    scalars: Mutex<Option<ReadScalars>>,
     /// How often the records were read for them.
     #[cfg(test)]
     pub(crate) scalars_read: std::sync::atomic::AtomicU64,
     /// The control's: every compile waited for and drawn, whatever was asked since.
     #[cfg(test)]
     pub(crate) completion_order: AtomicBool,
+    /// The control's: a picture's hold set again only where its classes differ from the last's.
+    #[cfg(test)]
+    pub(crate) hold_by_classes: AtomicBool,
+    /// The control's: a picture with texels a landing behind is read for the contours as a whole one.
+    #[cfg(test)]
+    pub(crate) contours_the_checker: AtomicBool,
     /// The control's: the measured ranges' writes broken.
     #[cfg(test)]
     pub(crate) ranges_broken: Mutex<RangesBroken>,
@@ -730,6 +850,10 @@ impl RealCanvas {
             scalars_read: Default::default(),
             #[cfg(test)]
             completion_order: Default::default(),
+            #[cfg(test)]
+            hold_by_classes: Default::default(),
+            #[cfg(test)]
+            contours_the_checker: Default::default(),
             #[cfg(test)]
             ranges_broken: Mutex::default(),
             #[cfg(test)]
@@ -807,15 +931,31 @@ impl RealCanvas {
     /// The quantities of the field's samples a contour at the playhead reads, from the records drawn: which payload they
     /// are of, the field's size, the names and each name's samples (rows from the bottom), the rectangle unset. `None` where the records
     /// hold outcomes alone. Read once a payload.
+    ///
+    /// A picture with texels a landing behind is not read: the last whole one's quantities stand, `None` where it was of
+    /// other cells ([`held::PictureHold::whole`]) or was not read.
     pub fn scalars(&self) -> Option<crate::side::FigureScalars> {
         let (id, payload) = self.current();
-        let mut held = self.scalars.lock().expect("the scalars lock");
-        if held.as_ref().is_none_or(|(of, _)| *of != id) {
+        let mut read = self.scalars.lock().expect("the scalars lock");
+        let hold = payload.hold.as_ref();
+        #[cfg(test)]
+        let hold = hold.filter(|_| !self.contours_the_checker.load(Ordering::SeqCst));
+        if let Some(hold) = hold {
+            return read
+                .as_ref()
+                .filter(|r| Some(r.serial) == hold.whole)
+                .and_then(|r| r.scalars.clone());
+        }
+        if read.as_ref().is_none_or(|r| r.of != id) {
             #[cfg(test)]
             self.scalars_read.fetch_add(1, Ordering::SeqCst);
-            *held = Some((id, Self::read_scalars(id, &payload)));
+            *read = Some(ReadScalars {
+                of: id,
+                serial: payload.serial,
+                scalars: Self::read_scalars(id, &payload),
+            });
         }
-        held.as_ref().and_then(|(_, scalars)| scalars.clone())
+        read.as_ref().and_then(|r| r.scalars.clone())
     }
 
     fn read_scalars(id: u64, payload: &Payload) -> Option<crate::side::FigureScalars> {
@@ -888,6 +1028,13 @@ impl RealCanvas {
     /// What the records provide a node.
     pub fn run(&self) -> Run {
         self.current().1.run
+    }
+
+    /// The inputs the texels a landing behind are shaded under, as the view's hold has them: the tests'.
+    #[cfg(test)]
+    pub(crate) fn held_behind(&self) -> Option<FrameInputs> {
+        let view = self.view.lock().expect("the view lock");
+        view.as_ref()?.views.first()?.view.hold()?.behind
     }
 
     /// The value the view holds of node `id`'s param `name`: the tests'.
@@ -1071,6 +1218,10 @@ impl RealCanvas {
             reads: None,
             measured: HashMap::new(),
             ranges: BTreeMap::new(),
+            coloured: None,
+            held: None,
+            #[cfg(test)]
+            hold_by_classes: false,
             chazy: false,
         })
     }
@@ -1165,7 +1316,7 @@ impl RealCanvas {
             #[cfg(test)]
             *self.playheads_broken.lock().expect("the broken lock"),
         );
-        v.measure_chazy(&payload, previous)?;
+        v.measure_chazy(&payload, &previous)?;
         v.view.cache().poll();
         v.settle();
         v.view
@@ -1177,12 +1328,27 @@ impl RealCanvas {
         });
         // The layer is drawn in a submit of its own, before the pass this is recorded into is submitted.
         let generation = v.view.cache().generation();
+        let shading = |generation| Shading {
+            graph: graph.clone(),
+            generation,
+            background: *self.background.lock().expect("the background lock"),
+            projection: *self.projection.lock().expect("the projection lock"),
+        };
+        #[cfg(test)]
+        {
+            v.hold_by_classes = self.hold_by_classes.load(Ordering::SeqCst);
+        }
+        v.hold(&payload, &shading(generation))?;
         let mut drawn = v.view.prepare();
         if v.view.cache().generation() != generation {
             // A compile finished between the poll and the draw, whose params are still to be set.
             v.settle();
+            let now = v.view.cache().generation();
+            v.hold(&payload, &shading(now))?;
             drawn = v.view.prepare();
         }
+        let now = v.view.cache().generation();
+        v.coloured = Some((payload.serial, shading(now)));
         let placement = view::Placement {
             centre: placement.centre,
             half: placement.half,

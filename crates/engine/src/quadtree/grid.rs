@@ -308,11 +308,7 @@ pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>])
         let whole = uv == [0.0, 0.0, 1.0, 1.0];
         let (cx, cy) = (c % nx, c / nx);
         let from = outcomes_of(body);
-        // The source texel under the middle of destination texel `k` along an axis.
-        let at = |k: usize, lo: f64, hi: f64| {
-            let u = lo + (k as f64 + 0.5) / n as f64 * (hi - lo);
-            ((u * n as f64).floor().max(0.0) as usize).min(n - 1)
-        };
+        let at = |k: usize, lo: f64, hi: f64| source_texel(k, lo, hi, n);
         for y in 0..n {
             let dst = (cy * n + y) * width + cx * n;
             if whole {
@@ -353,4 +349,38 @@ pub fn assemble_from(grid: &Grid, n: usize, parts: &[Option<(&Body, [f64; 4])>])
         Body::Stored(_) => None,
     })?;
     Some(Body::Outcomes { field, why })
+}
+
+/// The source texel under the middle of destination texel `k` along an axis of a cell `n` texels across, drawn from the
+/// part `[lo, hi]` of its quad: what [`assemble_from`] copies and [`behind_from`] reads, so the two agree texel for texel.
+fn source_texel(k: usize, lo: f64, hi: f64, n: usize) -> usize {
+    let u = lo + (k as f64 + 0.5) / n as f64 * (hi - lo);
+    ((u * n as f64).floor().max(0.0) as usize).min(n - 1)
+}
+
+/// Which texels of the picture [`assemble_from`] makes of `grid` stand a landing behind it (`crate::checkerboard`):
+/// `parts[c]` is cell `c`'s checkerboard as the picture draws it (`Checker::drawn`) and the part of its quad it shows,
+/// for a cell drawn from a checkered body, and `None` for a whole one or a blank. A texel is behind where its source
+/// texel is off its phase. Row by row from the bottom, one plane: every copy of a texel stands at one landing.
+pub fn behind_from(
+    grid: &Grid,
+    n: usize,
+    parts: &[Option<(crate::checkerboard::Checker, [f64; 4])>],
+) -> Vec<bool> {
+    assert_eq!(parts.len(), grid.len(), "a part for each cell, or none");
+    let [nx, ny] = grid.across.map(|a| a as usize);
+    let width = nx * n;
+    let mut behind = vec![false; width * ny * n];
+    for (c, part) in parts.iter().enumerate() {
+        let Some((checker, uv)) = part else { continue };
+        let (cx, cy) = (c % nx, c / nx);
+        for y in 0..n {
+            let row = source_texel(y, uv[1], uv[3], n) * n;
+            for x in 0..n {
+                let src = row + source_texel(x, uv[0], uv[2], n);
+                behind[(cy * n + y) * width + cx * n + x] = !checker.marches(src);
+            }
+        }
+    }
+    behind
 }

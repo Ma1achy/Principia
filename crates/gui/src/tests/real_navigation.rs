@@ -23,6 +23,13 @@
 //!   frames. Control: the page given no canvas.
 //! - **Cancel** while the old picture is up takes it down, since nothing is loading, and an export waiting is written.
 //!   Control: a side that leaves it up.
+//! - **A checkered picture left by a tilt**, nothing refined, on a stain that reads the landing's own steps (the closest
+//!   approach's step over them), so that half its texels stand a landing behind and some keep their colour: at every frame of a drag with the march held it is drawn blurred, and equals,
+//!   byte for byte, the blur of the same picture with every texel shaded again from its record for its own landing.
+//!   Control: every texel shaded for the picture's landing. Cancel then, an export waiting: within ten frames nothing is
+//!   to come, nothing is blurred and the file is written. Control: the side that still counts the picture as presented.
+//!   The Stain page opened instead takes it down, and once left the new plane comes in whole. Control: the page given
+//!   no canvas.
 //! - **A tilt keeps a kept orbit's line** while the new plane's quads are awaited. Control: a horizon, whose orbit is
 //!   another run.
 //!
@@ -35,9 +42,11 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Event, Modifiers, PointerButton};
 use engine::contract::interface::EngineInterface;
+use engine::contract::render_state::{NodeKind, Occupant, StainGraph};
 use engine::contract::sample::Start;
 use engine::contract::set_field::{Edit, RenderField, SetField, SimField};
 use engine::contract::sim_config::{ChartId, Horizon, SimConfig};
+use engine::contract::stain::assembled::node_source;
 use engine::contract::view_ui::Mode;
 use engine::field::{Cpu, Field};
 use engine::lock::point;
@@ -46,16 +55,21 @@ use engine::quadtree::cache::QuadKey;
 use engine::quadtree::device::Device;
 use engine::quadtree::march::Threaded;
 use engine::quadtree::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
+use engine::render::pipeline_cache::HOLD_KEPT;
 
 use super::support::{headless, rejects_with};
 use crate::app::App;
 use crate::capture::{render_frame_on, FORMAT, PIXELS_PER_POINT};
 use crate::explore::manifold_view::{curved_tilt, lock, navigate, Out, Scratch};
+use crate::explore::time::playhead_edit;
 use crate::headless::Headless;
 use crate::layout::{Layout, Placement};
+use crate::real::held::{unkept, PictureHold};
 use crate::real::{start, RealCanvas};
 use crate::share::{read_figure, Frame, Overlay};
-use crate::side::{EngineSide, FigureView, NavigationFault, PlannerControls, RealSide};
+use crate::side::{
+    CheckerControls, EngineSide, FigureView, NavigationFault, PlannerControls, RealSide,
+};
 use crate::windows::export::Act;
 use crate::windows::quality::Knob;
 
@@ -148,6 +162,9 @@ impl QuadSource for Logged {
     fn marched(&mut self) -> MarchCount {
         self.march.marched()
     }
+    fn checkers(&self) -> bool {
+        self.march.checkers()
+    }
 }
 
 /// What a gesture asked for: quads never computed before, and quads computed again though an equal one was delivered;
@@ -210,6 +227,7 @@ struct Rig {
     log: Arc<Mutex<Log>>,
     scratch: Scratch,
     time: f64,
+    refine: bool,
 }
 
 impl Rig {
@@ -223,6 +241,7 @@ impl Rig {
             log,
             scratch: Scratch::default(),
             time: 0.0,
+            refine: true,
         };
         rig.settle();
         rig
@@ -250,7 +269,7 @@ impl Rig {
             gpu: false,
             time: self.time,
             motion: true,
-            refine: true,
+            refine: self.refine,
             max_rel_depth: 1,
             frame_budget_ms: None,
         });
@@ -877,9 +896,14 @@ fn the_stain_page_compiles_after_a_tilt() {
 fn exporting(name: &str, fault: Option<NavigationFault>, edit: impl FnOnce(&mut Rig)) -> Exporting {
     let mut rig = Rig::new(charts()[0].1.clone());
     rig.side.mislaying_the_view(fault);
-    let (held, canvas) = (rig.held.clone(), rig.canvas.clone());
-    held.store(true, Ordering::Relaxed);
+    rig.held.store(true, Ordering::Relaxed);
     edit(&mut rig);
+    export_from(name, rig)
+}
+
+/// The app over `rig`'s side, and a PNG export asked for.
+fn export_from(name: &str, rig: Rig) -> Exporting {
+    let (held, canvas) = (rig.held.clone(), rig.canvas.clone());
     let mut app = App::new(rig.side, FORMAT);
     app.windows.run.quality.set_n(N);
     app.windows.run.quality.touch(Knob::E, "0");
@@ -968,6 +992,190 @@ fn cancel_takes_the_old_picture_down() {
         "Cancel leaves it up",
         "the old picture stays up with nothing loading",
         || check_cancel(Some(NavigationFault::CancelKeepsThePicture)),
+    );
+}
+
+/// The closest approach's step over the landing's own, a stain whose colours move with the landing they are read at.
+fn reads_the_landing() -> StainGraph {
+    let view = Occupant::Named("debug/generated/t_dmin_step".into());
+    let text = node_source(NodeKind::Map, &view)
+        .expect("the view's source")
+        .expect("a source");
+    engine::presets::view(&text).expect("a view")
+}
+
+/// The view on [`reads_the_landing`], nothing refined, played on from 1 until its picture is checkered, some texels' colours kept from the
+/// picture before; the march then held.
+fn checkered(controls: CheckerControls) -> Rig {
+    let mut rig = Rig::new(charts()[0].1.clone());
+    rig.refine = false;
+    rig.side.checker_controls = controls;
+    rig.side.engine().set_field(SetField {
+        edit: Edit::Render(RenderField::StainGraph(reads_the_landing())),
+        no_history: true,
+    });
+    rig.side.recompile();
+    rig.side.wait_for_stain();
+    rig.side.engine().set_field(playhead_edit(1.0));
+    rig.settle();
+    let _ = shot(&rig.side);
+    rig.canvas.wait();
+    let _ = shot(&rig.side);
+    let end = Instant::now() + Duration::from_secs(120);
+    let mut t = 1.125;
+    while !holds(&rig.canvas, HOLD_KEPT) {
+        assert!(
+            Instant::now() < end && t < 2.0,
+            "no picture in play keeps a colour"
+        );
+        rig.side.engine().set_field(playhead_edit(t));
+        rig.frame();
+        let _ = shot(&rig.side);
+        // On by a landing once the figure is whole there, else by a hair: the playhead advances on every frame.
+        let whole = !rig.side.computing() && rig.side.at_playhead();
+        t += if whole { 0.125 } else { 1e-9 };
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    rig.held.store(true, Ordering::Relaxed);
+    assert_eq!(rig.side.lag(), Some(1), "the picture is not checkered");
+    rig
+}
+
+/// Whether the picture on `canvas` has a texel of the hold's `class`.
+fn holds(canvas: &RealCanvas, class: u32) -> bool {
+    let picture = canvas.current().1;
+    let hold = picture.hold.as_ref();
+    hold.is_some_and(|h| h.classes.iter().any(|&c| u32::from(c) == class))
+}
+
+/// The picture on `rig`'s canvas shaded again from its records and drawn blurred: each texel for its own landing, or
+/// every one for the picture's.
+fn blurred_again(rig: &Rig, own_landing: bool) -> Vec<u8> {
+    let picture = rig.canvas.current().1;
+    let hold = picture.hold.as_ref().expect("a checkered picture");
+    rig.canvas.set_payload(crate::real::Payload {
+        serial: u64::MAX - u64::from(own_landing),
+        hold: own_landing.then(|| {
+            Arc::new(PictureHold {
+                after: u64::MAX,
+                classes: unkept(&hold.classes),
+                behind: hold.behind,
+                whole: hold.whole,
+            })
+        }),
+        ..(*picture).clone()
+    });
+    rig.canvas.set_stale();
+    shot(&rig.side)
+}
+
+fn check_own_landing(drawn: &[Vec<u8>], own: &[u8], sharp: &[u8]) {
+    for (frame, picture) in drawn.iter().enumerate() {
+        assert!(picture != sharp, "frame {frame}: the picture left is sharp");
+        let differ = picture
+            .chunks(4)
+            .zip(own.chunks(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert_eq!(
+            differ, 0,
+            "frame {frame}: {differ} pixels are not the blur of each texel at its own landing"
+        );
+    }
+}
+
+#[test]
+fn a_checkered_picture_left_is_blurred_at_each_texels_landing() {
+    let mut rig = checkered(CheckerControls::default());
+    let sharp = shot(&rig.side);
+    let mut drawn = Vec::new();
+    for _ in 0..3 {
+        rig.tilt(5.0, 0.0);
+        assert!(rig.side.stale(), "the old picture is not left");
+        drawn.push(shot(&rig.side));
+    }
+    assert!(holds(&rig.canvas, HOLD_KEPT), "the picture lost its hold");
+    let picture = (*rig.canvas.current().1).clone();
+    let own = blurred_again(&rig, true);
+    check_own_landing(&drawn, &own, &sharp);
+    rig.canvas.set_payload(picture);
+    let one = blurred_again(&rig, false);
+    rejects_with(
+        "every texel at the picture's landing",
+        "not the blur of each texel at its own landing",
+        || check_own_landing(&[one], &own, &sharp),
+    );
+}
+
+/// The Run window's Cancel while a tilt's old picture is up, checkered, and an export waits, no quad landing.
+fn check_checkered_cancel(controls: CheckerControls) {
+    let mut rig = checkered(controls);
+    rig.tilt(20.0, 0.0);
+    let mut e = export_from("checkered-cancel", rig);
+    e.frame();
+    assert!(e.app.side().stale(), "no old picture to take down");
+    assert!(
+        holds(&e.canvas, HOLD_KEPT),
+        "the old picture is not checkered"
+    );
+    e.app.windows.run.cancel = true;
+    for _ in 0..10 {
+        e.frame();
+    }
+    assert!(!e.app.side().computing(), "a quad is still to come");
+    assert!(!e.app.side().stale(), "the old picture stays up");
+    assert!(e.path.exists(), "the export was never written");
+}
+
+#[test]
+fn cancel_takes_a_checkered_picture_left_down() {
+    check_checkered_cancel(CheckerControls::default());
+    rejects_with(
+        "the picture left still awaited",
+        "a quad is still to come",
+        || {
+            check_checkered_cancel(CheckerControls {
+                remembers_the_picture_left: true,
+                ..Default::default()
+            })
+        },
+    );
+}
+
+/// The Stain page opened while a tilt's old picture is up, checkered, then left with the march let go: the picture is
+/// taken down, and the new plane's comes in whole.
+fn check_checkered_stain_page(fault: Option<NavigationFault>) {
+    let mut rig = checkered(CheckerControls::default());
+    rig.side.mislaying_the_view(fault);
+    rig.tilt(20.0, 0.0);
+    let mut e = export_from("checkered-stain-page", rig);
+    e.app.pending_png = None;
+    e.frame();
+    assert!(e.app.side().stale(), "no old picture to take down");
+    e.app.view.mode = Mode::Stain;
+    e.frame();
+    assert!(!e.app.side().stale(), "the old picture stays on the page");
+    e.app.view.mode = Mode::Explore;
+    e.held.store(false, Ordering::Relaxed);
+    let end = Instant::now() + Duration::from_secs(120);
+    while e.app.side().computing() || !e.app.side().at_playhead() {
+        assert!(Instant::now() < end, "the new plane never came in");
+        e.frame();
+    }
+    assert_eq!(
+        e.app.side().lag(),
+        Some(0),
+        "the new plane is not whole at rest"
+    );
+}
+
+#[test]
+fn the_stain_page_takes_a_checkered_picture_left_down() {
+    check_checkered_stain_page(None);
+    rejects_with(
+        "no canvas on the page",
+        "the old picture stays on the page",
+        || check_checkered_stain_page(Some(NavigationFault::NoPreviewOfThePictureLeft)),
     );
 }
 

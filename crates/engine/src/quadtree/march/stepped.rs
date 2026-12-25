@@ -8,7 +8,7 @@ use ledger::constants::PAGE_KEPT_MARCH_BYTES;
 use super::super::cache::{Cost, QuadKey};
 use super::super::device::Device;
 use super::super::planner::{Delivery, JobId, MarchCount, QuadSource, Request};
-use super::shelf::{guarded, ready, Job, Ready, Shelf, Slot, Timer};
+use super::shelf::{guarded, ready, Job, Ready, Shelf, Slot, Stood, Timer};
 use super::threaded::from_zero_body;
 use super::{take, Faults};
 use crate::checkerboard::Checker;
@@ -26,7 +26,7 @@ struct Marching {
 /// The kept march a job goes on, and where that stood before it.
 struct On {
     slot: Slot,
-    from: Option<u32>,
+    before: Stood,
 }
 
 /// The march on the calling thread ([the module](super)).
@@ -131,12 +131,13 @@ impl Stepped {
                 checker,
                 faults,
             );
-            let from = kept.as_ref().and_then(|k| k.stands());
+            let before = kept.as_deref().map(Stood::of);
             drop(kept);
             match made {
                 Ok(made @ (Ready::There | Ready::Begun)) => {
+                    let before = before.expect("a kept march");
                     m.timer.before_ms = self.shelf.taken(&slot, made == Ready::Begun, faults);
-                    m.on = Some(On { slot, from });
+                    m.on = Some(On { slot, before });
                 }
                 Ok(Ready::Unkept) => {
                     self.shelf.forget(&slot);
@@ -163,7 +164,7 @@ impl Stepped {
         };
         self.shelf.weigh(&on.slot, k.bytes(), m.timer.cost());
         let to = landing.unwrap_or(k.top());
-        self.shelf.count_landed(job, k.as_ref(), on.from, to);
+        self.shelf.count_landed(job, k.as_ref(), &on.before, to);
         (step.work, Ok(Some(Body::Stored(stored))))
     }
 
@@ -249,5 +250,9 @@ impl QuadSource for Stepped {
 
     fn marched(&mut self) -> MarchCount {
         self.shelf.marched()
+    }
+
+    fn checkers(&self) -> bool {
+        true
     }
 }

@@ -116,6 +116,10 @@
       "reason": "the sim key serialises the whole SimConfig, and the horizon now carries the landing grid Δ_sync, a runtime setting; every golden is at the default 1/8, so the goldens' pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that makes Δ_sync a setting"
     },
     {
+      "line": "sim key.quality.checkerboard: recorded absent, now \"permanent\" (every golden)",
+      "reason": "the sim key serialises the whole SimConfig, and the quality group now holds the checkerboard setting, Permanent by default. No kernel reads it and the quad cache's key resets the group, so the goldens' pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that adds the setting"
+    },
+    {
       "line": "sim key.quality.tau: recorded absent, now 0.01 (every golden)",
       "reason": "the sim key serialises the whole SimConfig, and the quality group now holds the footprint resolve's split threshold tau, at its register default 0.01. No kernel reads it (the resolve reads it after the march, and `SimConfig::keyed` resets it), so the goldens' pixels are unchanged; the key's text gains one field. A difference by design, accepted with the change that adds the footprint resolve"
     },

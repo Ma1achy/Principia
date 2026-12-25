@@ -225,20 +225,41 @@ impl Shelf {
         self.count.texels_marched += job.texels();
     }
 
-    /// Counts `job` landed on the kept march `k`, which stood on `from` before it.
-    pub fn count_landed(&mut self, job: &Job, k: &dyn Kept, from: Option<u32>, to: u32) {
+    /// Counts `job` landed on the kept march `k`, which stood as `before` it.
+    pub fn count_landed(&mut self, job: &Job, k: &dyn Kept, before: &Stood, to: u32) {
         let count = &mut self.count;
         if k.outside() {
             count.skipped += 1;
         } else {
-            match from {
-                Some(_) => count.continued += 1,
+            match before.on {
+                Some(_) => {
+                    count.continued += 1;
+                    let steps = before.texels.iter().zip(k.texels());
+                    let most = steps.map(|(&b, &a)| a.saturating_sub(b)).max();
+                    count.max_step = count.max_step.max(most.unwrap_or(0));
+                }
                 None => count.from_zero += 1,
             }
-            count.landings += u64::from(to - from.unwrap_or(0).min(to));
+            count.landings += u64::from(to - before.on.unwrap_or(0).min(to));
         }
         count.texels += job.texels();
         count.texels_marched += k.marched() as u64;
+    }
+}
+
+/// Where a kept march stood before a job: its furthest landing and each texel's, as [`Kept::stands`] and
+/// [`Kept::texels`] have them.
+pub(super) struct Stood {
+    pub on: Option<u32>,
+    pub texels: Vec<u32>,
+}
+
+impl Stood {
+    pub fn of(k: &dyn Kept) -> Self {
+        Self {
+            on: k.stands(),
+            texels: k.texels().to_vec(),
+        }
     }
 }
 

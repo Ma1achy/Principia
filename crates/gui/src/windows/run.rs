@@ -22,7 +22,7 @@
 use eframe::egui::{Button, Checkbox, ProgressBar, RichText, Slider, SliderClamping, TextEdit, Ui};
 
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::{Collision, Escape, Horizon};
+use engine::contract::sim_config::{Checkerboard, Collision, Escape, Horizon};
 use engine::contract::sim_uniforms::SimUniforms;
 use engine::dispatch::validate::{
     check_delta_sync, check_none_grid, check_r_coll, DispatchError, DELTA_SYNC_CEILING,
@@ -90,6 +90,20 @@ pub const STAND_IN: ScopeId = "run_stand_in";
 /// Where the field's quads are computed, as the Quad section's switch offers it: on the GPU or not.
 pub const COMPUTE_ON: [(ScopeId, bool, &str); 2] =
     [("run_on_cpu", false, "CPU"), ("run_on_gpu", true, "GPU")];
+/// The checkerboard's three states, as the Quad section's selector offers it (`engine::checkerboard`).
+pub const CHECKERBOARD_STATES: [(ScopeId, Checkerboard, &str); 3] = [
+    (
+        "run_checker_permanent",
+        Checkerboard::Permanent,
+        "Permanent",
+    ),
+    (
+        "run_checker_motion",
+        Checkerboard::MotionOnly,
+        "Motion only",
+    ),
+    ("run_checker_off", Checkerboard::Off, "Off"),
+];
 /// The focus's weight `w_f`, as the Quad section's selector offers it.
 pub const FOCUS_WEIGHTS: [(ScopeId, f64, &str); 4] = [
     ("run_focus_0", 0.0, "0"),
@@ -392,8 +406,6 @@ pub struct Draft {
     pub marched: Option<engine::quadtree::planner::MarchCount>,
     /// What the quads hold against their budget; `None` where there is no source.
     pub memory: Option<crate::side::MemoryReading>,
-    /// Whether the checkerboard march's internal switch is on: its readout is shown only then.
-    pub checkerboard: bool,
     /// The recompute's progress, from 0 to 1, once Recompute is pressed; `None` before, or after Cancel.
     pub progress: Option<f32>,
     /// Recompute was pressed since the app last took it: the engine side computes the field again.
@@ -434,7 +446,6 @@ impl Default for Draft {
             gpu_refused: None,
             marched: None,
             memory: None,
-            checkerboard: false,
             progress: None,
             recompute: false,
             cancel: false,
@@ -500,6 +511,9 @@ pub fn register(tree: &mut ScopeTree) {
     add(QUAD, Scope::control(MOTION, "motion"));
     add(QUAD, Scope::control(REFINE, "refine at rest"));
     for (id, _, label) in FOCUS_WEIGHTS {
+        add(QUAD, Scope::control(id, label));
+    }
+    for (id, _, label) in CHECKERBOARD_STATES {
         add(QUAD, Scope::control(id, label));
     }
     add(QUAD, Scope::control(STAND_IN, "stand-in quads"));
@@ -633,6 +647,20 @@ fn toggle_addon(draft: &mut Draft, addon: Addon, edits: &mut Vec<SetField>) {
     draft.resolve = quality.clone();
     edits.push(SetField {
         edit: Edit::Sim(SimField::Quality(quality)),
+        no_history: false,
+    });
+}
+
+/// Sets the checkerboard's state, sending the quality group whole as an undoable edit, `tau` as the Run window holds it.
+/// A change that is no change sends nothing.
+fn set_checkerboard(draft: &mut Draft, to: Checkerboard, edits: &mut Vec<SetField>) {
+    if draft.resolve.checkerboard == to {
+        return;
+    }
+    draft.resolve.checkerboard = to;
+    draft.quality.addons.checkerboard = to;
+    edits.push(SetField {
+        edit: Edit::Sim(SimField::Quality(draft.resolve.clone())),
         no_history: false,
     });
 }
@@ -795,6 +823,8 @@ pub fn activate(id: &str, draft: &mut Draft, horizon: &Horizon, edits: &mut Vec<
         draft.gpu = *on;
     } else if let Some((_, w, _)) = FOCUS_WEIGHTS.iter().find(|(i, _, _)| *i == id) {
         draft.focus_weight = *w;
+    } else if let Some((_, c, _)) = CHECKERBOARD_STATES.iter().find(|(i, _, _)| *i == id) {
+        set_checkerboard(draft, *c, edits);
     } else {
         match id {
             FOVEATION => draft.foveation = !draft.foveation,
@@ -1070,6 +1100,10 @@ pub fn show(
         if let Some(w) = selector(ui, keys, "focus weight", &FOCUS_WEIGHTS, draft.focus_weight) {
             draft.focus_weight = w;
         }
+        let shown = draft.resolve.checkerboard;
+        if let Some(c) = selector(ui, keys, "checkerboard", &CHECKERBOARD_STATES, shown) {
+            set_checkerboard(draft, c, edits);
+        }
         let mut stand_in = draft.stand_in;
         let stand = ui.add(Checkbox::new(&mut stand_in, "stand-in quads"));
         if stand.changed() {
@@ -1078,7 +1112,7 @@ pub fn show(
         keys.place(STAND_IN, &stand);
         if let Some(m) = draft.marched {
             ui.label(marched_line(&m));
-            if draft.checkerboard {
+            if draft.resolve.checkerboard != Checkerboard::Off {
                 ui.label(checker_line(&m));
             }
         }
@@ -1271,7 +1305,7 @@ fn addons(ui: &mut Ui, keys: &mut Keys<'_>, draft: &mut Draft, edits: &mut Vec<S
     }
 }
 
-/// The Run window's readout of the checkerboard march, shown while its internal switch is on: the texels the jobs that
+/// The Run window's readout of the checkerboard march, shown while the setting is not Off: the texels the jobs that
 /// landed over the last frame marched, of those they delivered.
 pub fn checker_line(m: &engine::quadtree::planner::MarchCount) -> String {
     format!(

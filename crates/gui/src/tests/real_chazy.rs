@@ -7,6 +7,9 @@
 //! - a class is marked as changed only between two playheads of one march, the last two drawn: with the collision radius
 //!   edited between them, or another size drawn between them, every sample is the "not measured" stipple;
 //! - the ends of runs to 70 and 80, whose ticks are one, are two playheads: nothing is the stipple;
+//! - in a picture with half its texels a landing behind, a texel is white at exactly the samples whose class changed
+//!   between the last whole picture before its own landing and that landing, some at each of the two landings, also where
+//!   the picture before was of the same kind;
 //! - the window's own quads say their march: a moved playhead leaves no stipple, an edited radius is all stipple;
 //! - every copy of a picture of copies has its fields: none of its pixels is the "not measured" stipple.
 //! - "what just changed" is the stipple at the first playhead; at a second it is white at exactly the samples whose
@@ -15,24 +18,31 @@
 //!
 //! Each check is also run on an input it must reject (through `rejects`).
 
+use std::sync::Arc;
+
+use engine::checkerboard::Checker;
 use engine::contract::interface::EngineInterface;
 use engine::contract::render_state::StainGraph;
 use engine::contract::set_field::{Edit, SetField, SimField};
 use engine::contract::sim_config::{Collision, Horizon, SimConfig};
 use engine::contract::stain::preset;
+use engine::contract::stain::view::FrameInputs;
 use engine::field::{chazy, Cpu, FieldBackend, Stored};
+use engine::quadtree::QuadAddress;
 use engine::render::colour::chazy::{energy, has_energy, shipped, Field, Sample, FINAL};
 use engine::render::colour::chazy::{Shown, STRUCTURE_SHOWN};
 use engine::render::colour::combine::{replace_l, LRange};
 use engine::render::colour::outcome::encode8;
+use engine::render::pipeline_cache::{HOLD_BEHIND, HOLD_FRESH};
 use engine::render::present;
 use engine::render::presets::file::Section;
 
 use super::real_copies::settled;
 use super::real_stain_drawn::{plain, plain_in, PX};
-use super::support::rejects;
+use super::support::{rejects, rejects_with};
 use crate::explore::time::playhead_edit;
 use crate::mock::canvas::default_background;
+use crate::real::held::PictureHold;
 use crate::real::{capture_view, Payload, PlayheadsBroken, RealCanvas};
 use crate::side::EngineSide;
 
@@ -286,6 +296,102 @@ fn real_chazy_compares_with_the_playhead_just_before() {
         "compared with the one before last"
     );
     assert_eq!(after(None), 0, "one size, not compared");
+}
+
+/// `at` with the texels off `checker`'s phase as `before` has them, a landing behind: the picture between a landing's two
+/// halves.
+fn checkered(at: &Stored, before: &Stored, checker: Checker, serial: u64) -> Payload {
+    let mut s = at.clone();
+    let late: Vec<bool> = (0..s.records.len()).map(|i| !checker.marches(i)).collect();
+    for i in (0..late.len()).filter(|&i| late[i]) {
+        s.records[i] = before.records[i];
+        s.field.outcomes[i] = before.field.outcomes[i];
+    }
+    let mut p = marched(s, R_COLL);
+    let class = |&late: &bool| if late { HOLD_BEHIND } else { HOLD_FRESH } as u8;
+    p.serial = serial;
+    p.hold = Some(Arc::new(PictureHold {
+        after: u64::MAX,
+        classes: late.iter().map(class).collect(),
+        behind: FrameInputs {
+            horizon_steps: before.read.horizon_steps,
+            ..p.inputs
+        },
+        whole: None,
+    }));
+    p
+}
+
+/// Four landings one after the other: a picture with texels a landing behind marks each texel by its own landing, against
+/// the last whole picture before that landing, and is itself never what a later one is compared with.
+#[test]
+fn real_chazy_compares_each_texel_at_its_own_landing() {
+    const FINE: [usize; 2] = [48, 48];
+    let landing = |k: u32| {
+        Cpu.stored(&sim_at(f64::from(k) / 8.0, R_COLL), FINE)
+            .expect("the records")
+    };
+    let runs: Vec<Stored> = (24..28).map(landing).collect();
+    let checker = |k: u32| Checker::at(QuadAddress::root(), FINE, k);
+    // `chazy_final` with a parabolic class joined to its hyperbolic one, and the collision's own.
+    let class = |s: &Stored, i: usize| {
+        let c = chazy::read(&s.records[i]);
+        let coarse = match c.final_motion {
+            2 | 3 => 1,
+            5 => 4,
+            f => f,
+        };
+        (coarse, c.status)
+    };
+    // The run a texel stands at in the picture of run `k`, and the run it is compared with, where the whole pictures
+    // drawn before are `whole`.
+    let want = |k: usize, whole: &[usize]| -> Vec<bool> {
+        let c = checker(24 + k as u32);
+        (0..FINE[0] * FINE[1])
+            .map(|i| {
+                let own = if c.marches(i) { k } else { k - 1 };
+                let with = *whole.iter().filter(|&&w| w < own).max().expect("a run");
+                class(&runs[own], i) != class(&runs[with], i)
+            })
+            .collect()
+    };
+    let marked = |rgba: &[u8]| -> Vec<bool> {
+        let [w, h] = FINE;
+        let mut out = vec![false; w * h];
+        for (i, px) in rgba.chunks_exact(4).enumerate() {
+            let (x, y) = (i % (w * PX) / PX, i / (w * PX) / PX);
+            out[(h - 1 - y) * w + x] = px[..3] == [255; 3];
+        }
+        out
+    };
+    let check = |broken: PlayheadsBroken| {
+        let canvas = RealCanvas::of(marched(runs[0].clone(), R_COLL)).expect("a GPU adapter");
+        *canvas.playheads_broken.lock().expect("the lock") = broken;
+        plain_in(&canvas, FINE, graph("chazy_just_changed"));
+        canvas.set_payload(marched(runs[1].clone(), R_COLL));
+        plain(&canvas, FINE);
+        // Checkered at the next landing, then at the one after with the whole picture between never drawn.
+        for (k, before) in [(2, &[0usize, 1][..]), (3, &[0, 1][..])] {
+            let c = checker(24 + k as u32);
+            canvas.set_payload(checkered(&runs[k], &runs[k - 1], c, k as u64));
+            let drawn = plain(&canvas, FINE);
+            let want = want(k, before);
+            for late in [false, true] {
+                let of = |i: &usize| c.marches(*i) != late;
+                let n = (0..want.len()).filter(of).filter(|&i| want[i]).count();
+                assert!(n > 0, "no texel changed at run {k}, late {late}");
+            }
+            let got = marked(&drawn);
+            let wrong = (0..want.len()).filter(|&i| got[i] != want[i]).count();
+            assert_eq!(wrong, 0, "{wrong} texels are marked by another landing");
+        }
+    };
+    check(PlayheadsBroken::Nothing);
+    rejects_with(
+        "a checkered picture compared as a whole one",
+        "are marked by another landing",
+        || check(PlayheadsBroken::CheckeredAsWhole),
+    );
 }
 
 /// The window tells the canvas which march each picture is of: the playhead moved is compared, and after an edit of the

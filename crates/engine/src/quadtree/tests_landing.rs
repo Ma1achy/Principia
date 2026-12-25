@@ -82,6 +82,16 @@
 //! - **A whole march asked checkered begins again.** Through the threaded source, copy 0 at landings 1 and 2 whole and
 //!   then 2 again checkered: the off phase is the march from 0's at landing 1. Control: the kept march going on though
 //!   its texels stand past their landings, which hands back landing 2's records.
+//! - **The fill-in marches the held half one landing.** Through the threaded source, and the page's a few texels a poll,
+//!   copy 0 of the root 4 × 4 quad at landing 1 whole, 2 checkered, then 2 whole (the playhead stopped): the last job
+//!   goes on from the kept march (one continued, none from 0), marches 8 of 16 texels, and its records are the march
+//!   from 0's at landing 2. Control: no march kept, so the fill-in marches from 0.
+//! - **The landing before's read values.** The read side's values of the root 4 × 4 quad's body at landing `k`, taken
+//!   back a landing, are those of the march from 0 at `k − 1`, for `k` = 2 to 6: what a texel held a landing behind
+//!   is coloured under. Control: the body's own values, whose `horizon_steps` is `k`'s.
+//! - **A checkered job is kept for the whole landing.** The playhead stopped at landing 5 with a checkered job of the
+//!   root quad at 5 in flight: nothing is cancelled and nothing submitted (the whole landing goes on from it); with none
+//!   in flight the quad is asked whole at 5. Control: the checkered job not counted on the way, so it is cancelled.
 
 use std::sync::Arc;
 
@@ -1757,4 +1767,155 @@ validation::negative_control!(
     "the planner with the checkerboard off",
     expected = "the plan does not ask for",
     check_live_set(false)
+);
+
+// --- the fill-in ---------------------------------------------------------------------------------------------------
+
+/// Copy 0 of the root 4 × 4 quad through `source`: landing 1 whole, landing 2 checkered, then landing 2 again whole (the
+/// fill-in when the playhead stops there). The whole job goes on from the checkered one and marches the held half one
+/// landing, 8 of 16 texels, and its records are the march from 0's at landing 2.
+fn check_fill_in(source: &mut dyn QuadSource) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    for (k, checkered) in [(1u32, false), (2, true)] {
+        let mut request = request(&key, Some(k));
+        request.key = request.key.checkered_if(checkered);
+        request.checker =
+            checkered.then(|| crate::checkerboard::Checker::at(quad.address, [N; 2], k));
+        stored_of(source, &request);
+    }
+    source.marched();
+    let body = stored_of(source, &request(&key, Some(2)));
+    let count = source.marched();
+    assert!(
+        count.continued == 1 && count.from_zero == 0,
+        "the fill-in did not go on from the checkered landing: {count:?}"
+    );
+    assert_eq!(
+        (count.texels_marched, count.texels),
+        ((N * N / 2) as u64, (N * N) as u64),
+        "the fill-in marched {} of {} texels, not the held half",
+        count.texels_marched,
+        count.texels
+    );
+    let want = at(&quad.sim(&key), Some(2));
+    for i in 0..N * N {
+        assert!(
+            body.records[i] == want.records[i],
+            "texel {i} after the fill-in is not the march from 0's at landing 2"
+        );
+    }
+}
+
+#[test]
+fn checkerboard_catch_up_the_fill_in_marches_the_held_half_one_landing() {
+    check_fill_in(&mut Threaded::with_workers(Arc::new(Cpu), 1));
+    check_fill_in(&mut crate::quadtree::march::Stepped::new(5));
+}
+
+validation::negative_control!(
+    checkerboard_catch_up_the_fill_in_marches_the_held_half_one_landing,
+    "no march kept: the fill-in marches from 0",
+    expected = "the fill-in did not go on from the checkered landing",
+    check_fill_in(&mut Threaded::faulty(
+        Arc::new(Cpu),
+        1,
+        crate::quadtree::march::Fault::NoKeep
+    ))
+);
+
+/// The playhead stopped at landing 5 (the checkerboard off this frame), the root quad wanted whole, and a checkered job
+/// of it at landing 5 in flight: the job is kept, as the whole landing goes on from it, and nothing is submitted beside
+/// it. With nothing in flight the quad is asked whole.
+fn check_fill_in_waits(settings: Settings) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    let camera = Camera {
+        view: [0.0, 0.0, 1.0, 1.0],
+        pointer: None,
+        rested: true,
+    };
+    let checkered = QuadKey::from(&key, &quad, Source::cpu())
+        .at_landing(Some(5))
+        .checkered_if(true);
+    let plan_with = |in_flight: &[(JobId, QuadKey)]| {
+        planner::plan(
+            &Settings {
+                landing: Some(5),
+                checkerboard: false,
+                ..settings.clone()
+            },
+            &key,
+            N,
+            &Now {
+                camera: &camera,
+                wanted: &[Wanted {
+                    address: QuadAddress::root(),
+                    complexity: 0.0,
+                }],
+                cache: &QuadCache::default(),
+                in_flight,
+                failed: &|_| false,
+            },
+        )
+    };
+    let plan = plan_with(&[(JobId(1), checkered)]);
+    assert!(
+        plan.cancel.is_empty() && plan.submit.is_empty(),
+        "the checkered job is cancelled for the whole landing: cancel {:?}, submitted {}",
+        plan.cancel,
+        plan.submit.len()
+    );
+    let asked: Vec<(Option<u32>, bool)> = plan_with(&[])
+        .submit
+        .iter()
+        .map(|r| (r.landing(), r.key.checkered))
+        .collect();
+    assert_eq!(asked, [(Some(5), false)], "the quad is not asked whole");
+}
+
+#[test]
+fn checkerboard_catch_up_a_checkered_job_is_kept_for_the_whole_landing() {
+    check_fill_in_waits(Settings::default());
+}
+
+validation::negative_control!(
+    checkerboard_catch_up_a_checkered_job_is_kept_for_the_whole_landing,
+    "the checkered job not on the way to the whole landing",
+    expected = "the checkered job is cancelled for the whole landing",
+    check_fill_in_waits(Settings {
+        fault: Some(planner::Fault::CancelForFillIn),
+        ..Settings::default()
+    })
+);
+
+/// A body's read-side values at landing `k` taken back a landing ([`crate::checkerboard::read_behind`]) are the march
+/// from 0's at `k − 1`, for `k` = 2 to 6. `rule`, the control's, keeps them as they are.
+fn check_read_behind(
+    rule: &dyn Fn(kernel::payload::ReadParams, u32) -> kernel::payload::ReadParams,
+) {
+    let key = sim(2.0);
+    let quad = Quad::root(N);
+    for k in 2..=6u32 {
+        let now = at(&quad.sim(&key), Some(k)).read;
+        let before = at(&quad.sim(&key), Some(k - 1)).read;
+        assert_eq!(
+            rule(now, k),
+            before,
+            "landing {k}'s read values taken back a landing are not landing {}'s",
+            k - 1
+        );
+    }
+}
+
+#[test]
+fn checkerboard_presented_the_landing_befores_read_values() {
+    check_read_behind(&crate::checkerboard::read_behind);
+}
+
+validation::negative_control!(
+    checkerboard_presented_the_landing_befores_read_values,
+    "the body's own read values",
+    expected = "taken back a landing are not landing",
+    check_read_behind(&|r, _| r)
 );

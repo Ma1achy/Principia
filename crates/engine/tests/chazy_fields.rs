@@ -34,6 +34,7 @@ use engine::field::{chazy, Cpu, FieldBackend, RecordBytes, Stored};
 use engine::field_service::Body;
 use engine::first_slice::{today, Quad};
 use engine::quadtree::grid::{assemble_from, Grid};
+use engine::quadtree::QuadAddress;
 use kernel::chart::Latent;
 use kernel::chazy::{
     chazy_class, chazy_final, chazy_q, chazy_status, chazy_structure, hyperradius, Motion,
@@ -242,6 +243,69 @@ negative_control!(
     "a playhead compared with itself changes nothing",
     expected = "the lane marks other samples",
     check_changes(|now, _| chazy::lane(now, Some(now)))
+);
+
+/// Half the samples of a picture at 20 standing at 15, every copy of a sample alike, against pictures at 15 and at 10:
+/// each is compared with the one before its own time. Many copies, so the lane is made in several parts.
+fn check_late(lane: fn(&RecordBytes, &chazy::Before) -> Vec<u8>) {
+    let [first, then, now] = [10.0, 15.0, 20.0].map(|t| stored_at(t, SIZE));
+    let checker = engine::checkerboard::Checker::at(QuadAddress::root(), SIZE, 160);
+    let late: Vec<bool> = (0..now.records.len())
+        .map(|i| !checker.marches(i))
+        .collect();
+    let mut mixed = now.clone();
+    let mut want = Vec::new();
+    for (i, &late) in late.iter().enumerate() {
+        let (own, before) = if late { (&then, &first) } else { (&now, &then) };
+        mixed.records[i] = own.records[i];
+        want.push(coarse(&own.records[i]) != coarse(&before.records[i]));
+    }
+    for kind in [false, true] {
+        let changed = (0..want.len()).filter(|&i| late[i] == kind && want[i]);
+        assert!(changed.count() > 0, "nothing to tell apart, late {kind}");
+    }
+    let copies = 41;
+    let many = |s: &Stored| {
+        let b = s.bytes();
+        RecordBytes {
+            simstate: b.simstate.repeat(copies),
+            word: b.word,
+            ic: b.ic.repeat(copies),
+        }
+    };
+    let got: Vec<Option<bool>> = lane(
+        &many(&mixed),
+        &chazy::Before {
+            playhead: Some(&many(&then)),
+            late_playhead: Some(&many(&first)),
+            late: &late,
+        },
+    )
+    .chunks_exact(chazy_lane::STRIDE)
+    .map(|e| {
+        let word = |k: usize| u32::from_le_bytes(core::array::from_fn(|i| e[4 * k + i]));
+        Chazy::of_words([word(0), word(1), word(2), word(3)])
+            .expect("measured")
+            .changed
+    })
+    .collect();
+    let want: Vec<Option<bool>> = want.into_iter().map(Some).collect();
+    assert!(
+        got == want.repeat(copies),
+        "a sample is compared with another playhead than the one before its own"
+    );
+}
+
+#[test]
+fn chazy_lane_compares_late_samples_with_the_playhead_before_theirs() {
+    check_late(chazy::lane_since);
+}
+
+negative_control!(
+    chazy_lane_compares_late_samples_with_the_playhead_before_theirs,
+    "every sample compared with the picture's playhead before",
+    expected = "a sample is compared with another playhead",
+    check_late(|now, before| chazy::lane(now, before.playhead))
 );
 
 const COARSE: [usize; 2] = [8, 8];

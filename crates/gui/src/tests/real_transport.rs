@@ -22,7 +22,8 @@
 //!   quad drawn is, byte for byte, the backend's march from 0, some jobs having begun from 0 and some gone on. Control: a
 //!   kept march that hides that it stands ahead and answers with the records it has.
 //! - **`real_play_hides_the_loading_mark`.** With refining on, a landing given no time to refine, so a job is in hand from
-//!   the first landing on, over 60 frames of play the loading mark is on none. Control: the same frames paused, after a
+//!   the first landing on, over 60 frames of play the loading mark is on none; and the same on the Stain page's
+//!   preview (`real_play_hides_the_previews_loading_mark`). Control: the same frames paused, after a
 //!   scrub to 4 on a horizon of 8, where it is.
 //! - **`real_pause_holds_and_catches_up`.** Played to 0.25, paused, and the view moved by a quarter each way: on every
 //!   frame until the view has settled and for 10 frames after, the playhead stays; the figure ends at the paused
@@ -40,7 +41,8 @@ use std::time::{Duration, Instant};
 use engine::checkerboard::Checker;
 use engine::contract::interface::EngineInterface;
 use engine::contract::set_field::{Edit, SetField, SimField};
-use engine::contract::sim_config::{Horizon, SimConfig};
+use engine::contract::sim_config::{Checkerboard, Horizon, SimConfig};
+use engine::contract::view_ui::Mode;
 use engine::field::{Cancel, Cpu, Field, FieldBackend, FieldError, Kept, Stored};
 use engine::field_service::Body;
 use engine::frame::transport::latched;
@@ -268,6 +270,46 @@ fn real_play_draws_every_landing() {
     );
 }
 
+/// Play by the side's own clock, the checkerboard on: the clock never leaves a landing with a texel still behind it, and
+/// every landing is drawn. Halves are drawn on the way, or it would hold of a play with no checkerboard.
+fn check_left_whole(adapt: impl FnOnce(RealSide) -> RealSide) {
+    let mut sim = started(1.0);
+    sim.quality.checkerboard = Checkerboard::Permanent;
+    let mut rig = Rig::new(sim, adapt);
+    let (halves, left) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+    let drawn = rig.play(
+        false,
+        |r, _| {
+            let side = r.app.side();
+            if side.lag().is_some_and(|landings| landings > 0) {
+                halves.set(halves.get() + 1);
+                left.set(left.get() + usize::from(EngineSide::landing_whole(side)));
+            }
+        },
+        |r, _| r.settled() && !r.app.view.transport.playing,
+    );
+    eprintln!(
+        "{} frames drew a half, {} of them as the landing's whole; drawn {drawn:?}",
+        halves.get(),
+        left.get()
+    );
+    assert!(halves.get() > 0, "no half was drawn");
+    assert_eq!(left.get(), 0, "the clock may leave a landing half marched");
+    let mut want: Vec<Option<u32>> = (0..8).map(Some).collect();
+    want.push(None);
+    assert_eq!(drawn, want, "the landings drawn");
+}
+
+#[test]
+fn real_play_leaves_no_landing_half_marched() {
+    check_left_whole(|s| s);
+    rejects_with(
+        "a clock that takes the checkered half for the whole",
+        "half marched",
+        || check_left_whole(|s| s.misleading_the_clock(ClockFault::HalfUnread)),
+    );
+}
+
 /// The least cache whose budget lets a view of the root and its four children, each its centre and one copy, be held at
 /// the landing shown and the one coming in: less than four landings of it.
 fn two_landings() -> usize {
@@ -460,7 +502,11 @@ enum Back {
 
 fn check_back_to_zero(back: Back, ahead: bool) {
     let source = Threaded::with_workers(Arc::new(Hiding { ahead }), 2);
-    let mut rig = Rig::on(started(0.5), source, N, |s| {
+    // Each picture in play is compared with the whole march at its landing: the checkerboard, which shows half the
+    // texels a landing behind in play, is off (its own tests hold what it draws).
+    let mut sim = started(0.5);
+    sim.quality.checkerboard = engine::contract::sim_config::Checkerboard::Off;
+    let mut rig = Rig::on(sim, source, N, |s| {
         s.play_waiting(Duration::from_secs(60))
             .with_cache_of(two_landings())
     });
@@ -526,9 +572,15 @@ fn real_loop_and_restart_begin_the_marches_again() {
     }
 }
 
-fn check_no_mark(playing: bool) {
+fn check_no_mark(mode: Mode, playing: bool) {
     let mut rig = Rig::new(started(8.0), |s| s.play_waiting(Duration::ZERO));
     rig.app.windows.run.refine = true;
+    rig.app.view.mode = mode;
+    let over = if mode == Mode::Stain {
+        "preview"
+    } else {
+        "figure"
+    };
     if playing {
         rig.app.view.transport.playing = true;
     } else {
@@ -539,8 +591,8 @@ fn check_no_mark(playing: bool) {
         rig.frame();
         computing += u32::from(rig.app.side().computing());
         assert!(
-            !crate::loading::shown(&rig.headless.ctx, "figure"),
-            "the loading mark is over the figure at frame {frame}"
+            !crate::loading::shown(&rig.headless.ctx, over),
+            "the loading mark is over the {over} at frame {frame}"
         );
     }
     eprintln!("computing on {computing} of 60 frames");
@@ -549,12 +601,20 @@ fn check_no_mark(playing: bool) {
 
 #[test]
 fn real_play_hides_the_loading_mark() {
-    check_no_mark(true);
-    rejects_with(
-        "a scrub, paused",
-        "the loading mark is over the figure",
-        || check_no_mark(false),
-    );
+    check_no_mark(Mode::Explore, true);
+    let over = "the loading mark is over the figure";
+    rejects_with("a scrub, paused", over, || {
+        check_no_mark(Mode::Explore, false)
+    });
+}
+
+#[test]
+fn real_play_hides_the_previews_loading_mark() {
+    check_no_mark(Mode::Stain, true);
+    let over = "the loading mark is over the preview";
+    rejects_with("a scrub, paused", over, || {
+        check_no_mark(Mode::Stain, false)
+    });
 }
 
 fn check_pause(paused: bool) {
@@ -609,12 +669,16 @@ fn check_latch(adapt: impl FnOnce(RealSide) -> RealSide) {
     sim.plane.q2 = axis(1).map(|q| q / 8.0);
     sim.escape.stop_on_escape = true;
     let mut rig = Rig::new(sim, adapt);
-    let ended = std::cell::RefCell::new(Vec::new());
+    let ended = std::cell::RefCell::new(Vec::<(Option<u32>, bool)>::new());
     let drawn = rig.play(
         true,
         |r, landing| {
-            if ended.borrow().last().map(|(l, _)| *l) != Some(landing) {
-                ended.borrow_mut().push((landing, r.latched()));
+            // As the clock leaves it: the first frame to draw a landing may draw half of it a landing behind.
+            let read = (landing, r.latched());
+            let mut ended = ended.borrow_mut();
+            match ended.last_mut() {
+                Some(last) if last.0 == landing => *last = read,
+                _ => ended.push(read),
             }
         },
         |_, drawn| back_at_zero(drawn),

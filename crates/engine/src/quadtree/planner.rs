@@ -110,6 +110,13 @@ pub trait QuadSource {
     fn marched(&mut self) -> MarchCount {
         MarchCount::default()
     }
+
+    /// Whether a checkered request is marched as its checker says, the off phase held one landing behind
+    /// (`crate::checkerboard`). A source that keeps no march between jobs is never asked checkered: it would march each
+    /// half from 0.
+    fn checkers(&self) -> bool {
+        false
+    }
 }
 
 /// What a source's jobs marched ([`QuadSource::marched`]).
@@ -134,6 +141,9 @@ pub struct MarchCount {
     pub texels: u64,
     /// Of those, the texels that marched to the job's landing; the rest the checkerboard held one landing behind.
     pub texels_marched: u64,
+    /// The most landings one texel went on in one job that went on from a kept march: 1 where every texel marches one
+    /// landing at a time.
+    pub max_step: u32,
 }
 
 /// What the camera shows, in the anchor plane's coordinates.
@@ -181,8 +191,9 @@ pub struct Settings {
     pub copies: u32,
     /// The landing the quads are asked for at, the playhead's ([`super::playhead_landing`]); `None` the horizon's.
     pub landing: Option<u32>,
-    /// The checkerboard march (`crate::checkerboard`), an internal switch: a quad of the live set marches half its
-    /// texels, its keys checkered.
+    /// Whether this frame checkers the live set ([`crate::checkerboard::checkers`] of the quality group's setting): a
+    /// quad of the live set marches half its texels, its keys checkered. Off, every quad is asked whole, which is how a
+    /// picture checkered at the playhead's landing fills itself in when the playhead stops.
     pub checkerboard: bool,
     /// A fault in the plan, for a control.
     #[cfg(feature = "controls")]
@@ -195,6 +206,8 @@ pub struct Settings {
 pub enum Fault {
     /// Each copy's flavour is read afresh from copy 0's landing before, not from the copies held or in flight.
     FlavourPerRequest,
+    /// A checkered job at the landing a whole key asks is not on the way: it is cancelled for the whole key.
+    CancelForFillIn,
 }
 
 impl Default for Settings {
@@ -215,7 +228,7 @@ impl Default for Settings {
             source: Source::cpu(),
             copies: 0,
             landing: None,
-            checkerboard: crate::checkerboard::DEFAULT_ON,
+            checkerboard: false,
             #[cfg(feature = "controls")]
             fault: None,
         }
@@ -485,9 +498,16 @@ pub fn plan_ranked(
             .collect(),
         ..Plan::default()
     };
+    #[cfg(feature = "controls")]
+    let fill_in = settings.fault != Some(Fault::CancelForFillIn);
+    #[cfg(not(feature = "controls"))]
+    let fill_in = true;
     let mut kept = 0;
     for (job, key) in in_flight {
-        if asked.iter().any(|(_, k)| k == key || on_the_way(key, k)) {
+        if asked
+            .iter()
+            .any(|(_, k)| k == key || on_the_way(key, k, fill_in))
+        {
             kept += 1;
         } else {
             plan.cancel.push(*job);
@@ -504,7 +524,7 @@ pub fn plan_ranked(
             || failed(&key)
             || in_flight
                 .iter()
-                .any(|(_, k)| *k == key || on_the_way(k, &key))
+                .any(|(_, k)| *k == key || on_the_way(k, &key, fill_in))
         {
             continue;
         }
@@ -553,9 +573,13 @@ pub fn kept_cost(key: &QuadKey, now: Option<&QuadKey>, cost: Cost) -> Cost {
 /// landing asked for (a scrub back) is not: a kept march only goes forward, so a landing behind it is a march from 0 or
 /// a snapshot the cache holds. Don't cancel a job only because the playhead moved on: playing moves it every few frames,
 /// faster than a quad marches, and no quad would ever arrive.
-fn on_the_way(job: &QuadKey, asked: &QuadKey) -> bool {
+///
+/// A checkered job at the landing a whole key asks is on the way too (the fill-in, when the playhead stops): the whole
+/// march goes on from it, the held half one landing. Don't cancel it for the whole key: a kept march whose checkered job
+/// was cancelled may stand past its landings, so the whole key would march from 0.
+fn on_the_way(job: &QuadKey, asked: &QuadKey, fill_in: bool) -> bool {
     let earlier = match (job.landing, asked.landing) {
-        (Some(j), Some(a)) => j < a,
+        (Some(j), Some(a)) => j < a || (fill_in && j == a && job.checkered && !asked.checkered),
         (Some(_), None) => true,
         (None, _) => false,
     };

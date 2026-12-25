@@ -6,7 +6,7 @@
 
 ## 1. What this is (and what it is NOT)
 
-**What it is: a per-frame compute halver during playhead advance.** Under lockstep, each render pixel's nominal sample (and its bundle — see below) is marched one landing (`Δ_sync`) per live-set step. Checkerboard marches the samples of **half** the render pixels each frame (a checkerboard mask over render pixels), leaving the other half showing their value from the previous landing — one `Δ_sync` stale. Next frame the parity flips: the previously-stale half marches, the previously-fresh half holds. So every pixel advances every *other* frame, and per-frame integration cost is **~2×** lower. This raises frame rate during motion/playback — directly attacking the stutter and high-resolution responsiveness problem (the reason the render loop moved to a worker; caching Part 6a).
+**What it is: a per-frame compute halver during playhead advance.** Under lockstep, each render pixel's nominal sample (and its bundle — see below) is marched one landing (`Δ_sync`) per live-set step. Checkerboard spreads one landing over two frames: the first marches the samples of **half** the render pixels (a checkerboard mask over render pixels) the one landing from `k − 1` to `k`, the other half showing their value from the previous landing — one `Δ_sync` stale; the second marches the other half the same one landing, and the picture is whole at `k`. No pixel marches two landings in one frame. So each frame integrates half the pixels one landing, and per-frame integration cost is **~2×** lower; the playhead goes a landing per two frames while checkering, against one a frame with checkerboard off, so landings per second are unchanged where integration bounds the frame. A playhead more than a landing ahead of the step (a scrub forward, a slow source) is caught up whole. This raises frame rate during motion/playback — directly attacking the stutter and high-resolution responsiveness problem (the reason the render loop moved to a worker; caching Part 6a).
 
 **Bundle atomicity (load-bearing):** a render pixel's *entire* sample bundle — the nominal sample, its E ensemble copies, and every Benettin shadow — **shares one checkerboard phase**: all march or all hold, together. The copies exist to be resolved and spread-reduced *against each other at one `t`*; letting them straddle phases would put mixed time *inside a single pixel's resolve* — corrupting SSAA, spread, and FTLE at once. The mask is per-pixel, never per-trajectory.
 
@@ -25,7 +25,7 @@
 
 ## 2. The mechanism: reconstruct-from-previous, resolved through SSAA
 
-A checkerboard-stale pixel shows its **own value from `t − Δ_sync`**, the previous landing — its previous computed colour, held one frame. This is *temporal* reconstruction (reuse this pixel's last value), **not spatial interpolation** (never invent a pixel from its neighbours — that remains forbidden; it would smooth over filamentary structure). The pixel is real; it is simply one landing behind.
+A checkerboard-stale pixel shows its **own value from `t − Δ_sync`**, the previous landing — its previous computed colour, held one frame. This is *temporal* reconstruction (reuse this pixel's last value), **not spatial interpolation** (never invent a pixel from its neighbours — that remains forbidden; it would smooth over filamentary structure). The pixel is real; it is simply one landing behind. A line drawn *through* the samples (a contour) has no such pixel of its own: it reads the last whole picture until the next one is whole, never the two halves together.
 
 The reconstruction quality depends entirely on **SSAA/ensembles**, which is why the two are coupled:
 
@@ -72,7 +72,7 @@ The insight that makes "permanent" safe: **a checkerboard-stale pixel is a pixel
 **Mechanics of the fill-in (cheap — one step, not a re-integration):**
 - While advancing, the fresh half is at `t_now`, the stale half at `t_now − Δ_sync`.
 - When the playhead **stops** (rest / pause), march the stale half **one landing** to reach `t_now`. Both halves now at `t_now`; promote at the next barrier. Full frame, single playhead, pristine.
-- This is **one landing for half the pixels** — tiny, instant at rest, not a march from zero. It reuses the existing catch-up machinery (the *moving fallback* → *promote at a time-sync barrier* pattern, temporal note) at **pixel granularity** — the same code path as quad catch-up after a pan.
+- This is **one landing for half the pixels** — tiny, instant at rest, not a march from zero — when the playhead stops ahead of or at the picture. After a scrub **back** the kept march, which only goes forward, cannot reach the earlier landing: the fill-in there marches from zero. It reuses the existing catch-up machinery (the *moving fallback* → *promote at a time-sync barrier* pattern, temporal note) at **pixel granularity** — the same code path as quad catch-up after a pan.
 
 **Where the fill-in fires:**
 - **At rest** (playhead paused, camera still): stale half catches up → full frame.
