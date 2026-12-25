@@ -69,6 +69,7 @@ mod tests {
     mod create_locate_actions;
     mod degenerate_tilt_guards;
     mod display_real;
+    mod equilateral_preset;
     mod explore_shell;
     mod export_share_real;
     mod extension_outline;

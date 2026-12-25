@@ -123,7 +123,7 @@ fn budget_ulps(f: &PaperFrame) -> f64 {
 }
 
 /// `|forward(inverse(x)) − x|` in units of its budget, at float `R`.
-fn miss<R: Float>(f: &PaperFrame, x: [f64; 2], fault: Fault) -> f64 {
+fn miss<R: Float + kernel::Real>(f: &PaperFrame, x: [f64; 2], fault: Fault) -> f64 {
     let xr = x.map(|v| R::from(v).unwrap());
     let mut q = f.inverse(xr);
     if fault == Fault::OneSide && q[0] < R::zero() {

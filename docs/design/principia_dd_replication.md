@@ -492,7 +492,7 @@ Each waits, with its requirement in place and its RQ named, for what it needs. N
 |---|---|---|
 | a chart over the Šuvakov plane (its labelling ruled by R-630, closing RQ-582) | HU-1, HU-2, AT-D1, AT-D3, OC-4 on the plane | RQ-583 (was "RQ-583, RQ-582") |
 | a binary-plus-single chart | TR-1, MK-1, SL-1 | RQ-593 |
-| ShapeSphere at rest by a tested remap, no new chart type (R-798; *was:* "a side-ratio chart, or a remap onto ShapeSphere at rest") | PA-1 | ruled by R-798 (*was:* RQ-594) |
+| the side-ratio plane at rest, the registered chart `SideRatio` | PA-1 | nothing |
 | a syzygy-symbol field and a fixed-k velocity chart | TS-1, TS-2, V-7 | RQ-595 |
 | the N_scramble and f_col diagnostics | PA-1's split, SL-1, TR-1's colouring | RQ-596 |
 | periodic-orbit continuation | LLL-1 | RQ-597 |
@@ -530,9 +530,8 @@ kept. TR-1, MK-1 and SL-1 are binary-plus-single scatterings, not hierarchical t
   split and SL-1's cut; f_col not built, TR-1's colouring "not scored: no f_col".
 - **Periodic-orbit continuation** (RQ-597 (b)): not built; LLL-1 "not scored: no continuation", the atlas's `li2021`
   rows OC-1's closures. The SJTU tables' values are checked first for a partial comparison, as a peek (§ 12.5).
-- **The side-ratio chart** (RQ-594) is not ruled here, and PA-1 still waits on it. *5 Nov 2026 (R-798, closing RQ-594 (a)):*
-  ruled: there is no side-ratio chart. PA-1 runs on ShapeSphere at rest through a tested remap (REQ-CHART-093), and a shape-chart
-  preset centred on the equilateral point shows the two side ratios in the Inspector (REQ-GUI-417), both TASK-M9-45.
+- **The side-ratio chart** is the registered chart `SideRatio`: every triangle at rest through a tested remap onto the
+  third-body plane, with a preset centred on the equilateral point. PA-1 runs on it.
 
 | Target | Requirement | L / T | Reproduces | Chart | Milestone | Compare | Tolerance | Task |
 |---|---|---|---|---|---|---|---|---|

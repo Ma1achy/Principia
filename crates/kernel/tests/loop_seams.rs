@@ -30,7 +30,8 @@ use kernel::chart::invariant::{Invariant, WarpReal};
 use kernel::chart::mixed::{Alpha, ZMu1};
 use kernel::chart::{
     BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, InvariantLE, InvariantLK,
-    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SuvakovPlane, ThirdBody, REGISTRY,
+    JacobiAc, Latent, MassSimplex, Mixed, ShapeMap, ShapeSphere, SideRatio, SuvakovPlane,
+    ThirdBody, REGISTRY,
 };
 use kernel::decode::{self, Ic};
 #[cfg(feature = "controls")]
@@ -498,6 +499,11 @@ fn every_chart(v: &mut impl Visit) {
         m3: 1.0,
         centre: [0.5, 0.5],
         half: [0.5, 0.5],
+    });
+    v.chart(&SideRatio {
+        m: [0.25, 0.375, 0.375],
+        centre: [1.0, 1.0],
+        half: [0.25, 0.25],
     });
 }
 

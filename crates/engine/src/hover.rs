@@ -191,11 +191,15 @@ pub fn plane_point(chart: &Held, ic: &Ic<f64>) -> Option<[f64; 2]> {
 
 /// Refuses a chart no trace is placed on, rather than placing its states wrongly.
 fn placeable(chart: &Held) -> Result<(), HoverError> {
-    if matches!(chart, Held::Latent(_) | Held::ThirdBody(_)) {
+    if matches!(
+        chart,
+        Held::Latent(_) | Held::ThirdBody(_) | Held::SideRatio(_)
+    ) {
         return Ok(());
     }
     Err(HoverError::Field(FieldError::Decode(
-        "the hover trace places states on the latent chart or the third-body plane only".into(),
+        "the hover trace places states on the latent chart, the third-body plane or the side-ratio plane only"
+            .into(),
     )))
 }
 
@@ -297,6 +301,15 @@ pub fn trace(key: &HoverKey, stop: &dyn Fn() -> bool) -> Result<Trace, HoverErro
         p: narrowed.p,
     });
     let decoded = marcher.decoded(i)?;
+    // A side-ratio pixel past the collinear edge decodes to a fixed state that is not the pixel's: a trace of it would
+    // start at that state's own ratios, a system the pixel does not show.
+    if matches!(chart, Held::SideRatio(_))
+        && decoded.degenerate == Some(Degenerate::InvariantInfeasible)
+    {
+        return Err(HoverError::Field(FieldError::Decode(
+            "the sides at this pixel close no triangle".into(),
+        )));
+    }
     let ic64 = decoded.ic;
     let run = run(&ic64, decoded.degenerate, &key.sim, key.budget, stop)?;
     let uv = marcher.uv(i);

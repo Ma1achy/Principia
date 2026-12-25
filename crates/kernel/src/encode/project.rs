@@ -81,6 +81,17 @@ where
     }
 }
 
+/// The side-ratio plane reads the three separations off the state, not a clamped control.
+impl<P: Copy> Leaving for crate::chart::SideRatio<P>
+where
+    f64: From<P>,
+{
+    #[inline]
+    fn shown(&self) -> u32 {
+        0
+    }
+}
+
 /// The invariant charts read `L_z` and `E` or `K` off the state directly, with no latent control to clamp.
 macro_rules! invariant_leaving {
     ($chart:ident) => {

@@ -30,8 +30,8 @@ use kernel::chart::physical::{AxisE, AxisK, AxisKE, AxisLz, AxisVirial, EnergyAx
 use kernel::chart::{
     BlockTouch, Burrau, BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, EuclidPlane, FixedK,
     InvariantLE, InvariantLK, Isosceles, JacobiAc, Latent, Mapped, MassRatio, MassSimplex,
-    MikkolaHietarinta, Mixed, MixedEnergy, MixedMassRatio, ShapeMap, ShapeSphere, SuvakovPlane,
-    SystemImage, ThirdBody,
+    MikkolaHietarinta, Mixed, MixedEnergy, MixedMassRatio, ShapeMap, ShapeSphere, SideRatio,
+    SuvakovPlane, SystemImage, ThirdBody,
 };
 
 use super::axis::{
@@ -272,6 +272,36 @@ where
             ],
             slice: frozen(|c| Block::of(c) != Block::Config),
             conventions: vec![],
+            system_image: SystemImage::Bijective,
+            has_feasibility_boundary: false,
+            coupling: Coupling::none(),
+            annotation: false,
+        }
+    }
+}
+
+impl<P> Authored for SideRatio<P>
+where
+    SideRatio<P>: Chart,
+{
+    /// The side ratios `r₂₃/r₁₃` and `r₂₃/r₁₂`, the bodies counted from 1, kind 2 in the configuration, each the other's
+    /// residual; the masses held. Bijective: the chart shows one of each mirror pair, the one with `η ≥ 0`.
+    fn descriptor(&self) -> ChartDescriptor {
+        let other = Residual {
+            pins: 0,
+            statement: "the configuration block's other DOF is the chart's other axis",
+        };
+        ChartDescriptor {
+            axes: [
+                AxisDescriptor::derived("r₂₃/r₁₃", Block::Config, None, other),
+                AxisDescriptor::derived("r₂₃/r₁₂", Block::Config, None, other),
+            ],
+            slice: frozen(|c| Block::of(c) == Block::Mass),
+            conventions: vec![Convention {
+                block: Block::Momentum,
+                pins: Block::Momentum.dof(),
+                statement: "released from rest",
+            }],
             system_image: SystemImage::Bijective,
             has_feasibility_boundary: false,
             coupling: Coupling::none(),

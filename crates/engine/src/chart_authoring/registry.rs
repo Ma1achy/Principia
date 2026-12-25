@@ -465,6 +465,16 @@ fn suvakov_p2(ic: &Ic<f64>) -> f64 {
     kernel::chart::suvakov_plane::coords_of(ic)[1]
 }
 
+/// The side-ratio plane's `r₂₃/r₁₃`, the state's own (`kernel::chart::side_ratio::ratios_of`).
+fn side_ratio_13(ic: &Ic<f64>) -> f64 {
+    kernel::chart::side_ratio::ratios_of(ic)[0]
+}
+
+/// The plane's `r₂₃/r₁₂`.
+fn side_ratio_12(ic: &Ic<f64>) -> f64 {
+    kernel::chart::side_ratio::ratios_of(ic)[1]
+}
+
 /// `m₁/m₀`.
 fn m1_over_m0(ic: &Ic<f64>) -> f64 {
     ic.m[1] / ic.m[0]
@@ -899,6 +909,15 @@ fn dsuvakov_p2(ic: &Ic<Dual>) -> Dual {
     kernel::chart::suvakov_plane::coords_of(ic)[1]
 }
 
+/// `ratios_of` is generic, so the dual forward is the same source; the separation it divides by is its pole.
+fn dside_ratio_13(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::side_ratio::ratios_of(ic)[0]
+}
+
+fn dside_ratio_12(ic: &Ic<Dual>) -> Dual {
+    kernel::chart::side_ratio::ratios_of(ic)[1]
+}
+
 fn dshape(ic: &Ic<Dual>) -> [Dual; 3] {
     let (rho_t, lambda_t) = weighted_jacobi(ic.r, ic.m);
     shape_vec(rho_t, lambda_t)
@@ -1173,7 +1192,7 @@ const fn no_slope(row: Row) -> Row {
 }
 
 /// The registry's rows (the module's note).
-pub static ROWS: [Row; 46] = [
+pub static ROWS: [Row; 48] = [
     exact(
         latent("z_α", Block::Config, z_alpha, set_z_alpha),
         dz_0,
@@ -1498,6 +1517,36 @@ pub static ROWS: [Row; 46] = [
     ),
     exact(
         Row {
+            forward: Some(side_ratio_13),
+            extension: Extension::Affine,
+            ..on_pair(
+                "r₂₃/r₁₃",
+                AxisKind::DerivedInBlock,
+                CONFIG,
+                "SideRatio",
+                "the masses, at rest",
+            )
+        },
+        dside_ratio_13,
+        &[Kink::Pole],
+    ),
+    exact(
+        Row {
+            forward: Some(side_ratio_12),
+            extension: Extension::Affine,
+            ..on_pair(
+                "r₂₃/r₁₂",
+                AxisKind::DerivedInBlock,
+                CONFIG,
+                "SideRatio",
+                "the masses, at rest",
+            )
+        },
+        dside_ratio_12,
+        &[Kink::Pole],
+    ),
+    exact(
+        Row {
             kind: Some(AxisKind::CrossBlockInvariant),
             scale: Scale::Gauge,
             warp_written: false,
@@ -1757,7 +1806,7 @@ impl ChartSpec {
 
 /// The registered pairs: today's charts, each a pair of rows closed together, by chart name (`kernel::chart::REGISTRY`'s,
 /// or the third-body chart's). The latent chart's pairs are uniform, not listed.
-pub static PAIRS: [(&str, &str, &str); 15] = [
+pub static PAIRS: [(&str, &str, &str); 16] = [
     ("θ", "φ", "ShapeSphere"),
     ("ν", "K", "Burrau"),
     ("m", "ν", "EuclidPlane"),
@@ -1773,6 +1822,7 @@ pub static PAIRS: [(&str, &str, &str); 15] = [
     ("log₁₀ m₁/m₀", "log₁₀ m₂/m₀", "MassRatio"),
     ("a", "c", "JacobiAc"),
     ("p₁", "p₂", "SuvakovPlane"),
+    ("r₂₃/r₁₃", "r₂₃/r₁₂", "SideRatio"),
 ];
 
 /// The chart registered for the pair `(h, v)`, in that order.

@@ -103,7 +103,7 @@ use crate::chart::mixed::{Coordinate, Quantity};
 use crate::chart::warp::AxisWarp;
 use crate::chart::{
     ChartDecode, Constraint, JacobiAc, Latent, MassRatio, MassSimplex, Mixed, ShapeMap,
-    ShapeSphere, SuvakovPlane, ThirdBody,
+    ShapeSphere, SideRatio, SuvakovPlane, ThirdBody,
 };
 use crate::decode::config::{self, Config};
 use crate::decode::descriptor::pi_image;
@@ -881,6 +881,28 @@ where
         let at = |k: usize| {
             let h = w(self.half[k]);
             Coord::At((v[k] - (w(self.centre[k]) - h)) / (h + h))
+        };
+        [at(0), at(1)]
+    }
+}
+
+/// The side-ratio plane: both axes kind 2 in the configuration block, the state's ratios of its separations
+/// ([`crate::chart::side_ratio::ratios_of`]) through the window's affine map. The held masses, the rest start and the half
+/// `η ≥ 0` are [`encode_into`]'s comparison, so a mirrored state is off the chart, not at its mirror's point.
+impl<P: Copy> ByKind for SideRatio<P>
+where
+    f64: From<P>,
+{
+    fn coords<S, R>(&self, e: &Encoded<R>) -> [Coord<R>; 2]
+    where
+        S: Selection,
+        R: LinkReal + PayloadReal + From<P>,
+    {
+        let w = <R as From<P>>::from;
+        let s = crate::chart::side_ratio::ratios_of(&e.canonical.ic);
+        let at = |k: usize| {
+            let h = w(self.half[k]);
+            Coord::At((s[k] - (w(self.centre[k]) - h)) / (h + h))
         };
         [at(0), at(1)]
     }

@@ -16,9 +16,13 @@
 //! **The Šuvakov plane** ([`suvakov_requests`]) has its own: the markers of its preset (the rest start, a triple collision,
 //! and at equal masses the three orbits printed in Šuvakov & Dmitrašinović 2013), each at its velocity `(p₁, p₂)` of the
 //! plane, and the quarter circle `|p| = r` that bounds the region of negative energy, on the same two toggles.
+//!
+//! **The side-ratio plane** ([`side_ratio_requests`]) shows the free-fall plane's landmarks at their own side ratios,
+//! and the collinear edge, which is the equator there, on the same two toggles.
 
 use eframe::egui::Rect;
-use engine::contract::sim_config::SimConfig;
+use engine::contract::sim_config::{ChartId, SimConfig};
+use engine::outcome_presets::ratios_at;
 use engine::render::lines::draw::Request;
 use engine::render::lines::model::{Library, LineRef, DASHED_SECONDARY};
 use engine::render::lines::polyline::{Polyline, Pt};
@@ -182,8 +186,19 @@ pub fn requests(
     clip: Rect,
     span: [f64; 4],
 ) -> Vec<Request> {
-    let Some(m) = engine::outcome_presets::masses_of(sim) else {
-        return suvakov_requests(library, sim, (landmarks_on, equator_on), clip, span);
+    let m = match sim.chart.id {
+        ChartId::ThirdBody { masses } => masses,
+        ChartId::SideRatio { masses } => {
+            return side_ratio_requests(
+                library,
+                sim,
+                masses,
+                (landmarks_on, equator_on),
+                clip,
+                span,
+            )
+        }
+        _ => return suvakov_requests(library, sim, (landmarks_on, equator_on), clip, span),
     };
     let mut out = Vec::new();
     if equator_on {
@@ -219,6 +234,115 @@ pub fn requests(
     }
     if landmarks_on {
         for l in landmarks(m) {
+            out.extend(marker_requests(
+                library,
+                to_screen(sim, l.at, clip, span),
+                l.name,
+                clip,
+            ));
+        }
+    }
+    out
+}
+
+/// The label of the side-ratio plane's collinear edge.
+pub const COLLINEAR_LABEL: &str = "collinear";
+
+/// The landmarks of the side-ratio plane at the masses `m`: the free-fall plane's, each at its own side ratios. The mirror
+/// Lagrange point has the same sides and is not the chart's, and body 2 on body 0 is at infinity.
+pub fn side_ratio_landmarks(m: [f64; 3]) -> Vec<Landmark> {
+    landmarks(m)
+        .into_iter()
+        .filter(|l| l.at[1] >= 0.0)
+        .map(|l| Landmark {
+            name: l.name,
+            at: ratios_at(l.at[0], l.at[1]),
+        })
+        .filter(|l| l.at.iter().all(|x| x.is_finite()))
+        .collect()
+}
+
+/// The collinear edge's three branches where `r₂₃/r₁₂` is in `[low, high]`, each in `chords` chords: the images of the
+/// equator's three pieces, with body 1, body 2 and body 0 in the middle. On a branch each ratio rises or falls throughout.
+pub fn collinear_branches([low, high]: [f64; 2], chords: usize) -> [Vec<[f64; 2]>; 3] {
+    let piece = |from: f64, to: f64, xi: fn(f64) -> f64| -> Vec<[f64; 2]> {
+        let (from, to) = (low.max(from), high.min(to));
+        if from >= to {
+            return Vec::new();
+        }
+        (0..=chords)
+            .map(|k| ratios_at(xi(from + (to - from) * k as f64 / chords as f64), 0.0))
+            .filter(|p| p.iter().all(|x| x.is_finite()))
+            .collect()
+    };
+    [
+        piece(0.0, f64::INFINITY, |q| 0.5 + q),
+        piece(0.0, 1.0, |q| 0.5 - q),
+        piece(1.0, f64::INFINITY, |q| 0.5 - q),
+    ]
+}
+
+/// The chords each branch of the collinear edge is drawn in.
+const BRANCH_CHORDS: usize = 256;
+
+/// The requests of the side-ratio plane's landmarks and collinear edge over the figure `clip` showing `span`: each
+/// landmark a marker with its name, the edge's branches dashed, the first one in view labelled.
+fn side_ratio_requests(
+    library: &Library,
+    sim: &SimConfig,
+    m: [f64; 3],
+    (landmarks_on, edge_on): (bool, bool),
+    clip: Rect,
+    span: [f64; 4],
+) -> Vec<Request> {
+    let mut out = Vec::new();
+    if edge_on {
+        let w = &sim.chart.window;
+        let shown = |t: f64| w.centre[1] + (2.0 * t - 1.0) * w.half[1];
+        let inside = |p: &Pt| {
+            (f64::from(clip.min.x)..=f64::from(clip.max.x)).contains(&p[0])
+                && (f64::from(clip.min.y)..=f64::from(clip.max.y)).contains(&p[1])
+        };
+        let mut labelled = false;
+        for branch in collinear_branches([shown(span[1]), shown(span[3])], BRANCH_CHORDS) {
+            let points: Vec<Pt> = branch
+                .iter()
+                .map(|p| to_screen(sim, *p, clip, span))
+                .collect();
+            // The part in view and one point past each end of it, so the line reaches the figure's edge.
+            let (Some(first), Some(last)) = (
+                points.iter().position(inside),
+                points.iter().rposition(inside),
+            ) else {
+                continue;
+            };
+            let line = points[first.saturating_sub(1)..(last + 2).min(points.len())].to_vec();
+            let middle = points[(first + last) / 2];
+            let (Some(style), Some(label)) = (
+                library.resolve(&LineRef::named(DASHED_SECONDARY)),
+                label_style(library),
+            ) else {
+                continue;
+            };
+            out.push(Request {
+                line: Polyline::open(line),
+                style: style.clone(),
+                label: None,
+                text: None,
+            });
+            if !labelled {
+                labelled = true;
+                out.push(label_over(
+                    &label,
+                    [middle[0] + 6.0, middle[1] + 7.0],
+                    None,
+                    Some(COLLINEAR_LABEL.to_owned()),
+                ));
+            }
+        }
+    }
+    if landmarks_on {
+        for l in side_ratio_landmarks(m) {
             out.extend(marker_requests(
                 library,
                 to_screen(sim, l.at, clip, span),
@@ -295,7 +419,6 @@ pub fn suvakov_requests(
 mod tests {
     use super::*;
     use crate::tests::support::rejects;
-    use engine::contract::sim_config::ChartId;
     use engine::outcome_presets::Preset;
 
     const H: f64 = 0.866_025_403_784_438_6;
@@ -579,5 +702,88 @@ mod tests {
     fn a_marker_on_the_figures_edge_keeps_its_whole_name() {
         check_edge_labels(false);
         rejects("a label left on the edge", || check_edge_labels(true));
+    }
+
+    // Pass criteria, written before the run, for the side-ratio plane.
+    // - At equal masses its landmarks are, to 1e-9: Lagrange at the ratios (1, 1); body 2 on body 1 (r₂₃ = 0) at (0, 0);
+    //   Euler with body 2 in the middle at (1, ½), body 0 at (2, 2), body 1 at (½, 1). No mirror point, and no marker for
+    //   body 2 on body 0, whose ratios are infinite. Control: the two ratios swapped.
+    // - Every point of the collinear edge has one side the sum of the other two, to 1e-12 of it, and each side is the
+    //   longest on one branch. Control: a point beside the edge.
+    // - Over the preset's window each branch is a line that ends on the figure's edge or at a corner, one is labelled, and
+    //   with the toggles off nothing is drawn. Control: the free-fall plane, whose equator is labelled otherwise.
+    fn check_side_ratio_landmarks(swap: bool) {
+        let list = side_ratio_landmarks([1.0 / 3.0; 3]);
+        assert_eq!(list.len(), 5, "{list:?}");
+        for (name, want) in [
+            ("Lagrange +", [1.0, 1.0]),
+            ("body 1", [0.0, 0.0]),
+            ("Euler 2", [1.0, 0.5]),
+            ("Euler 0", [2.0, 2.0]),
+            ("Euler 1", [0.5, 1.0]),
+        ] {
+            let mut got = at(&list, name);
+            if swap {
+                got.reverse();
+            }
+            near(got, want, 1e-9);
+        }
+    }
+
+    #[test]
+    fn the_side_ratio_landmarks_are_the_known_triangles_at_equal_masses() {
+        check_side_ratio_landmarks(false);
+        rejects("the ratios swapped", || check_side_ratio_landmarks(true));
+    }
+
+    fn check_collinear(nudge: f64) {
+        for (branch, longest) in collinear_branches([0.0, 3.0], 64).iter().zip([1, 2, 0]) {
+            assert!(branch.len() > 60, "a branch of {} points", branch.len());
+            for [p, q] in branch.iter().filter(|p| p[0] > 0.0) {
+                let q = q + nudge;
+                // `[S₁, S₂, S₃]` over their common factor: 0-based `r₁₂, r₀₂, r₀₁`.
+                let s = [p * q, q, *p];
+                let gap = s.iter().sum::<f64>() - 2.0 * s[longest];
+                assert!(
+                    gap.abs() <= 1e-12 * s[longest].max(1.0),
+                    "({p}, {q}) misses the edge by {gap:e}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_collinear_edge_is_where_one_side_is_the_other_two() {
+        check_collinear(0.0);
+        rejects("a point beside the edge", || check_collinear(1e-6));
+    }
+
+    fn check_side_ratio_drawn(sim: &SimConfig) {
+        let edge = drawn(sim, (false, true));
+        let lines: Vec<_> = edge.iter().filter(|r| r.text.is_none()).collect();
+        assert!(!lines.is_empty(), "no collinear edge");
+        for line in lines {
+            for end in [line.line.points.first(), line.line.points.last()] {
+                let [x, y] = *end.expect("a point");
+                let gap = x.min(1000.0 - x).min(y).min(800.0 - y);
+                assert!(gap <= 1.0, "the edge stops inside the figure at ({x}, {y})");
+            }
+        }
+        let labels = edge
+            .iter()
+            .filter(|r| r.text.as_deref() == Some(COLLINEAR_LABEL))
+            .count();
+        assert_eq!(labels, 1, "the collinear edge's label");
+        assert!(drawn(sim, (false, false)).is_empty());
+        let l = marker_centre(&drawn(sim, (true, false)), "Lagrange +");
+        near(l, [500.0, 400.0], 1e-6);
+    }
+
+    #[test]
+    fn the_side_ratio_overlays_are_drawn_where_the_plane_puts_them() {
+        check_side_ratio_drawn(&Preset::SideRatio.sim());
+        rejects("the free-fall plane", || {
+            check_side_ratio_drawn(&Preset::FreeFall.sim())
+        });
     }
 }

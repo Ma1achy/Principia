@@ -22,3 +22,4 @@ pub mod one_projection_agreement;
 pub mod projection_parity_gate;
 pub mod roundtrip_support;
 pub mod shape_roundtrip_gate;
+pub mod side_ratio_remap;

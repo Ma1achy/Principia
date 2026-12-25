@@ -112,6 +112,7 @@ mod seed;
 mod shape_live;
 mod shape_projection;
 mod shape_sphere;
+mod side_ratio;
 mod single_source;
 mod slope_tiers;
 mod stage_decode;

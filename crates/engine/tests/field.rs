@@ -573,6 +573,10 @@ mod outcome_presets {
                     centre: [0.0; 2],
                     half: [1.5; 2],
                 },
+                Preset::SideRatio => Window {
+                    centre: [1.0; 2],
+                    half: [1.0; 2],
+                },
                 Preset::SuvakovPlane => engine::outcome_presets::suvakov_window(1.0),
                 _ => Window::SQUARE,
             };

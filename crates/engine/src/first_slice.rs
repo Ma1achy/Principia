@@ -33,7 +33,9 @@
 //!
 //! **Domain** (pitfalls §10): a decode and a march from its record, the chart and the window held fixed.
 
-use kernel::chart::{InvariantLE, Latent, MassSimplex, ShapeSphere, SuvakovPlane, ThirdBody};
+use kernel::chart::{
+    InvariantLE, Latent, MassSimplex, ShapeSphere, SideRatio, SuvakovPlane, ThirdBody,
+};
 use kernel::decode::Ic;
 use kernel::detect::collision::CollisionRadius;
 use kernel::detect::escape_rule::DefaultRule;
@@ -45,8 +47,8 @@ use kernel::regularisation::pairs::DefaultOccupant;
 use kernel::regularisation::sync::eta;
 use kernel::stage::decode::{
     ic_words, sample_with, write_ic, DecodeOut, DecodeVariant, InvariantLEDefaults, LatentDefaults,
-    MassSimplexDefaults, ShapeSphereDefaults, SuvakovPlaneDefaults, ThirdBodyDefaults,
-    UniformChart,
+    MassSimplexDefaults, ShapeSphereDefaults, SideRatioDefaults, SuvakovPlaneDefaults,
+    ThirdBodyDefaults, UniformChart,
 };
 
 use crate::compute::ComputeError;
@@ -201,6 +203,17 @@ impl SliceChart for ThirdBody<f32> {
     fn id(&self) -> ChartId {
         let m = self.m.map(f64::from);
         ChartId::third_body(m).expect("a third-body chart held with positive, finite masses")
+    }
+}
+
+/// The side-ratio plane at rest, its own window the identity as the third-body plane's.
+impl SliceChart for SideRatio<f32> {
+    type Variant = SideRatioDefaults;
+    const NAME: &'static str = "side-ratio";
+
+    fn id(&self) -> ChartId {
+        let m = self.m.map(f64::from);
+        ChartId::side_ratio(m).expect("a side-ratio chart held with positive, finite masses")
     }
 }
 

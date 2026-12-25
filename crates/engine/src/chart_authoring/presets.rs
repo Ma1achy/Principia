@@ -210,18 +210,12 @@ impl PaperFrame {
                 [-three_halves::<R>() * w[0], -three_halves::<R>() * w[1]]
             }
             Map::ApexAtSide2 => [p[0] * h, p[1] * h],
-            Map::SideRatios => {
-                let (ratio_p, q) = (p[0], p[1]);
-                let (a, b) = (q / ratio_p, q);
-                let xi = (a * a - b * b) * h;
-                let e = a * a - (xi + h) * (xi + h);
-                [xi, e.sqrt()]
-            }
+            Map::SideRatios => kernel::chart::side_ratio::plane_of(p[0], p[1]),
         }
     }
 
     /// The paper's coordinates of the plane point `q`.
-    pub fn forward<R: Float>(&self, q: [R; 2]) -> [R; 2] {
+    pub fn forward<R: Float + kernel::Real>(&self, q: [R; 2]) -> [R; 2] {
         let h = half::<R>();
         match self.map {
             Map::Identity => q,
@@ -232,11 +226,7 @@ impl PaperFrame {
                 quotient([q[0] - c, q[1]], [q[0] + c, q[1]])
             }
             Map::ApexAtSide2 => [q[0] * two::<R>(), q[1] * two::<R>()],
-            Map::SideRatios => {
-                let a = ((q[0] + h) * (q[0] + h) + q[1] * q[1]).sqrt();
-                let b = ((q[0] - h) * (q[0] - h) + q[1] * q[1]).sqrt();
-                [b / a, b]
-            }
+            Map::SideRatios => kernel::chart::side_ratio::ratios_at(q[0], q[1]),
         }
     }
 

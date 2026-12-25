@@ -93,7 +93,7 @@ fn sphere_centre(u: f64, v: f64, h: f64) -> bool {
 use Kink::*;
 
 /// Every chart of [`REGISTRY`], in its order, with its declaration.
-pub const DECLARATIONS: [Declaration; 14] = [
+pub const DECLARATIONS: [Declaration; 15] = [
     Declaration {
         chart: "Latent",
         tier: Some(Tier::Exact),
@@ -187,6 +187,13 @@ pub const DECLARATIONS: [Declaration; 14] = [
         chart: "SuvakovPlane",
         tier: Some(Tier::Exact),
         kinks: &[],
+        sites: &[],
+    },
+    // The one branch is the triangle's edge, where `η` leaves 0 as a square root.
+    Declaration {
+        chart: "SideRatio",
+        tier: Some(Tier::Exact),
+        kinks: &[FeasibilityBoundary],
         sites: &[],
     },
 ];

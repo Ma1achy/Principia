@@ -1,0 +1,8 @@
+# SideRatio: outcome histogram of 16 x 16 samples. To regenerate: crates/engine/tests/path_bitwise.rs (mod chart_pictures).
+# state detail samples
+bounded 0 100
+collision 0 18
+collision 1 12
+collision 2 12
+decode_failed 3 114
+total 256

@@ -256,6 +256,7 @@ pub fn projected(chart: &Held, e: &Encoded<f64>) -> Option<Projected<f64>> {
     Some(match chart {
         Held::Latent(c) => project::<Defaults, f64, _>(c, e, 0.0),
         Held::ThirdBody(c) => project::<Defaults, f64, _>(c, e, 0.0),
+        Held::SideRatio(c) => project::<Defaults, f64, _>(c, e, 0.0),
         Held::SuvakovPlane(c) => project::<Defaults, f64, _>(c, e, 0.0),
         Held::InvariantLe(c) => project::<Defaults, f64, _>(&c.chart, e, 0.0),
         Held::MassSimplex(c) => project::<Defaults, f64, _>(&c.chart, e, 0.0),

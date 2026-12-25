@@ -142,7 +142,8 @@ impl Constraint {
             | Constraint::ShapePhi
             | Constraint::BurrauNu
             | Constraint::AxisDomain
-            | Constraint::BurrauTheta => 2,
+            | Constraint::BurrauTheta
+            | Constraint::Triangle => 2,
         }
     }
 }

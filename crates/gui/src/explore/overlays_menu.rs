@@ -70,6 +70,8 @@ pub const LANDMARKS: (ScopeId, &str) = ("lines_landmarks", "landmarks");
 pub const EQUATOR: (ScopeId, &str) = ("lines_equator", "equator (η = 0)");
 /// The Šuvakov plane's second overlay, on the equator's toggle: the edge of the bound region, `E = 0`.
 pub const BOUND_EDGE: (ScopeId, &str) = ("lines_equator", "bound edge (E = 0)");
+/// The side-ratio plane's second overlay, on the equator's toggle: the edge past which the sides close no triangle.
+pub const COLLINEAR_EDGE: (ScopeId, &str) = ("lines_equator", "collinear edge");
 /// The symmetry filter, on every chart that declares symmetries: each pair drawn once, the other member blank.
 // The plan is unclear here; chose Overlays ▾ over the Chart builder because the builder applies latent planes only, and
 // no latent plane declares a symmetry.
@@ -82,6 +84,8 @@ pub enum PlaneOverlays {
     FreeFall,
     /// The Šuvakov plane: its orbit markers and the edge of its bound region.
     Suvakov,
+    /// The side-ratio plane: its landmarks and its collinear edge.
+    SideRatio,
 }
 
 /// The most contour sets the menu has entries for.
@@ -487,7 +491,8 @@ fn show_lines(
     if let Some(plane) = free_fall {
         let (heading, second) = match plane {
             PlaneOverlays::Suvakov => ("ŠUVAKOV PLANE", BOUND_EDGE),
-            _ => ("FREE-FALL PLANE", EQUATOR),
+            PlaneOverlays::SideRatio => ("SIDE RATIOS", COLLINEAR_EDGE),
+            PlaneOverlays::FreeFall => ("FREE-FALL PLANE", EQUATOR),
         };
         ui.label(RichText::new(heading).weak().small());
         for ((id, label), on, act) in [

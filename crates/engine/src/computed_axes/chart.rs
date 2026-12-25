@@ -104,6 +104,7 @@ impl ChartAxes {
         let ((names, kinds), forward) = match Held::of(sim).ok()? {
             Held::Latent(_) => return None,
             Held::ThirdBody(c) => (parts(&c), Forward::Identity),
+            Held::SideRatio(c) => (parts(&c), Forward::Identity),
             Held::SuvakovPlane(c) => (parts(&c), Forward::Identity),
             Held::InvariantLe(c) => {
                 let chart = c.chart.bare();
@@ -318,6 +319,7 @@ mod tests {
             let want = match Held::of(&p.sim()).expect("the preset builds") {
                 Held::Latent(_) => panic!("a preset on the latent chart"),
                 Held::ThirdBody(c) => names_of(&c),
+                Held::SideRatio(c) => names_of(&c),
                 Held::SuvakovPlane(c) => names_of(&c),
                 Held::InvariantLe(c) => names_of(&c.chart.bare()),
                 Held::MassSimplex(c) => names_of(&c.chart.bare()),

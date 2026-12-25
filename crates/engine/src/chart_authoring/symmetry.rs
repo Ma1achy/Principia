@@ -23,9 +23,10 @@
 
 use kernel::canon;
 use kernel::chart::burrau_acute::{decode_delta_m, decode_theta_k_lz, decode_theta_lz};
+use kernel::chart::side_ratio::ratios_of;
 use kernel::chart::third_body::{plane_at, ThirdBody};
 use kernel::chart::{
-    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, ShapeSphere,
+    BurrauThetaDeltaM, BurrauThetaK, BurrauThetaLz, Chart, ChartDecode, ShapeSphere, SideRatio,
     ValidationResult,
 };
 use kernel::decode::Ic;
@@ -139,6 +140,14 @@ pub fn leg_swap() -> Symmetry {
             signed: -f.signed,
             ..swap_fields::<1, 2>(f)
         },
+    }
+}
+
+/// The side-ratio plane's reflection in its diagonal, `(p, q) ↦ (q, p)`: the state map of [`leg_swap`], for its reason.
+pub fn side_swap() -> Symmetry {
+    Symmetry {
+        name: "swap 2-3, mirrored",
+        ..leg_swap()
     }
 }
 
@@ -644,10 +653,33 @@ impl Frame for FreeFallFrame {
     }
 }
 
+/// The side-ratio plane as the real field holds it: the chart's own coordinates are the two ratios, and its domain every
+/// triangle, whatever the key's window, for [`FreeFallFrame`]'s reason.
+pub struct SideRatioFrame(pub SideRatio<f64>);
+
+impl Frame for SideRatioFrame {
+    fn decode(&self, u: [f64; 2]) -> Option<Ic<f64>> {
+        let d = self.0.decode_at::<Defaults, f64>(u[0], u[1]);
+        (d.degenerate.is_none() && ic_finite(&d.ic)).then_some(d.ic)
+    }
+
+    fn locate(&self, state: &Ic<f64>, _near: [f64; 2]) -> Vec<[f64; 2]> {
+        let s = ratios_of(state);
+        let (centre, half) = (self.0.centre, self.0.half);
+        vec![[0, 1].map(|k| (s[k] - (centre[k] - half[k])) / (half[k] + half[k]))]
+    }
+
+    fn in_domain(&self, u: [f64; 2]) -> bool {
+        self.0.validate(u[0], u[1]) == ValidationResult::Valid
+    }
+}
+
 /// The frame of a real chart the filter declares symmetries on.
 pub enum ChartFrame {
     /// The free-fall plane.
     FreeFall(FreeFallFrame),
+    /// The side-ratio plane.
+    SideRatio(SideRatioFrame),
     /// An acute-angle Burrau chart.
     BurrauAcute(BurrauAcuteFrame),
 }
@@ -656,6 +688,7 @@ impl Frame for ChartFrame {
     fn decode(&self, u: [f64; 2]) -> Option<Ic<f64>> {
         match self {
             ChartFrame::FreeFall(f) => f.decode(u),
+            ChartFrame::SideRatio(f) => f.decode(u),
             ChartFrame::BurrauAcute(f) => f.decode(u),
         }
     }
@@ -663,6 +696,7 @@ impl Frame for ChartFrame {
     fn locate(&self, state: &Ic<f64>, near: [f64; 2]) -> Vec<[f64; 2]> {
         match self {
             ChartFrame::FreeFall(f) => f.locate(state, near),
+            ChartFrame::SideRatio(f) => f.locate(state, near),
             ChartFrame::BurrauAcute(f) => f.locate(state, near),
         }
     }
@@ -670,19 +704,21 @@ impl Frame for ChartFrame {
     fn in_domain(&self, u: [f64; 2]) -> bool {
         match self {
             ChartFrame::FreeFall(f) => f.in_domain(u),
+            ChartFrame::SideRatio(f) => f.in_domain(u),
             ChartFrame::BurrauAcute(f) => f.in_domain(u),
         }
     }
 }
 
-/// Whether the chart `sim` names declares symmetries for the filter: the free-fall plane and the acute-angle Burrau
-/// charts. A declaring chart may still have no pair to show once ([`frame_of`] `None`, or a mask that blanks nothing):
-/// its toggle then reads "no duplicates in this chart" rather than vanishing.
+/// Whether the chart `sim` names declares symmetries for the filter: the free-fall plane, the side-ratio plane and the
+/// acute-angle Burrau charts. A declaring chart may still have no pair to show once ([`frame_of`] `None`, or a mask
+/// that blanks nothing): its toggle then reads "no duplicates in this chart" rather than vanishing.
 pub fn declares(sim: &crate::contract::sim_config::SimConfig) -> bool {
     use crate::contract::sim_config::ChartId;
     matches!(
         sim.chart.id,
         ChartId::ThirdBody { .. }
+            | ChartId::SideRatio { .. }
             | ChartId::BurrauThetaK { .. }
             | ChartId::BurrauThetaLz { .. }
             | ChartId::BurrauThetaDeltaM { .. }
@@ -700,8 +736,9 @@ pub fn opens_on(sim: &crate::contract::sim_config::SimConfig) -> bool {
 
 /// The frame and the declaration of the chart `sim` names, where the filter has one, its parameters narrowed to f32 and
 /// widened back as the field holds them, so the mask reads the decode the field computed: the free-fall plane at the
-/// key's masses under the mirror, and the acute-angle Burrau charts under the leg swap. `None` on every other chart,
-/// on the free-fall plane and the δm strip under a held nonzero `L_z`, which have no twins, and on a tilted view.
+/// key's masses under the mirror, the side-ratio plane under its diagonal swap, and the acute-angle Burrau charts under
+/// the leg swap. `None` on every other chart, on the free-fall plane and the δm strip under a held nonzero `L_z`, which
+/// have no twins, and on a tilted view.
 pub fn frame_of(sim: &crate::contract::sim_config::SimConfig) -> Option<(ChartFrame, Declaration)> {
     use crate::contract::sim_config::ChartId;
     // A tilt adds a hidden offset that grows away from the pivot, so a pixel and its mirrored twin get different offsets
@@ -732,6 +769,20 @@ pub fn frame_of(sim: &crate::contract::sim_config::SimConfig) -> Option<(ChartFr
             let decl = Declaration(vec![MIRROR]);
             let frame = ThirdBodyFrame { chart, lens: false };
             return Some((ChartFrame::FreeFall(FreeFallFrame(frame)), decl));
+        }
+        ChartId::SideRatio { masses } => {
+            let m = masses.map(f);
+            let total: f64 = m.iter().sum();
+            let chart = SideRatio {
+                m: m.map(|x| x / total),
+                centre: [0.5; 2],
+                half: [0.5; 2],
+            };
+            // The swap of bodies 2 and 3 only, whose reflected half is as large as its own. The other two swaps send
+            // the ratios of the window to ones past it (p to 1/p): with them the greatest-(v, u) rule keeps the far region
+            // and blanks most of the preset's window.
+            let decl = Declaration(vec![side_swap()]);
+            return Some((ChartFrame::SideRatio(SideRatioFrame(chart)), decl));
         }
         ChartId::BurrauThetaK {
             theta_range,

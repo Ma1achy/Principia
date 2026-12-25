@@ -172,6 +172,7 @@ fn slopes(held: &Held, sim: &SimConfig, at: [f64; 2]) -> Result<[Components; 2],
                 .map_err(|e| Refusal::Decode(FieldError::Decode(e)))
         }
         Held::ThirdBody(chart) => chart_slopes(chart, at, half, lz),
+        Held::SideRatio(chart) => chart_slopes(chart, at, half, lz),
         Held::SuvakovPlane(chart) => chart_slopes(chart, at, half, lz),
         Held::InvariantLe(c) => chart_slopes(bare(c, sim)?, at, half, lz),
         Held::MassSimplex(c) => chart_slopes(bare(c, sim)?, at, half, lz),

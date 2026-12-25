@@ -211,8 +211,8 @@ Burrau introduces no fifth kind. Kind 4 *degrading* into kind 1/2 when you drop 
 `principia_chart_reference.md` § 6.* The four kinds stay a closed set (REQ-CHART-004): a primitive is a **registry
 entry** under one of them, with its metadata, never a fifth kind, and R-798's "no new chart type" is the rule for
 anything not already ruled (R-834). `SuvakovPlane` stands as R-669 ruled it. The side ratios are a registered closed
-pair, an option in the Chart builder and not a chart type, the same closed form serving as PA-1's remap (R-835); R-798's
-"There is no `SideRatio` chart" stands. The virial ratio is kind 3 (R-816, R-838, above). The Anosova row of the
+pair, closed on the registered chart `SideRatio`, the plane of the two ratios at rest, whose pixels that close no triangle are
+no system (`principia_chart_composition.md` § 8.3). The virial ratio is kind 3 (above). The Anosova row of the
 lowering appendix, "physical × physical", is kind 2 × kind 2 on the configuration block, residual none, as the shape
 sphere's row is: the row is conformed, not a new kind (`principia_lowering_contract.md`, Appendix).
 

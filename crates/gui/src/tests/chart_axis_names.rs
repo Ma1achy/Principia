@@ -108,7 +108,9 @@ fn ends_of(sim: &SimConfig) -> [[f64; 2]; 2] {
             [[-l, l], [u, u + k_max]]
         }
         ChartId::MassSimplex { .. } => [[0.0, 1.0], [0.0, 1.0]],
-        ChartId::ThirdBody { .. } | ChartId::SuvakovPlane { .. } => [window(0), window(1)],
+        ChartId::ThirdBody { .. } | ChartId::SideRatio { .. } | ChartId::SuvakovPlane { .. } => {
+            [window(0), window(1)]
+        }
         ChartId::BurrauThetaK {
             theta_range, k_max, ..
         } => [theta(theta_range), [0.0, k_max]],

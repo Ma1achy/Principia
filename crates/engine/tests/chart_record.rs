@@ -1726,14 +1726,22 @@ fn free_fall_sim(latent_instead: bool) -> SimConfig {
 }
 
 fn check_third_body_roundtrip(latent_instead: bool) {
+    check_plane_roundtrip(
+        "ThirdBody",
+        free_fall_sim(latent_instead),
+        free_fall_sim(false).chart,
+    );
+}
+
+/// The chart `name` written with the key `sim` reads back as that chart with `want`'s id, masses and window, from its
+/// record and from the payload an image carries.
+fn check_plane_roundtrip(name: &str, sim: SimConfig, want: engine::contract::sim_config::Chart) {
     let written = ChartRecord {
         chart: Chart::Map(Map::Kernel(
-            KernelMap::named("ThirdBody").expect("the registry names the free-fall plane"),
+            KernelMap::named(name).expect("the registry names the plane"),
         )),
         edges: EdgeKinds::default(),
     };
-    let sim = free_fall_sim(latent_instead);
-    let want = free_fall_sim(false).chart;
     let record = export_chart(&sim, &written).expect("a record");
     let (sim_back, chart_back) = restore_chart(&record).expect("the record restores");
     assert!(
@@ -1770,4 +1778,32 @@ negative_control!(
     "a sim key that names the latent chart in the masses' place",
     expected = "the masses read back are not the ones written",
     check_third_body_roundtrip(true)
+);
+
+// Criterion, written before the run: the side-ratio plane at the masses 3:4:5 over a panned window reads back, id, masses
+// and window, from a chart record and from an image's payload. Control: the free-fall plane's key in its place.
+fn check_side_ratio_roundtrip(free_fall: bool) {
+    let mut sim = Preset::SideRatio.sim();
+    sim.chart.id = ChartId::side_ratio([3.0, 4.0, 5.0]).expect("positive masses");
+    sim.chart.window = Window {
+        centre: [1.25, 0.75],
+        half: [0.5, 0.25],
+    };
+    let want = sim.chart.clone();
+    if free_fall {
+        sim.chart.id = ChartId::third_body([3.0, 4.0, 5.0]).expect("positive masses");
+    }
+    check_plane_roundtrip("SideRatio", sim, want);
+}
+
+#[test]
+fn side_ratio_chart_roundtrips() {
+    check_side_ratio_roundtrip(false);
+}
+
+negative_control!(
+    side_ratio_chart_roundtrips,
+    "the free-fall plane's key in its place",
+    expected = "the masses read back are not the ones written",
+    check_side_ratio_roundtrip(true)
 );
