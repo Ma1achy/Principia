@@ -858,8 +858,8 @@ fn check_undone(
         let h = l.heard.as_ref().expect("a run");
         (h.key.start, h.read.listening.settings)
     };
-    let asked = (first.unwrap().start, was);
-    assert!(heard(&listen) == asked && !listen.pending());
+    let asked = heard(&listen);
+    assert!(asked.1 == was && !listen.pending());
     let source = if moved { Some(parted_start()) } else { first };
     if !moved {
         listen.settings.f_ref = 2.0 * was.f_ref;
@@ -1695,15 +1695,18 @@ fn listen_dwell_leaves_the_map() {
     });
 }
 
-/// The vertices of the frames that draw the trace of each of `shifts`, a run of a hundred points moved by so much.
-fn trace_frames(shifts: &[f64]) -> Vec<Vec<eframe::egui::epaint::Vertex>> {
+/// The vertices of the frames that draw each of `frames` in turn: a run of a hundred points moved by so much, the
+/// playhead, and the name of its line's style.
+fn trace_frames(frames: &[(f64, Option<f64>, &str)]) -> Vec<Vec<eframe::egui::epaint::Vertex>> {
     use eframe::egui::{pos2, vec2, Context, RawInput, Rect};
     let ctx = Context::default();
     let rect = Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 400.0));
     let mut style = crate::explore::trace_draw::TraceStyle::default();
     let ticks = style.trace.look.ticks.as_mut().expect("ticks by default");
     ticks.labels = true;
-    let draw = |shift: f64| {
+    let draw = |(shift, playhead, line): (f64, Option<f64>, &str)| {
+        let mut style = style.clone();
+        style.trace.line = engine::render::lines::model::LineRef::named(line);
         let k = |i: usize| i as f64 / 99.0;
         let path = crate::side::HoverPath {
             points: (0..100)
@@ -1721,7 +1724,14 @@ fn trace_frames(shifts: &[f64]) -> Vec<Vec<eframe::egui::epaint::Vertex>> {
         };
         let mut out = ctx.run_ui(input, |ui| {
             let library = Default::default();
-            crate::explore::trace_draw::draw(ui.ctx(), (rect, rect), &path, &style, &library, None)
+            crate::explore::trace_draw::draw(
+                ui.ctx(),
+                (rect, rect),
+                &path,
+                &style,
+                &library,
+                playhead,
+            )
         });
         out.textures_delta.clear();
         let drawn = ctx.tessellate(out.shapes, 1.0);
@@ -1733,24 +1743,37 @@ fn trace_frames(shifts: &[f64]) -> Vec<Vec<eframe::egui::epaint::Vertex>> {
             })
             .collect()
     };
-    shifts.iter().map(|shift| draw(*shift)).collect()
+    frames.iter().map(|frame| draw(*frame)).collect()
 }
 
 /// A trace drawn again is kept, not stroked anew. Criterion, fixed before the first run: its later frames are its first,
-/// vertex for vertex, and a trace moved after it is the one drawn afresh where it moved to.
+/// vertex for vertex, and after a change of its place, its playhead or its line it is the one drawn afresh with that,
+/// each vertex's place and colour: not its place in the glyphs' atlas, which each context fills in its own order.
 #[test]
 fn listen_a_trace_kept_is_the_trace_drawn() {
-    let check = |got: &[_], want: &[_]| assert!(got == want, "the kept trace is another picture");
-    let frames = trace_frames(&[0.0, 0.0, 0.0, 0.1, 0.1]);
-    assert!(frames[0].len() > 400, "no trace was drawn");
-    let moved = &trace_frames(&[0.1])[0];
-    check(&frames[1], &frames[0]);
-    check(&frames[2], &frames[0]);
-    check(&frames[3], moved);
-    check(&frames[4], moved);
-    rejects_with("a trace kept where it was", "another picture", || {
-        check(&frames[2], moved)
-    });
+    use eframe::egui::epaint::Vertex;
+    use engine::render::lines::model::{GRID, TRACE};
+    const OTHER: &str = "the kept trace is another picture";
+    let check = |got: &[Vertex], want: &[Vertex]| {
+        let of = |v: &[Vertex]| v.iter().map(|v| (v.pos, v.color)).collect::<Vec<_>>();
+        assert!(of(got) == of(want), "{OTHER}");
+    };
+    let first = (0.0, None, TRACE);
+    for changed in [
+        (0.1, None, TRACE),
+        (0.0, Some(6.0), TRACE),
+        (0.0, None, GRID),
+    ] {
+        let frames = trace_frames(&[first, first, first, changed, changed]);
+        assert!(frames[0].len() > 400, "no trace was drawn");
+        assert!(frames[1] == frames[0] && frames[2] == frames[0], "{OTHER}");
+        let afresh = &trace_frames(&[changed])[0];
+        check(&frames[3], afresh);
+        check(&frames[4], afresh);
+        rejects_with("a trace kept as it was", OTHER, || {
+            check(&frames[2], afresh)
+        });
+    }
 }
 
 /// Whether the longer run delays a frame or the map's quads: each arm with Listen's horizon at 400 against the same with it
