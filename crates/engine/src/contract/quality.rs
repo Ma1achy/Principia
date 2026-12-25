@@ -17,14 +17,6 @@ pub enum DeviceTier {
 /// The quality settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct QualitySettings {
-    /// The tier the device check chose.
+    /// The tier the device check chose: what the field is computed on unless the Run window says otherwise.
     pub tier: DeviceTier,
-}
-
-impl QualitySettings {
-    /// The backend the field is computed on under these settings: the CPU's in every tier until the GPU backend is
-    /// wired in. Don't read `tier` for this: a capable GPU still computes on the CPU today.
-    pub fn compute_tier(&self) -> DeviceTier {
-        DeviceTier::Cpu
-    }
 }

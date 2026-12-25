@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# One indev archive: the app and the CLI, README-indev.txt and THIRD-PARTY-NOTICES.
-# Usage: package.sh <platform> <exe-suffix> <archive-ext> <tag> <sha> <date> <repo> <notices-file> <out-dir>
+# One indev archive: the app and the CLI, the GPU survey's modules, README-indev.txt and THIRD-PARTY-NOTICES.
+# Usage: package.sh <platform> <exe-suffix> <archive-ext> <tag> <sha> <date> <repo> <notices-file> <kernel-dir> <out-dir>
 # The release binaries are read from target/release. Prints the archive's path.
 set -euo pipefail
-platform=$1 exe=$2 ext=$3 tag=$4 sha=$5 date=$6 repo=$7 notices=$8
-out=$(mkdir -p "$9" && cd "$9" && pwd)
+platform=$1 exe=$2 ext=$3 tag=$4 sha=$5 date=$6 repo=$7 notices=$8 kernel=$9
+out=$(mkdir -p "${10}" && cd "${10}" && pwd)
 
 name="principia-${tag}-${platform}"
 stage="$(mktemp -d)/$name"
@@ -13,6 +13,8 @@ mkdir -p "$stage"
 cp "target/release/gui$exe" "$stage/principia$exe"
 cp "target/release/prin$exe" "$stage/prin$exe"
 cp "$notices" "$stage/THIRD-PARTY-NOTICES"
+# Where the app looks for them (`engine::quadtree::gpu::module_dir`).
+cp -R "$kernel" "$stage/kernel"
 
 case "$platform" in
     macos-arm64)
@@ -50,6 +52,7 @@ Commit: ${sha}
 In this folder
   principia${exe}  the app
   prin${exe}       the command-line tool
+  kernel  what the app runs on the GPU: keep it beside the app, or it computes on the CPU
   THIRD-PARTY-NOTICES  the licences of the open-source crates in these programs
 
 To run: ${run}

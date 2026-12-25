@@ -87,6 +87,11 @@ pub trait QuadSource {
     /// What the source computes on: the device its quads are keyed on. Don't give this a default: a GPU source that
     /// forgot it would be keyed as the CPU and serve its quads to a CPU view.
     fn device(&self) -> Device;
+    /// Why the source can't march `sim`, or nothing where it can: asked before a job is, so that a front end with another
+    /// source uses that one. Every sim by default.
+    fn refuses(&self, _sim: &crate::contract::sim_config::SimConfig) -> Option<String> {
+        None
+    }
     /// What marches the quads, for a march beside the planner's on the same device ([`crate::dispatch::measure`]); `None`
     /// where it has no backend a thread may call.
     fn backend(&self) -> Option<std::sync::Arc<dyn crate::field::FieldBackend>> {
