@@ -151,7 +151,6 @@ impl Case for BurrauLattice<f32> {}
 impl Case for ShapeSphere<f32> {}
 impl Case for ThirdBody<f32> {}
 impl Case for SuvakovPlane<f32> {}
-impl Case for SideRatio<f32> {}
 impl Case for JacobiAc<f32> {}
 
 fn short<R: Q + kernel::chart::invariant::WarpReal>(k: R, lz: R) -> Option<Degenerate> {
@@ -185,6 +184,23 @@ impl Case for BurrauThetaLz<f32> {
         v: R,
     ) -> Option<Degenerate> {
         short(self.kinetic(), self.lz(v))
+    }
+}
+
+/// The refusal from the three sides `pq, q, p` themselves, not from the kernel's own domain test. No window here is near
+/// enough to the collinear edge for the sums' rounding to decide it.
+impl Case for SideRatio<f32> {
+    fn construction<R: Q + kernel::chart::invariant::WarpReal + From<f32>>(
+        &self,
+        u: R,
+        v: R,
+    ) -> Option<Degenerate> {
+        let [p, q] = self.point(u, v);
+        let s = [p * q, q, p];
+        let triangle = p > R::zero()
+            && q > R::zero()
+            && (0..3).all(|k| s[k] <= s[(k + 1) % 3] + s[(k + 2) % 3]);
+        (!triangle).then_some(Degenerate::InvariantInfeasible)
     }
 }
 
