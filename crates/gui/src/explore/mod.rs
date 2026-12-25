@@ -20,6 +20,7 @@ pub mod footer;
 pub mod hover_label;
 pub mod landmarks;
 pub mod legend;
+pub mod line_buffer;
 pub mod lines;
 pub mod lock;
 pub mod manifold_view;

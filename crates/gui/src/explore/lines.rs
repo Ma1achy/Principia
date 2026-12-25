@@ -26,6 +26,7 @@ use engine::render::lines::polyline::{Polyline, Pt};
 
 use crate::explore::axis_labels::Axis;
 use crate::explore::contours::{over_picture, Contours, HeldRanges};
+use crate::explore::line_buffer::{LineBuffer, LineCallback, LineMesh};
 use crate::side::{FigureGround, FigurePlane, FigureScalars};
 
 /// The Grid preset's step, in the axis's own units: the mock-up's.
@@ -64,6 +65,8 @@ pub struct LinesState {
     contours: RefCell<Contours>,
     cache: RefCell<Option<Cached>>,
     strokes: RefCell<Option<Strokes>>,
+    /// The strokes on the GPU.
+    buffer: LineBuffer,
     /// How often the strokes were built.
     #[cfg(test)]
     built: std::cell::Cell<usize>,
@@ -87,7 +90,7 @@ struct Under {
 #[derive(Debug)]
 struct Strokes {
     under: Under,
-    meshes: Vec<Arc<Mesh>>,
+    mesh: Arc<LineMesh>,
     labels: Vec<Text>,
 }
 
@@ -288,9 +291,19 @@ impl Default for LinesState {
             contours: RefCell::default(),
             cache: RefCell::new(None),
             strokes: RefCell::default(),
+            buffer: LineBuffer::default(),
             #[cfg(test)]
             built: Default::default(),
         }
+    }
+}
+
+#[cfg(test)]
+impl LinesState {
+    /// The strokes last drawn, and the buffer they are drawn from.
+    pub fn on_gpu(&self) -> (Option<Arc<LineMesh>>, LineBuffer) {
+        let mesh = self.strokes.borrow().as_ref().map(|s| Arc::clone(&s.mesh));
+        (mesh, self.buffer.clone())
     }
 }
 
@@ -533,7 +546,7 @@ fn srgb8(linear: Linear) -> [u8; 3] {
     linear.map(|v| (linear_to_srgb(v.clamp(0.0, 1.0)) * 255.0 + 0.5) as u8)
 }
 
-fn colour(linear: Linear, opacity: f64) -> Color32 {
+pub(super) fn colour(linear: Linear, opacity: f64) -> Color32 {
     let [r, g, b] = srgb8(linear);
     Color32::from_rgba_unmultiplied(r, g, b, (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
 }
@@ -598,11 +611,8 @@ fn paint_text(
     draw(corner, colour_of.0);
 }
 
-/// Draws `meshes` and then the placed `labels` with `painter`.
-fn paint_strokes(painter: &egui::Painter, meshes: &[Arc<Mesh>], labels: &[Text]) {
-    for mesh in meshes {
-        painter.add(Arc::clone(mesh));
-    }
+/// Draws the placed `labels` with `painter`.
+fn paint_labels(painter: &egui::Painter, labels: &[Text]) {
     for text in labels {
         let p = &text.placed;
         paint_text(
@@ -634,10 +644,11 @@ fn measure_with(painter: &egui::Painter) -> impl Fn(&str, f64) -> [f64; 2] + '_ 
 }
 
 /// The grid and the contour sets over the figure `clip`, which shows `span` of the field: over `ground`, a set of the
-/// starting state on `plane`'s decode and one at the playhead from `scalars`. `grid` says whether the grid is on.
+/// starting state on `plane`'s decode and one at the playhead from `scalars`. `grid` says whether the grid is on, and
+/// `format` is the target's.
 pub fn paint_figure(
     state: &LinesState,
-    painter: &egui::Painter,
+    (painter, format): (&egui::Painter, wgpu::TextureFormat),
     clip: Rect,
     span: [f64; 4],
     axes: &[Axis; 2],
@@ -746,12 +757,20 @@ pub fn paint_figure(
         );
         *strokes = Some(Strokes {
             under,
-            meshes: meshes(&drawing).into_iter().map(Arc::new).collect(),
+            mesh: Arc::new(LineMesh::of(&drawing)),
             labels: drawing.labels,
         });
     }
     let strokes = strokes.as_ref().expect("the strokes were just built");
-    paint_strokes(&painter, &strokes.meshes, &strokes.labels);
+    if !strokes.mesh.is_empty() {
+        let callback = LineCallback {
+            mesh: Arc::clone(&strokes.mesh),
+            buffer: state.buffer.clone(),
+            format,
+        };
+        painter.add(callback.shape(painter.ctx().content_rect()));
+    }
+    paint_labels(&painter, &strokes.labels);
 }
 
 /// The axes' lines and labels for the figure at `figure` (points, y down) whose axes read `ranges`.
@@ -996,8 +1015,12 @@ mod tests {
         }
     }
 
-    /// One frame of `scene` on `state`: what it paints.
-    fn painted(ctx: &egui::Context, state: &LinesState, scene: &Scene) -> Vec<egui::Shape> {
+    /// One frame of `scene` on `state`: the strokes its one callback draws, and the shapes it paints over them.
+    fn painted(
+        ctx: &egui::Context,
+        state: &LinesState,
+        scene: &Scene,
+    ) -> (Arc<LineMesh>, Vec<egui::Shape>) {
         let axes = [0, 1].map(|_| Axis {
             name: String::new(),
             low: 0.0,
@@ -1006,7 +1029,7 @@ mod tests {
         let mut out = ctx.run_ui(Default::default(), |ui| {
             paint_figure(
                 state,
-                ui.painter(),
+                (ui.painter(), crate::capture::FORMAT),
                 CLIP,
                 scene.span,
                 &axes,
@@ -1015,7 +1038,10 @@ mod tests {
             );
         });
         out.textures_delta.clear();
-        out.shapes.into_iter().map(|s| s.shape).collect()
+        let mut shapes: Vec<_> = out.shapes.into_iter().map(|s| s.shape).collect();
+        assert!(matches!(shapes.remove(0), egui::Shape::Callback(_)));
+        assert!(!shapes.iter().any(|s| matches!(s, egui::Shape::Callback(_))));
+        (state.on_gpu().0.expect("the strokes"), shapes)
     }
 
     /// Pass criterion: ten frames of a still figure build its strokes once. After a change of the line, its style, the

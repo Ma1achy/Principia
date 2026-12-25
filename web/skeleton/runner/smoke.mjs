@@ -33,7 +33,8 @@
 //                which the app's own allocations changed (its wasm heap, its live GPU buffers and textures) is left out:
 //                a stage of the picture takes a hundred megabytes at once and keeps to it. If over a third of the
 //                intervals changed, none is left out. The software GPU is slower than the display, which is what makes
-//                unfinished frames pile up; those are in none of the app's counts;
+//                unfinished frames pile up; those are in none of the app's counts. Every frame also sends FRAME_BYTES to the
+//                GPU, so that a pile shows within the minute however little the app's own frames send;
 //   held         in that minute the app's own allocations never pass HELD_LIMIT_MB, so what `memory` leaves out is bounded;
 //   unseen       the app's heap was found, so that count means something;
 //   watchdog     the minute gives at least LEAST_SAMPLES samples, and the page still draws in its second half.
@@ -73,6 +74,7 @@ const MEMBRANE_GAP_MS = 1000;
 const IDLE_MS = 60_000;
 const SAMPLE_MS = 2000;
 const MEMORY_LIMIT_MB = 100;
+const FRAME_BYTES = 3_000_000;
 const HELD_LIMIT_MB = 350;
 const LEAST_SAMPLES = 15;
 // The idle page is stopped here, before it takes the machine's memory: far over the limit already.
@@ -289,6 +291,35 @@ if (only === "memory") {
 }
 if (controlName === "unpaced") {
   await context.addInitScript(() => { GPUQueue.prototype.onSubmittedWorkDone = () => Promise.resolve(); });
+}
+if (only === "memory") {
+  // After the control's script, so its frames are as heavy. The app asks once a frame whether its work is done.
+  await context.addInitScript((size) => {
+    if (typeof GPUDevice === "undefined") return;
+    const bytes = new Uint8Array(size);
+    const loads = new WeakMap();
+    const { createBuffer } = GPUDevice.prototype;
+    GPUDevice.prototype.createBuffer = function (d) {
+      if (!loads.has(this.queue)) {
+        const { COPY_SRC, COPY_DST } = GPUBufferUsage;
+        const [from, to] = [COPY_SRC | COPY_DST, COPY_DST].map((usage) => createBuffer.call(this, { size, usage }));
+        loads.set(this.queue, { device: this, from, to });
+      }
+      return createBuffer.call(this, d);
+    };
+    const { onSubmittedWorkDone } = GPUQueue.prototype;
+    GPUQueue.prototype.onSubmittedWorkDone = function () {
+      const load = loads.get(this);
+      if (load) {
+        this.writeBuffer(load.from, 0, bytes);
+        // Don't leave the copy out: the browser holds a write's bytes only while unfinished work uses their buffer.
+        const encoder = load.device.createCommandEncoder();
+        encoder.copyBufferToBuffer(load.from, 0, load.to, 0, size);
+        this.submit([encoder.finish()]);
+      }
+      return onSubmittedWorkDone.call(this);
+    };
+  }, FRAME_BYTES);
 }
 if (controlName === "blank") {
   await context.addInitScript(() => { window.__freeze = true; });

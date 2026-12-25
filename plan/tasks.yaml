@@ -1897,6 +1897,7 @@
 - id: TASK-M7-94
   milestone: C7
   title: The figure's lines kept in a GPU buffer, sent again only when they change
+  status: done
   depends_on:
   - TASK-M7-72
 - id: TASK-M7-73
