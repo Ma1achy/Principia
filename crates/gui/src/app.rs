@@ -3096,7 +3096,7 @@ impl<S: EngineSide> App<S> {
             }
             explore::lines::paint_figure(
                 &self.lines,
-                &painter,
+                (&painter, self.format),
                 drawn.clip,
                 drawn.span,
                 &axes,

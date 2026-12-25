@@ -712,7 +712,7 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
 - Base px: every mark length of the line system and the Print graph in one unit, scaled by `output_width /
   base_width`, labels placed at base size, `RenderState.base_width` (TASK-M7-70)
 - Contours of any registered primitive (TASK-M7-72). Built, switched on in Overlays ▾
-- The figure's lines kept in a GPU buffer, sent again only when they change (TASK-M7-94)
+- The figure's lines kept in a GPU buffer, sent again only when they change (TASK-M7-94). Built
 - The five table debug views (TASK-M7-73)
 - The fragment table route: the GPU side of the backwards table, for Chart position and the presets (TASK-M7-74)
 - The escape-rule agreement view: how many escape rules agree on each pixel's outcome, and which one disagrees
