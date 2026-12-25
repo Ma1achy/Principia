@@ -35,7 +35,8 @@
 //! In memory only, and the same code in the browser: nothing here touches a file or reads the time. The costs are
 //! measured by the source, so which quads are held can differ between runs, never what a quad holds.
 
-use std::collections::{BTreeMap, HashMap};
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::device::Device;
 use super::repeat::{Image, Repeats};
@@ -261,6 +262,10 @@ pub enum Fault {
     IgnoreDepth,
     /// The clock stands still: a dear quad never ages.
     NoAging,
+    /// The index is not by the sim key: a lookup compares every map's quad at the address.
+    SearchesTheAddress,
+    /// Releasing the pins walks every quad held.
+    UnpinsByWalking,
 }
 
 /// `source` with its GPU's driver made unknown: what the [`Fault::IgnoreDriver`] control compares.
@@ -277,12 +282,10 @@ fn without_driver(source: &Source) -> Source {
     }
 }
 
-/// The parts of a key that are quick to hash: a lookup compares sim keys only among the entries that share them.
-type Slot = (QuadAddress, usize, u32, Option<u32>);
-
-fn slot(key: &QuadKey) -> Slot {
-    (key.address, key.n, key.copy, key.landing)
-}
+/// What the index is by: the sim key's hash and the parts of a key that are quick to hash. A lookup compares whole keys
+/// only among the entries that share them. Don't leave the sim key out: every map kept of one view has a quad at the
+/// same address, and each of a frame's lookups would compare them all.
+type Slot = (u64, QuadAddress, usize, u32, Option<u32>);
 
 /// The cache ([the module](self)).
 pub struct QuadCache {
@@ -293,6 +296,10 @@ pub struct QuadCache {
     index: HashMap<Slot, Vec<u64>>,
     /// The next use's count.
     uses: u64,
+    /// The pinned entries' places, so releasing them walks no others.
+    pinned: BTreeSet<u64>,
+    /// [`QuadCache::visited`].
+    visited: Cell<u64>,
     bytes: usize,
     /// Of them, the pinned entries'.
     pinned_bytes: usize,
@@ -318,6 +325,8 @@ impl QuadCache {
             entries: BTreeMap::new(),
             index: HashMap::new(),
             uses: 0,
+            pinned: BTreeSet::new(),
+            visited: Cell::new(0),
             bytes: 0,
             pinned_bytes: 0,
             evicted: 0,
@@ -374,12 +383,30 @@ impl QuadCache {
         }
     }
 
+    fn slot(&self, key: &QuadKey) -> Slot {
+        #[cfg(feature = "controls")]
+        let sim = if self.fault(Fault::SearchesTheAddress) {
+            0
+        } else {
+            key.sim.hash()
+        };
+        #[cfg(not(feature = "controls"))]
+        let sim = key.sim.hash();
+        (sim, key.address, key.n, key.copy, key.landing)
+    }
+
     /// Whether a lookup compares every entry: under a fault that leaves out a part of the key the index is by.
     #[cfg(feature = "controls")]
     fn unindexed(&self) -> bool {
         matches!(
             self.fault,
-            Some(Fault::IgnoreAddress | Fault::IgnoreN | Fault::IgnoreCopy | Fault::IgnoreLanding)
+            Some(
+                Fault::IgnoreSim
+                    | Fault::IgnoreAddress
+                    | Fault::IgnoreN
+                    | Fault::IgnoreCopy
+                    | Fault::IgnoreLanding
+            )
         )
     }
 
@@ -396,11 +423,20 @@ impl QuadCache {
                 .find(|(_, e)| self.matches(e, key))
                 .map(|(at, _)| *at);
         }
-        self.index
-            .get(&slot(key))?
-            .iter()
-            .copied()
-            .find(|at| self.matches(&self.entries[at], key))
+        self.index.get(&self.slot(key))?.iter().copied().find(|at| {
+            self.visit(1);
+            self.matches(&self.entries[at], key)
+        })
+    }
+
+    fn visit(&self, quads: usize) {
+        self.visited.set(self.visited.get() + quads as u64);
+    }
+
+    /// The quads visited so far by lookups, which compare them with a key, and by [`QuadCache::unpin_all`]: a frame's
+    /// work on the cache, as a count.
+    pub fn visited(&self) -> u64 {
+        self.visited.get()
     }
 
     /// Puts `entry` in as the most recently used.
@@ -410,8 +446,12 @@ impl QuadCache {
         self.bytes += entry.bytes;
         if entry.pinned {
             self.pinned_bytes += entry.bytes;
+            self.pinned.insert(at);
         }
-        self.index.entry(slot(&entry.key)).or_default().push(at);
+        self.index
+            .entry(self.slot(&entry.key))
+            .or_default()
+            .push(at);
         self.entries.insert(at, entry);
         at
     }
@@ -422,8 +462,9 @@ impl QuadCache {
         self.bytes -= entry.bytes;
         if entry.pinned {
             self.pinned_bytes -= entry.bytes;
+            self.pinned.remove(&at);
         }
-        let of = slot(&entry.key);
+        let of = self.slot(&entry.key);
         if let Some(places) = self.index.get_mut(&of) {
             places.retain(|p| *p != at);
             if places.is_empty() {
@@ -584,10 +625,11 @@ impl QuadCache {
 
     /// Pins the quad `key` names so it is never evicted: whether it is held.
     pub fn pin(&mut self, key: &QuadKey) -> bool {
-        let Some(entry) = self.position(key).and_then(|at| self.entries.get_mut(&at)) else {
+        let Some(at) = self.position(key) else {
             return false;
         };
-        if !entry.pinned {
+        if self.pinned.insert(at) {
+            let entry = self.entries.get_mut(&at).expect("a held quad");
             entry.pinned = true;
             self.pinned_bytes += entry.bytes;
         }
@@ -596,10 +638,20 @@ impl QuadCache {
 
     /// Releases every pin.
     pub fn unpin_all(&mut self) {
-        for entry in self.entries.values_mut() {
-            entry.pinned = false;
+        #[cfg(feature = "controls")]
+        if self.fault(Fault::UnpinsByWalking) {
+            self.visit(self.entries.values().filter(|e| !e.pinned).count());
+        }
+        self.visit(self.pinned.len());
+        for at in std::mem::take(&mut self.pinned) {
+            self.entries.get_mut(&at).expect("a held quad").pinned = false;
         }
         self.pinned_bytes = 0;
+    }
+
+    /// The pinned quads, least recently used first.
+    pub fn pinned(&self) -> impl Iterator<Item = &QuadKey> {
+        self.pinned.iter().map(|at| &self.entries[at].key)
     }
 
     /// What the quad `key` names took to compute; `None` where it is not held.
