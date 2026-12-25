@@ -36,12 +36,19 @@ const SEAMS: [&str; 6] = [
 ];
 
 /// The production files that hold compute WGSL that is not physics, each with its exact count of entries and why.
-const COMPUTE_ALLOWED: &[(&str, usize, &str)] = &[(
-    "crates/validation/src/gpu.rs",
-    5,
-    "the GPU harness's own probes: the identity kernel, the fast-math probe's two kernels and the two extractBits \
-     overloads; no physics",
-)];
+const COMPUTE_ALLOWED: &[(&str, usize, &str)] = &[
+    (
+        "crates/engine/src/uniform_echo/device.wgsl",
+        1,
+        "the uniform echo's pass, which copies the march's uniforms as the device reads them into a buffer; no physics",
+    ),
+    (
+        "crates/validation/src/gpu.rs",
+        5,
+        "the GPU harness's own probes: the identity kernel, the fast-math probe's two kernels and the two extractBits \
+         overloads; no physics",
+    ),
+];
 
 /// The workspace root.
 fn root() -> PathBuf {
