@@ -629,9 +629,10 @@ stain. Overlays are not in the stain: they are the app's one Overlays menu's (Ov
   tolerance, did-you-mean), the add menu, drag off a pin, the inspector, preview on demand, the status line and console
   in place of the Problems pane, and the Graph | Pipeline WGSL toggle with per-node "Edit WGSL…" in place of the Node
   WGSL tab (TASK-C7-02)
-- **Structure.** Reroutes, circuit routing and Tidy, comments, collapse, selection with copy and paste, groups,
-  parameters and the Parameters panel, align and snap, the knife, alt-drag, F to connect, and the minimap
-  (TASK-C7-03)
+- **Structure.** Selection by click, box and Shift, copy, paste and duplicate, delete, reroutes, comments and collapse,
+  each saved with the stain and undone with it (TASK-C7-03)
+- **Structure, the rest.** Circuit routing and Tidy, groups, parameters and the Parameters panel, align and snap, the
+  knife, alt-drag, F to connect, and the minimap (TASK-C7-06)
 - **Help.** Quick fixes, Show A by B, suggested next nodes, locked presets that fork, what a node needs, dimmed controls
   with their reasons, Import and Export, and Your shaders (TASK-C7-04)
 - **Around the image.** The legend (the legend task below, built to the requirements' legend section), colour checks off

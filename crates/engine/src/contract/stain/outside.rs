@@ -31,6 +31,16 @@ pub fn mark(g: &StainGraph) {
     }
 }
 
+/// Every source `g` carries that `into`, which it is added to, has not is from outside, and waits until allowed.
+// Don't mark the ones `into` has: a mark is on the text, so the owner's own node with it would stop too.
+pub fn mark_new(g: &StainGraph, into: &StainGraph) {
+    let known: Vec<String> = into.nodes().filter_map(|n| text(into, n.id)).collect();
+    let texts = g.nodes().filter_map(|n| text(g, n.id));
+    for t in texts.filter(|t| !known.contains(t)) {
+        allow::mark_outside(&t);
+    }
+}
+
 /// The nodes of `g` whose sources wait: the stain's problems to show, each with its note.
 pub fn waiting(g: &StainGraph) -> Vec<NodeId> {
     g.nodes()

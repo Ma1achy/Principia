@@ -201,7 +201,7 @@ fn mock_keyboard_stain_canvas_walks_toggles_then_nodes() {
     let (mut app, mut h) = stain_app();
     walk(&mut h, &mut app, 3, 0);
     let mut seen = vec![focus(&app)[1].to_owned()];
-    for _ in 0..13 {
+    for _ in 0..14 {
         press(&mut h, &mut app, Key::ArrowRight, NONE);
         seen.push(focus(&app)[1].to_owned());
     }
@@ -217,6 +217,7 @@ fn mock_keyboard_stain_canvas_walks_toggles_then_nodes() {
         "stain_tool_select",
         "stain_tool_pan",
         "stain_tool_add",
+        "stain_tool_comment",
         "stain_tool_frame",
         "stain_tool_console",
         "stain_tool_console",

@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::contract::canonical;
+use crate::contract::stain::layout::Layout;
 use crate::contract::stain::modes::{self, Mode};
 use crate::contract::stain::ports::{Direction, Port, Ports, Subtype};
 pub use crate::contract::stain::ramp::Ramp;
@@ -162,6 +163,14 @@ pub struct StainGraph {
     nodes: BTreeMap<NodeId, Node>,
     /// Each in-port's wire, keyed by `(to, port)`, its value the node feeding it.
     wires: BTreeMap<(NodeId, usize), NodeId>,
+    /// Where its nodes are on the canvas, and the comments round them ([`layout`](super::layout)).
+    layout: Layout,
+}
+
+/// Nodes and the wires into them, to be added to a graph as they are ([`StainGraph::with`]).
+pub(crate) struct StainNodes {
+    pub nodes: Vec<Node>,
+    pub wires: Vec<Wire>,
 }
 
 /// The serialised form.
@@ -170,6 +179,8 @@ pub struct StainGraph {
 struct Parts {
     nodes: Vec<Node>,
     wires: Vec<Wire>,
+    #[serde(default, skip_serializing_if = "Layout::is_empty")]
+    layout: Layout,
 }
 
 impl TryFrom<Parts> for StainGraph {
@@ -179,6 +190,7 @@ impl TryFrom<Parts> for StainGraph {
         let mut g = StainGraph {
             nodes: BTreeMap::new(),
             wires: BTreeMap::new(),
+            layout: p.layout,
         };
         for n in p.nodes {
             if g.nodes.insert(n.id, n.clone()).is_some() {
@@ -194,6 +206,7 @@ impl TryFrom<Parts> for StainGraph {
             }
         }
         g.check()?;
+        g.layout.check(|id| g.nodes.contains_key(&id))?;
         Ok(g)
     }
 }
@@ -203,6 +216,7 @@ impl From<StainGraph> for Parts {
         Parts {
             wires: g.wires(),
             nodes: g.nodes.into_values().collect(),
+            layout: g.layout,
         }
     }
 }
@@ -231,13 +245,44 @@ impl StainGraph {
                 },
             )]),
             wires: BTreeMap::new(),
+            layout: Layout::default(),
         }
     }
 
     /// The graph of `nodes` and `wires`, checked as any graph is ([`StainGraph::check`]): what a text opened as nodes
     /// becomes.
     pub fn from_parts(nodes: Vec<Node>, wires: Vec<Wire>) -> Result<StainGraph, GraphError> {
-        StainGraph::try_from(Parts { nodes, wires })
+        StainGraph::try_from(Parts {
+            nodes,
+            wires,
+            layout: Layout::default(),
+        })
+    }
+
+    /// The graph with `more` beside what it holds, checked: no id of theirs is one of its own.
+    pub(crate) fn with(&self, more: StainNodes) -> Result<StainGraph, GraphError> {
+        let mut parts = Parts::from(self.clone());
+        parts.nodes.extend(more.nodes);
+        parts.wires.extend(more.wires);
+        StainGraph::try_from(parts)
+    }
+
+    /// Where the graph's nodes are, which are collapsed, and its comments.
+    pub fn layout(&self) -> &Layout {
+        &self.layout
+    }
+
+    /// Lays the graph out as `layout`, refused where that is not a layout of its nodes.
+    pub fn set_layout(&mut self, layout: Layout) -> Result<(), GraphError> {
+        layout.check(|id| self.nodes.contains_key(&id))?;
+        self.layout = layout;
+        Ok(())
+    }
+
+    /// `OUT`'s id.
+    pub(crate) fn out(&self) -> NodeId {
+        let out = self.nodes.values().find(|n| n.kind == NodeKind::Out);
+        out.expect("a checked graph has one OUT").id
     }
 
     /// The node `id`.
@@ -345,7 +390,7 @@ impl StainGraph {
     }
 
     /// The id one past the largest in the graph.
-    fn next_id(&self) -> NodeId {
+    pub(crate) fn next_id(&self) -> NodeId {
         NodeId(self.nodes.keys().last().map_or(0, |n| n.0 + 1))
     }
 
@@ -357,6 +402,7 @@ impl StainGraph {
         self.edit(|g| {
             g.nodes.remove(&id).ok_or_else(|| no_node(id))?;
             g.wires.retain(|&(to, _), from| to != id && *from != id);
+            g.layout.forget(id);
             Ok(())
         })
     }
@@ -547,7 +593,12 @@ impl StainGraph {
             .map(|ty| Port {
                 direction: Direction::Out,
                 ty,
-                subtype: self.source_subtype(n),
+                subtype: match n.kind {
+                    NodeKind::Reroute => self
+                        .origin(id, 0)
+                        .and_then(|f| self.source_subtype(&self.nodes[&f])),
+                    _ => self.source_subtype(n),
+                },
             })
             .into_iter()
             .collect();

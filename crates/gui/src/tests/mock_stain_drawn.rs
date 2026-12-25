@@ -511,27 +511,31 @@ fn mock_stain_drawn_the_toggle() {
 fn mock_stain_drawn_node_geometry() {
     // A title, a glyph, a row per in-port and one for the out-port, and the pad.
     assert_eq!(
-        size(NodeKind::Source, 0),
+        size(NodeKind::Source, 0, false),
         vec2(NODE_W, 26.0 + 28.0 + 22.0 + 6.0)
     );
     assert_eq!(
-        size(NodeKind::Map, 1),
+        size(NodeKind::Map, 1, false),
         vec2(NODE_W, 26.0 + 28.0 + 44.0 + 6.0)
     );
     assert_eq!(
-        size(NodeKind::Combiner, 2),
+        size(NodeKind::Combiner, 2, false),
         vec2(NODE_W, 26.0 + 28.0 + 66.0 + 6.0)
     );
-    assert_eq!(size(NodeKind::Out, 1), vec2(OUT_W, 26.0 + 22.0 + 6.0));
+    assert_eq!(
+        size(NodeKind::Out, 1, false),
+        vec2(OUT_W, 26.0 + 22.0 + 6.0)
+    );
     let drawn = |kind, ins: Vec<PortType>| Drawn {
         id: NodeId(0),
         kind,
-        rect: Rect::from_min_size(pos2(10.0, 20.0), size(kind, ins.len()) * Z),
+        rect: Rect::from_min_size(pos2(10.0, 20.0), size(kind, ins.len(), false) * Z),
         sources: vec![None; ins.len()],
         given: vec![None; ins.len()],
         gives: Some("colour"),
         ins,
         out: Some(PortType::Vec3),
+        collapsed: false,
     };
     let c = drawn(NodeKind::Combiner, vec![PortType::Vec3, PortType::F32]);
     assert_eq!(

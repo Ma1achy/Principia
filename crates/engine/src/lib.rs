@@ -60,6 +60,7 @@ pub mod contract {
         pub mod edit;
         pub mod folder;
         pub mod graph;
+        pub mod layout;
         pub mod modes;
         pub mod occupant;
         pub mod opened;

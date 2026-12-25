@@ -1276,7 +1276,7 @@ impl<S: EngineSide> App<S> {
         if stain_out.loads {
             self.shaders.loaded();
         }
-        let stain_edited = !stain_out.edits.is_empty();
+        let stain_edited = !stain_out.edits.is_empty() || !stain_out.steps.is_empty();
         edits.append(&mut stain_out.edits);
         // During a hold, a param's drag edits the graph every frame: auto-recompile waits for the hold's end, one
         // recompile per drag (applied per R-369).
@@ -1359,6 +1359,9 @@ impl<S: EngineSide> App<S> {
         }
         let asked = std::mem::take(&mut actions.open);
         self.apply(&ctx, actions);
+        for step in stain_out.steps {
+            self.send_fresh(vec![step]);
+        }
         for edit in edits {
             self.send(vec![edit]);
         }

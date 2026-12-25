@@ -3,7 +3,7 @@
 //! is picked.
 
 use super::*;
-use crate::stain::popup::{self, Done, Popup};
+use crate::stain::popup::{self, Done, Item, Popup};
 
 /// The pin the menu was opened off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +41,20 @@ pub(super) fn show(ui: &Ui, rect: Rect, g: &StainGraph, content: &Content, canva
                 .unwrap_or_default(),
         }
     });
-    let items: Vec<popup::Item> = offered.iter().map(|(e, _)| e.item.clone()).collect();
+    let mut items: Vec<Item> = offered.iter().map(|(e, _)| e.item.clone()).collect();
+    // What is no node of its own, wired to nothing.
+    if open.pin == OffPin::None {
+        let about = "a titled frame around the selection (C)";
+        items.push(Item::new("Comment", "Utility", about, "note frame label"));
+        if let Some(c) = &canvas.copied {
+            let nodes = match c.clip.nodes() {
+                1 => "1 node".to_owned(),
+                n => format!("{n} nodes"),
+            };
+            let about = format!("{nodes} ({})", tools::command("V"));
+            items.push(Item::new("Paste", "Edit", &about, ""));
+        }
+    }
     let title = match open.pin {
         OffPin::None => "Add node",
         OffPin::From(..) => "Add and wire from",
@@ -52,7 +65,18 @@ pub(super) fn show(ui: &Ui, rect: Rect, g: &StainGraph, content: &Content, canva
         Some(Done::Close) => {}
         Some(Done::Pick(k)) => {
             let at = canvas.place_of(rect, open.popup.at);
-            let (entry, port) = offered[k].clone();
+            let Some((entry, port)) = offered.get(k).cloned() else {
+                match (k - offered.len(), &canvas.copied) {
+                    (0, _) => canvas.asked.push(Ask::Comment { centre: at }),
+                    (_, Some(c)) => {
+                        let clip = c.clip.clone();
+                        let theirs = false;
+                        canvas.asked.push(Ask::Paste { clip, at, theirs });
+                    }
+                    _ => {}
+                }
+                return;
+            };
             canvas.asked.push(match open.pin {
                 OffPin::None => Ask::Add { entry, at },
                 OffPin::From(from, _) => Ask::Create {
@@ -80,16 +104,6 @@ impl Canvas {
             offered: None,
             popup: Popup::new(at),
         });
-    }
-
-    /// A right-click at `at` over `nodes`: opens the add menu on empty canvas, not on a node or a port, and not during a
-    /// gesture.
-    pub fn right_click(&mut self, at: Pos2, nodes: &[Drawn]) {
-        let free =
-            Self::hit(nodes, at).is_none() && Self::port_at(nodes, at, self.view.zoom).is_none();
-        if free && !self.busy() {
-            self.open_add(at, OffPin::None);
-        }
     }
 
     /// A point of the screen as a place on the canvas at zoom 1, on a canvas whose top-left is `rect`'s.

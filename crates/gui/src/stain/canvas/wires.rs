@@ -87,7 +87,7 @@ impl Canvas {
         };
         self.targets = None;
         if (at - origin).length() <= DRAG_THRESHOLD {
-            self.selection = BTreeSet::from([to]);
+            self.select(to);
             return;
         }
         match Self::port_at(nodes, at, self.view.zoom) {

@@ -4,9 +4,9 @@
 //! inspector right (`preview`); and the status line in the app's footer (`status`). The graph is
 //! the snapshot's stain graph (gui_state_contract §2, §5), and every edit of it is one `SetField` of the whole graph,
 //! undoable: the inspector's. Every edit goes through the preset loaded ([`settle`]): a locked one forks on its first
-//! (render_gui_spec §11). The canvas's places, view and selection, the drawer's state, the toggle and the code
-//! being typed are the editor's own. Your shaders' folder is the app's (`crate::shaders`); what is shown of it is in
-//! [`yours`].
+//! (render_gui_spec §11). Where a node is, the comments and what is collapsed are the graph's layout, so they save and
+//! undo with it; the canvas's view and selection, the drawer's state, the toggle and the code being typed are the
+//! editor's own. Your shaders' folder is the app's (`crate::shaders`); what is shown of it is in [`yours`].
 //!
 //! **Keys** (render_gui_spec §G3): in Stain mode the big scopes
 //! in Tab order are the top bar, the library drawer, the graph canvas, the preview and node inspector, the status
@@ -53,6 +53,7 @@ use engine::contract::stain::describe::{
     self, describe_node, from_source, Description, Shown, Standing,
 };
 use engine::contract::stain::edit::{self, StainEdit};
+use engine::contract::stain::layout::CommentId;
 use engine::contract::stain::preset::Loaded;
 
 use crate::keyboard::scopes::{Adjust, Scope, ScopeId, ScopeTree};
@@ -185,8 +186,14 @@ pub const EDIT_WGSL: ScopeId = "stain_insp_edit_wgsl";
 pub const DUPLICATE: ScopeId = "stain_insp_duplicate";
 /// The inspector's Revert: an edit's, back to the source it was made from.
 pub const REVERT: ScopeId = "stain_insp_revert";
-/// The inspector's Restore: a colour or brightness node Delete set to None, back to what it held.
-pub const RESTORE: ScopeId = "stain_insp_restore";
+/// A comment's title, being typed.
+pub const COMMENT_NAME: ScopeId = "stain_comment_name";
+/// The inspector's buttons for several nodes and comments selected.
+pub const SEVERAL: [(ScopeId, &str); 3] = [
+    ("stain_several_comment", "Comment"),
+    ("stain_several_duplicate", "Duplicate"),
+    ("stain_several_delete", "Delete"),
+];
 /// The status line's problems: the console opened.
 pub const PROBLEMS: ScopeId = "stain_problems";
 /// The status line's auto-recompile.
@@ -194,46 +201,15 @@ pub const AUTO_RECOMPILE: ScopeId = "stain_auto_recompile";
 /// The status line's Recompile.
 pub const RECOMPILE: ScopeId = "stain_recompile";
 
-/// The nodes' scopes, by node id: a node past them is drawn but not reached by the keyboard.
-pub const NODE_IDS: [ScopeId; 32] = [
-    "stain_node_0",
-    "stain_node_1",
-    "stain_node_2",
-    "stain_node_3",
-    "stain_node_4",
-    "stain_node_5",
-    "stain_node_6",
-    "stain_node_7",
-    "stain_node_8",
-    "stain_node_9",
-    "stain_node_10",
-    "stain_node_11",
-    "stain_node_12",
-    "stain_node_13",
-    "stain_node_14",
-    "stain_node_15",
-    "stain_node_16",
-    "stain_node_17",
-    "stain_node_18",
-    "stain_node_19",
-    "stain_node_20",
-    "stain_node_21",
-    "stain_node_22",
-    "stain_node_23",
-    "stain_node_24",
-    "stain_node_25",
-    "stain_node_26",
-    "stain_node_27",
-    "stain_node_28",
-    "stain_node_29",
-    "stain_node_30",
-    "stain_node_31",
-];
 /// `count` scopes, `<stem>0`, `<stem>1`, …
 fn ids(stem: &str, count: usize) -> Vec<ScopeId> {
     (0..count).map(|k| intern(&format!("{stem}{k}"))).collect()
 }
 
+/// The nodes' scopes, by node id: a node past them is drawn but not reached by the keyboard.
+pub static NODE_IDS: LazyLock<Vec<ScopeId>> = LazyLock::new(|| ids("stain_node_", 1024));
+/// The comments' scopes, by comment id.
+pub static COMMENT_IDS: LazyLock<Vec<ScopeId>> = LazyLock::new(|| ids("stain_comment_", 256));
 /// The library's rows' scopes, by their place in the library: more than the registry holds, so every row is reached.
 pub static ROW_IDS: LazyLock<Vec<ScopeId>> = LazyLock::new(|| ids("stain_lib_row_", 512));
 /// The library's groups' headings' scopes.
@@ -367,8 +343,11 @@ impl Default for Scratch {
 }
 
 impl Scratch {
-    /// The one selected node, when exactly one is.
+    /// The one selected node, when it is all that is.
     pub fn selected(&self) -> Option<NodeId> {
+        if !self.canvas.framed.is_empty() {
+            return None;
+        }
         let mut it = self.canvas.selection.iter();
         match (it.next(), it.next()) {
             (Some(id), None) => Some(*id),
@@ -412,7 +391,17 @@ pub fn register(tree: &mut ScopeTree) {
     for (_, name, key) in tools::TOOLS {
         tree.register_shortcut(key, name);
     }
-    tree.register_shortcut("Delete / Backspace", "Delete the selected nodes");
+    for (keys, does) in [
+        ("Shift + click or drag", "Add to the selection"),
+        ("Ctrl / Cmd + A", "Select all"),
+        ("Ctrl / Cmd + C", "Copy the selection"),
+        ("Ctrl / Cmd + V", "Paste at the pointer"),
+        ("Ctrl / Cmd + D", "Duplicate the selection"),
+        ("Delete / Backspace", "Delete the selection"),
+        ("Double-click a wire", "Add a reroute"),
+    ] {
+        tree.register_shortcut(keys, does);
+    }
     tree.register_shortcut("Space, held", "Drag to pan");
 }
 
@@ -607,18 +596,27 @@ fn wanted(g: &StainGraph, s: &Scratch, content: Option<&Content>) -> Vec<(ScopeI
             let title = canvas::title(n.kind, &description(content, n));
             out.push((CANVAS, Scope::control(scope, intern(&title))));
         }
+        for c in &g.layout().comments {
+            if let Some(scope) = canvas::comment_scope(c.id) {
+                out.push((CANVAS, Scope::control(scope, intern(&c.title))));
+            }
+        }
+        if s.canvas.renaming.is_some() {
+            // Lines, so Enter reaches the field and only Esc is the layer's: that is how the two are told apart.
+            out.push((CANVAS, Scope::lines(COMMENT_NAME, "comment title")));
+        }
     }
     if editing.is_none() {
         out.extend(tools::TOOLS.map(|(id, name, _)| (CANVAS, Scope::control(id, name))));
     }
-    if let (true, Some(c)) = (s.canvas.selection.is_empty(), content) {
+    if let (true, Some(c)) = (s.canvas.selected() == 0, content) {
         let scopes = yours::panel_scopes(&c.yours);
         out.extend(scopes.into_iter().map(|scope| (INSPECTOR, scope)));
     }
+    if s.canvas.selected() > 1 {
+        out.extend(SEVERAL.map(|(id, label)| (INSPECTOR, Scope::control(id, label))));
+    }
     if let (Some(n), Some(c)) = (s.selected().and_then(|id| g.node(id)), content) {
-        if canvas::restorable(&s.canvas, n) {
-            out.push((INSPECTOR, Scope::control(RESTORE, "Restore")));
-        }
         let offered = yours::offer_scopes(&c.yours, n.id);
         out.extend(offered.into_iter().map(|scope| (INSPECTOR, scope)));
         if !choices(n, c).is_empty() {
@@ -685,6 +683,8 @@ pub fn join(tree: &mut ScopeTree, g: &StainGraph, s: &Scratch, content: Option<&
 pub struct Out {
     /// The graph's edits, each a `SetField`.
     pub edits: Vec<SetField>,
+    /// The canvas's edits, each whole when it is made: a step of the history by itself, even under a held button.
+    pub steps: Vec<SetField>,
     /// Recompile.
     pub recompile: bool,
     /// What your shaders' controls ask, which needs the folder.
@@ -720,7 +720,15 @@ pub fn activate(
     } else if let Some((_, view, _)) = VIEWS.iter().find(|(v, ..)| *v == id) {
         s.view = *view;
     } else if let Some(node) = NODE_IDS.iter().position(|n| *n == id) {
-        s.canvas.selection = BTreeSet::from([NodeId(node as u32)]);
+        s.canvas.select(NodeId(node as u32));
+    } else if let Some(k) = COMMENT_IDS.iter().position(|c| *c == id) {
+        s.canvas.select_comment(CommentId(k as u32));
+    } else if let Some(k) = SEVERAL.iter().position(|(b, _)| *b == id) {
+        match k {
+            0 => _ = tools::activate(tools::COMMENT, &mut s.canvas),
+            1 => s.canvas.duplicate(),
+            _ => s.canvas.delete(),
+        }
     } else if id == COLLAPSE {
         s.library.collapsed = !s.library.collapsed;
     } else if let Some(group) = GROUP_IDS.iter().position(|g| *g == id) {
@@ -733,14 +741,6 @@ pub fn activate(
             library::load(load, s, g, out);
         }
     } else if library::activate(id, s, g, out) {
-    } else if id == RESTORE {
-        if let Some(node) = s.selected() {
-            out.edits.extend(canvas::resolve(
-                canvas::Ask::Restore(node),
-                g,
-                &mut s.canvas,
-            ));
-        }
     } else if id == EDIT_WGSL {
         s.editing = s.selected();
     } else if id == DUPLICATE {
@@ -748,13 +748,20 @@ pub fn activate(
             return;
         };
         let mut copy = None;
+        let beside = canvas::places(g).get(&node).map(|p| {
+            let at = [p.x + canvas::BESIDE, p.y + canvas::BESIDE];
+            at.map(f64::from)
+        });
         let edit = edited(g, |g| {
-            copy = Some(g.duplicate_as_custom(node)?);
+            let id = g.duplicate_as_custom(node)?;
+            copy = Some(id);
+            *g = canvas::laid(g, |l| l.places.extend(beside.map(|at| (id, at))))
+                .map_err(engine::contract::render_state::GraphError)?;
             Ok(())
         });
         if let (Some(edit), Some(copy)) = (edit, copy) {
             out.edits.push(edit);
-            s.canvas.selection = BTreeSet::from([copy]);
+            s.canvas.select(copy);
         }
     } else if tools::activate(id, &mut s.canvas) {
         s.view = View::Graph;
@@ -856,7 +863,7 @@ pub fn asked(s: &mut Scratch, g: &StainGraph, out: &mut Out) {
             if let Edit::Render(RenderField::StainGraph(next)) = &edit.edit {
                 now = next.clone();
             }
-            out.edits.push(edit);
+            out.steps.push(edit);
         }
     }
 }
@@ -919,28 +926,10 @@ pub fn stepped(s: &mut Scratch, g: &StainGraph) {
 // Don't fork in the app's send: an undo or a load must be able to tell a preset's graph from its fork's, so the window
 // keeps the preset with the graph it sent.
 pub fn settle(s: &mut Scratch, g: &StainGraph, out: &mut Out) {
-    for e in std::mem::take(&mut out.edits) {
-        let Edit::Render(RenderField::StainGraph(next)) = &e.edit else {
-            out.edits.push(e);
-            continue;
-        };
-        #[cfg(test)]
-        if s.unguarded {
-            out.edits.push(e);
-            continue;
-        }
-        let p = s.preset.get_or_insert_with(|| {
-            let t = &catalogue::catalogue().tables;
-            preset_of(g, &t.groups, &t.graphs, None)
-        });
-        p.graph = g.clone();
-        if p.apply(&StainEdit::Graph(next.clone())).is_ok() {
-            out.edits.push(SetField {
-                edit: Edit::Render(RenderField::StainGraph(p.graph.clone())),
-                no_history: e.no_history,
-            });
-        }
-    }
+    let steps = std::mem::take(&mut out.steps);
+    out.steps = guarded(s, g, steps);
+    let edits = std::mem::take(&mut out.edits);
+    out.edits = guarded(s, g, edits);
     if let Some(load) = out.select.take() {
         if load.graph != *g {
             out.edits.push(SetField {
@@ -950,6 +939,34 @@ pub fn settle(s: &mut Scratch, g: &StainGraph, out: &mut Out) {
         }
         s.preset = Some(load);
     }
+}
+
+/// `edits` of `g` as the preset loaded takes them ([`settle`]).
+fn guarded(s: &mut Scratch, g: &StainGraph, edits: Vec<SetField>) -> Vec<SetField> {
+    let mut out = Vec::new();
+    for e in edits {
+        let Edit::Render(RenderField::StainGraph(next)) = &e.edit else {
+            out.push(e);
+            continue;
+        };
+        #[cfg(test)]
+        if s.unguarded {
+            out.push(e);
+            continue;
+        }
+        let p = s.preset.get_or_insert_with(|| {
+            let t = &catalogue::catalogue().tables;
+            preset_of(g, &t.groups, &t.graphs, None)
+        });
+        p.graph = g.clone();
+        if p.apply(&StainEdit::Graph(next.clone())).is_ok() {
+            out.push(SetField {
+                edit: Edit::Render(RenderField::StainGraph(p.graph.clone())),
+                no_history: e.no_history,
+            });
+        }
+    }
+    out
 }
 
 /// The arrows on one of the inspector's numbers, in interaction mode: one step of it, one `SetField`.
@@ -1039,6 +1056,10 @@ pub fn show(
         out,
     );
     dropped(ui, page.graph, page.content, s, out);
+    if let Some(c) = s.canvas.copied.as_mut().filter(|c| c.fresh) {
+        c.fresh = false;
+        ui.ctx().copy_text(c.text.clone());
+    }
     // After the popups, or the click that opens this one is outside it and closes it.
     if let Some((node, at)) = s.canvas.choose.take() {
         let field = page.graph.node(node).and_then(|n| {

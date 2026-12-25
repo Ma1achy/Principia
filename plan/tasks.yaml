@@ -1608,9 +1608,14 @@
   - TASK-C7-01
 - id: TASK-C7-03
   milestone: C7
-  title: 'The editor''s structure: routing, groups, parameters, comments and the minimap'
+  title: 'The editor''s structure: selection, copy and paste, reroutes, comments and collapse'
   depends_on:
   - TASK-C7-02
+- id: TASK-C7-06
+  milestone: C7
+  title: 'The editor''s structure: routing, groups, parameters and the minimap'
+  depends_on:
+  - TASK-C7-03
 - id: TASK-C7-04
   milestone: C7
   title: 'The editor''s help: quick fixes, Show A by B, suggestions, locked presets, Import and Export'
