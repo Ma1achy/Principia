@@ -673,8 +673,11 @@ fn listen_device_range() {
 // --- listen_output_thread ---------------------------------------------------------------------------------------
 
 /// The app's own output on ALSA's null device, which every Linux machine has: elsewhere there may be no device to open.
+///
+/// Run by hand: `PRIN_TEST_AUDIO_DEVICE=1 cargo test -p gui --lib listen_output_thread -- --ignored`.
 #[cfg(all(target_os = "linux", feature = "audio"))]
 #[test]
+#[ignore = "opens an audio device"]
 fn listen_output_thread() {
     use cpal::traits::{DeviceTrait, HostTrait};
     let elsewhere = |shared: &Shared| {
@@ -697,7 +700,7 @@ fn listen_output_thread() {
         .expect("ALSA's null device");
     let shared = Arc::new(Shared::default());
     shared.tell(&scene(), false, []);
-    let output = crate::listen::Output::on(&null, shared.clone()).unwrap();
+    let output = crate::listen::output::Output::on(&null, shared.clone()).unwrap();
     elsewhere(&shared);
     drop(output);
     rejects_with("audio computed here", "the frame loop's thread", || {

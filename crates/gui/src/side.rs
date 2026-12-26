@@ -271,6 +271,17 @@ pub trait EngineSide {
         vec![None; orbits.len()]
     }
 
+    /// The run traced under the cursor: its start, and the boundaries it is cut at while the cursor moves. `None` where
+    /// none is in.
+    fn hover_start(&self) -> Option<(Start, Option<u32>)> {
+        None
+    }
+
+    /// Where traces are drawn; `None` where the engine side draws none.
+    fn trace_site(&self) -> Option<crate::real::orbits::Site> {
+        None
+    }
+
     /// The sample of the trajectory under the cursor, for the Trajectory panel: what the real engine's hover traces,
     /// read at the snapshot's playhead. `None` where there is none, which is every frame of the mock, whose snapshot
     /// carries its own.
@@ -334,6 +345,29 @@ pub struct HoverPath {
 }
 
 impl HoverPath {
+    /// The path of a run that ended in `ending` (none: cut short) along `line`, placed at `site`, on the plane of `view`;
+    /// none where the one does not map onto the other.
+    pub fn along(
+        line: &engine::hover::path::Line,
+        site: &crate::real::orbits::Site,
+        view: &SimConfig,
+        ending: Option<(u32, u32)>,
+    ) -> Option<Self> {
+        let map = ViewMap::between(&site.0.plane, &view.plane)?;
+        Some(Self {
+            points: line
+                .points
+                .iter()
+                .map(|p| p.at.map(|p| map.plane_to_view(p)))
+                .collect(),
+            complete: ending.is_some(),
+            label: None,
+            ink: line.points.iter().map(|p| p.ink).collect(),
+            marks: line.marks.clone(),
+            ending: ending.map_or(Some(Ending::Incomplete), |e| Ending::of(Some(e))),
+        })
+    }
+
     /// The path of `trace` along the line `(points, ink, marks)` on a plane `map` carries to the figure, unlabelled.
     fn of(
         trace: &engine::hover::Trace,
@@ -3664,19 +3698,10 @@ impl EngineSide for RealSide {
     fn orbit_paths(&mut self, orbits: &[Start]) -> Vec<Option<HoverPath>> {
         let sim = self.store.sim().clone();
         self.orbits.follow(orbits, &sim);
-        // On the drawn plane, as the hover's line is, so a pan or a zoom places nothing again; on the view's own where no
-        // picture of it is drawn (a tilt in hand).
-        let drawn = self
-            .drawn
-            .as_ref()
-            .and_then(|d| Some((&d.plane, self.view_map(d)?)));
-        let (plane, map) = drawn.unwrap_or((&sim.plane, ViewMap::identity()));
-        let (gap, view) = self.smoothing(&map);
-        let on = SimConfig {
-            plane: plane.clone(),
-            ..sim.keyed()
+        let Some(site) = self.trace_site() else {
+            return vec![None; orbits.len()];
         };
-        self.orbits.place(&(on, gap, view));
+        self.orbits.place(&site);
         orbits
             .iter()
             .map(|z| {
@@ -3687,6 +3712,30 @@ impl EngineSide for RealSide {
                 Some(HoverPath::of(trace, (points, ink, &line.marks), &map))
             })
             .collect()
+    }
+
+    fn hover_start(&self) -> Option<(Start, Option<u32>)> {
+        let d = self.hover.trace()?;
+        let t = d.result.as_ref().ok()?;
+        let start = Start::new(&t.ic64, t.degenerate);
+        Some((start, d.key.budget.filter(|_| !t.complete)))
+    }
+
+    /// On the drawn plane, as the hover's line is, so a pan or a zoom places nothing again; on the view's own where no
+    /// picture of it is drawn (a tilt in hand).
+    fn trace_site(&self) -> Option<crate::real::orbits::Site> {
+        let sim = self.store.sim();
+        let drawn = self
+            .drawn
+            .as_ref()
+            .and_then(|d| Some((&d.plane, self.view_map(d)?)));
+        let (plane, map) = drawn.unwrap_or((&sim.plane, ViewMap::identity()));
+        let (gap, view) = self.smoothing(&map);
+        let on = SimConfig {
+            plane: plane.clone(),
+            ..sim.keyed()
+        };
+        Some((on, gap, view))
     }
 
     /// The sample of the trace under the cursor, once the march is in.

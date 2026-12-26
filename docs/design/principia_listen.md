@@ -398,7 +398,9 @@ and step budget in the app, and Listen's horizon against the Run window's, are R
 - the 110–880 Hz fit band shaded (`rgba(26,124,163,0.10)`) and labelled "fit band";
 - left channel blue `#5ab4ff` (anticlockwise), right amber `#e0a030` (clockwise), mono `#dcdcdc`, each a curve over bins
   2 and up, stroked 2 px and filled at 12 % opacity, the right drawn first;
-- the top four mono peaks dotted on the curve (the first white, larger), with chips showing the note with its cents
+- a dot in each ear's colour for every voice sounding, as the audio callback reports it (its pitch with the glide, the
+  octave and the Doppler shift; its gain before the crush, the width, the reverb and the compressor), with chips on the
+  four loudest showing the note with its cents
   (`m = 69 + 12 log₂(f/440)`, the nearest semitone named C … B and octave `⌊n/12⌋ − 1`, then `±c¢`) and its Hz;
 - the strongest line's harmonics 2f to 8f, up to 6 kHz, as dashed ticks labelled "2f" to "8f";
 - a header naming the window ("whole run" or "at the head · t a–b"), the entropy, the pitch mapping and any octave
@@ -423,7 +425,8 @@ and step budget in the app, and Listen's horizon against the Run window's, are R
 "t_c from I (E ≥ 0)", which names the jump across `E = 0`, R-555, RQ-467); the window; `t_c`; the entropy ("0 a
 pure line, 1 noise"); the movement, shape rms → loudness with the clamps, or "the shape does not move, so there is
 nothing to play"; the periods per window of the strongest line (with "under 20: too short to resolve a note" below 20,
-REQ-VAL-103's measured minimum, R-555, RQ-450 (a)); the top four peaks as notes with Hz; the named interval of the top two; the run (its horizon, its end event,
+the measured minimum); the four loudest voices sounding as notes with Hz and dB; the named interval of the
+analysis's top two peaks; the run (its horizon, its end event,
 "truncated: coarser" for an incomplete run); and the reason for any silence ("silence: not a system", "silence: the run
 ended at t = … by …").
 

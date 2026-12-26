@@ -27,7 +27,9 @@ use kernel::generated::links::Defaults;
 use kernel::occupant::rk4::Rk4;
 use render::raster::Grid;
 
-use engine::contract::sim_config::{Horizon, SimConfig, Window};
+use engine::contract::sim_config::{
+    Horizon, Integrator, Regularisation, SimConfig, Stepper, Window,
+};
 use engine::first_slice::Quad;
 use engine::inspector::{nan_max, Inspection, Inspector};
 use engine::picking::Screen;
@@ -498,16 +500,17 @@ negative_control!(
 //   past −8 octaves with its strongest line in 110–880 Hz; t_c's branch is Bound below E = 0 and Unbound at and above.
 // - **listen_follow**: past t_end follow voices nothing; the three windows' spans at the head times match §4's
 //   formulas to 10⁻¹²; with no head the sound is the whole run's chord.
-// - **listen_loudness**: the L₆₀ that RMS_FLOOR is 10 × of lies within the range of L₆₀ over Lagrange rotating and its 24
-//   starts with one coordinate or momentum one unit in the last place off; the floor is above every one of them, so each
-//   reads level 0 under Angles only, and below the perturbed one (body 2's v_x × 1.01), which sounds; the level is
+// - **listen_loudness**: by none × RK4, the pair RMS_FLOOR was measured by, the L₆₀ that the floor is 10 × of lies
+//   within the range of L₆₀ over Lagrange rotating and its 24 starts with one coordinate or momentum one unit in the
+//   last place off, and the floor is above every one of them and below the perturbed one (body 2's v_x × 1.01). By the
+//   pair the app marches, Lagrange rotating under Angles only reads level 0 and the perturbed one sounds. The level is
 //   √min(1, rms/0.1) clamped. The orbit is unstable, so L₆₀ is rounding grown over 60 time units: the ensemble's spread
 //   is its tolerance. Don't hold it to a percentage of the record: most one-unit nudges leave a 1 % band.
 
 use engine::exact;
 use engine::inspector::sonify::{
-    self, cents, effect_inputs, fft, fit_shift, hz, interval, series, Branch, Channels, Listen,
-    Listening, Rms, Run, Settings, Signal, Spectrum, WindowKind,
+    self, cents, effect_inputs, fft, fit_shift, hz, interval, series, start_at, Branch, Channels,
+    Listen, Listening, Rms, Run, Settings, Signal, Spectrum, WindowKind,
 };
 use kernel::decode::Ic;
 
@@ -1424,16 +1427,28 @@ mod control_listen_follow_held {
 
 // listen_loudness
 
-/// The largest shape rms of `ic`'s run over `t ≤ 60` under *Angles only*.
-fn max_rms(ic: &Ic<f64>) -> f64 {
+/// The largest shape rms of `ic`'s run by `sim` under *Angles only*.
+fn max_rms_by(ic: &Ic<f64>, sim: &SimConfig) -> f64 {
     Listening::of(
-        &run_of(ic, 60.0),
+        &Run::of_ic(ic, sim).unwrap(),
         &Settings {
             signal: Signal::AnglesOnly,
             ..Settings::default()
         },
     )
     .max_rms
+}
+
+/// The largest shape rms of `ic`'s run over `t ≤ 60` by `none × RK4`, the pair the floor was measured by.
+fn max_rms(ic: &Ic<f64>) -> f64 {
+    let sim = SimConfig {
+        integrator: Integrator {
+            regularisation: Regularisation::None,
+            stepper: Stepper::Rk4,
+        },
+        ..key(60.0)
+    };
+    max_rms_by(ic, &sim)
 }
 
 fn lagrange_max_rms(vx1: f64) -> f64 {
@@ -1496,7 +1511,7 @@ fn check_sounds(floor: f64, vx1: f64, sounds: bool) {
         ..Settings::default()
     };
     let rms = Rms {
-        shape: lagrange_max_rms(vx1),
+        shape: max_rms_by(&lagrange_ic(vx1), &key(60.0)),
     };
     let level = rms.level_with(floor, &s);
     assert_eq!(
@@ -1617,7 +1632,7 @@ fn listen_fit_and_hover_run() {
     assert_eq!(fit_shift(1760.0), -1);
     assert_eq!(fit_shift(55.0), 1);
     let sim = key(2.0);
-    let run = Run::at(&sim, [0.3, 0.6]).unwrap();
+    let run = Run::of_ic(&start_at(&sim, [0.3, 0.6]).unwrap().ic(), &sim).unwrap();
     assert!(run.t.len() > 100 && run.r[0].iter().all(|p| p.iter().all(|x| x.is_finite())));
     assert_eq!(run.t_end(), *run.t.last().unwrap());
     let _ = (Channels::Mono, WindowKind::Grows);
@@ -1638,8 +1653,8 @@ mod control_listen_fit_and_hover_run_cap {
 
 // listen_curve: the drawn spectrum keeps a narrow line, at its frequency, on its channel.
 //
-// Criterion, fixed before the run: a pure anticlockwise winding at 0.25 per unit time has its largest left point within
-// a bin and half a grid step of 0.25 (a point covers a bin range, and neighbours' ranges overlap by a bin), and the right channel's largest point is under a tenth of the left's.
+// Criterion, fixed before the run: a pure anticlockwise winding at 0.25 per unit time has its largest left bin within
+// a bin of 0.25, and the right channel's largest is under a tenth of the left's.
 
 fn check_curve(left: &[f32], right: &[f32], f_of: impl Fn(usize) -> f64) {
     let top = |v: &[f32]| {
@@ -1654,7 +1669,7 @@ fn check_curve(left: &[f32], right: &[f32], f_of: impl Fn(usize) -> f64) {
     let s = Settings::default();
     let df = (s.n - 1) as f64 / (60.0 * s.nf as f64);
     assert!(
-        (f_of(i) - 0.25).abs() <= df + 0.25 * (libm::exp2(1.0 / 48.0) - 1.0),
+        (f_of(i) - 0.25).abs() <= df,
         "winding line at {} not 0.25",
         f_of(i)
     );
@@ -1668,10 +1683,10 @@ fn check_curve(left: &[f32], right: &[f32], f_of: impl Fn(usize) -> f64) {
 fn listen_curve() {
     let run = winding(0.25);
     let l = Listening::of(&run, &Settings::default());
-    let c = &l.whole.curve;
-    println!("curve: {} points from {}", c.left.len(), c.f_lo);
+    let c = &l.whole.magnitudes;
+    println!("spectrum: {} bins of {}", c.left.len(), c.df);
     assert!(c.left.len() > 100 && c.left.len() == c.right.len() && c.left.len() == c.mono.len());
-    check_curve(&c.left, &c.right, |i| c.f(i));
+    check_curve(&c.left, &c.right, |i| i as f64 * c.df);
 }
 
 mod control_listen_curve {
@@ -1683,8 +1698,8 @@ mod control_listen_curve {
         {
             let run = winding(0.25);
             let l = Listening::of(&run, &Settings::default());
-            let c = &l.whole.curve;
-            check_curve(&c.right, &c.left, |i| c.f(i))
+            let c = &l.whole.magnitudes;
+            check_curve(&c.right, &c.left, |i| i as f64 * c.df)
         }
     );
 }
@@ -1698,8 +1713,8 @@ mod control_listen_curve_both_sides {
         {
             let run = winding(0.25);
             let l = Listening::of(&run, &Settings::default());
-            let c = &l.whole.curve;
-            check_curve(&c.left, &c.left, |i| c.f(i))
+            let c = &l.whole.magnitudes;
+            check_curve(&c.left, &c.left, |i| i as f64 * c.df)
         }
     );
 }
@@ -2177,30 +2192,6 @@ mod pane2 {
         check_ghost(&edited(&mut SplitMix(3)), broken, 1e-3)
     );
 }
-
-/// A run is decoded from the latent chart only: a key naming the third-body plane is refused, a latent key is not.
-fn check_run_refuses_other_charts(id: engine::contract::sim_config::ChartId) {
-    let mut sim = key(2.0);
-    sim.chart.id = id;
-    assert!(
-        Run::at(&sim, [0.3, 0.6]).is_err(),
-        "the run of {id:?} was decoded from the latent chart"
-    );
-}
-
-#[test]
-fn run_refuses_a_key_naming_another_chart() {
-    check_run_refuses_other_charts(
-        engine::contract::sim_config::ChartId::third_body([1.0; 3]).unwrap(),
-    );
-}
-
-negative_control!(
-    run_refuses_a_key_naming_another_chart,
-    "a latent key asserted refused",
-    expected = "was decoded from the latent chart",
-    check_run_refuses_other_charts(engine::contract::sim_config::ChartId::Latent)
-);
 
 // ── The readouts ─────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -2981,13 +2972,34 @@ fn check_ending(run: &Run, ending: &sonify::Ending) {
     assert!(ending.t <= run.t_end() + 1e-9, "an ending after the end");
 }
 
+/// The run and its ending as Listen makes them.
+fn ended_at(sim: &SimConfig, at: [f64; 2]) -> (Run, sonify::Ending) {
+    ended_in(sim, at, u32::MAX)
+}
+
+/// The same, marched in slices of `by` steps.
+fn ended_in(sim: &SimConfig, at: [f64; 2], by: u32) -> (Run, sonify::Ending) {
+    let start = start_at(sim, at).unwrap();
+    let mut march = engine::hover::stepped::SteppedRun::new(&start, sim, None, 0.0).unwrap();
+    while !march.advance(by) {}
+    let marched = march.finish();
+    (marched.run, marched.ending.unwrap())
+}
+
 fn endings() -> Vec<(Run, sonify::Ending)> {
     let on = |n: f64, i: usize| [i as f64 % n, libm::floor(i as f64 / n)].map(|x| (x + 0.5) / n);
     // At 21, 27 and 30 a body meets one of a tight pair, which is still the nearer pair at the last sample.
     let two = [0, 20, 58, 21, 27, 30, 26, 45, 76].map(|i| (axes(40.0), on(10.0, i)));
     two.into_iter()
         .chain([(key(20.0), on(6.0, 5))])
-        .map(|(sim, at)| Run::ended_at(&sim, at).unwrap())
+        .map(|(mut sim, at)| {
+            // The starts were picked by how this pair ends them; near a collision another pair's run ends otherwise.
+            sim.integrator = Integrator {
+                regularisation: Regularisation::None,
+                stepper: Stepper::Rk4,
+            };
+            ended_at(&sim, at)
+        })
         .collect()
 }
 
@@ -3009,21 +3021,29 @@ fn listen_ending() {
 }
 
 fn check_escape_time(at: impl Fn(&sonify::Ending, &Run) -> f64) {
-    let mut sim = key(100.0);
-    let (run, ending) = Run::ended_at(&sim, ESCAPES).unwrap();
-    sim.escape.stop_on_escape = true;
-    let (stopped, _) = Run::ended_at(&sim, ESCAPES).unwrap();
-    println!("escape at {}, stopped at {}", ending.t, stopped.t_end());
-    assert!(stopped.t_end() < run.t_end() - 1.0);
-    let off = (at(&ending, &run) - stopped.t_end()).abs();
-    assert!(
-        off < 1e-3,
-        "the escape is {off} from where the march stops on it"
-    );
+    let mut left = 0;
+    for i in 0..36 {
+        let start = [i % 6, i / 6].map(|x| (f64::from(x) + 0.5) / 6.0);
+        let mut sim = key(100.0);
+        let (run, ending) = ended_in(&sim, start, [u32::MAX, 97, 1000][i as usize % 3]);
+        if !matches!(ending.what(), Some(sonify::Ended::Escape(_))) {
+            continue;
+        }
+        sim.escape.stop_on_escape = true;
+        let (stopped, _) = ended_at(&sim, start);
+        if stopped.t_end() > run.t_end() - 1.0 {
+            continue;
+        }
+        let off = (at(&ending, &run) - stopped.t_end()).abs();
+        println!("start {i}: escape at {}, off by {off}", ending.t);
+        assert!(
+            off < 1e-3,
+            "the escape is {off} from where the march stops on it"
+        );
+        left += 1;
+    }
+    assert!(left >= 3, "only {left} starts leave before the end");
 }
-
-/// A start whose body 1 leaves.
-const ESCAPES: [f64; 2] = [0.5 / 6.0, 0.5 / 6.0];
 
 mod control_listen_ending_time {
     use super::*;

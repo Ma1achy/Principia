@@ -1,6 +1,6 @@
 //! Listen's analysis (`docs/design/principia_listen.md` §1 to §4, §6, §7 and §9's effect inputs): the hovered IC's
 //! `computeIC` run read as a signal, its spectrum, its pitch and its loudness. Everything here is a pure function of the
-//! run and the settings, on the CPU, so the inspector's worker runs it and the frame loop pays nothing.
+//! run and the settings, on the CPU, so a worker runs it and the frame loop pays nothing.
 //!
 //! **Don't use `θ` where `e^{iθ}` goes**: `θ + 2π` is the same point, so the angle drifts and a sawtooth's harmonics
 //! land in the spectrum. **Don't take a real FFT of the complex channel**: the sign of its frequency is the stereo
@@ -12,18 +12,18 @@
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use kernel::decode::Ic;
-use kernel::occupant::rk4::Rk4;
 use kernel::payload::{
-    sd_detail, sd_state, DETAIL_COLLISION_ALL_THREE_TRIPLE_COLLISION, DETAIL_COLLISION_PAIR_0,
-    DETAIL_COLLISION_PAIR_1, DETAIL_COLLISION_PAIR_2, DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION,
-    DETAIL_ESCAPE_BODY_0, DETAIL_ESCAPE_BODY_1, DETAIL_ESCAPE_BODY_2, STATE_COLLISION,
-    STATE_ESCAPE,
+    DETAIL_COLLISION_ALL_THREE_TRIPLE_COLLISION, DETAIL_COLLISION_PAIR_0, DETAIL_COLLISION_PAIR_1,
+    DETAIL_COLLISION_PAIR_2, DETAIL_ESCAPE_ALL_THREE_TRIPLE_EJECTION, DETAIL_ESCAPE_BODY_0,
+    DETAIL_ESCAPE_BODY_1, DETAIL_ESCAPE_BODY_2, STATE_COLLISION, STATE_ESCAPE,
 };
 
 use crate::compute::ComputeError;
+use crate::contract::sample::Start;
 use crate::contract::sim_config::SimConfig;
 use crate::field::chart::{Decode, Held};
-use crate::precision::{march_key, MarchKey64};
+use crate::hover::stepped::SteppedRun;
+use crate::quadtree::repeat::Repeats;
 
 /// How a run ended: the payload's `state` and `detail`, and when.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -43,6 +43,11 @@ pub enum Ended {
 }
 
 impl Ending {
+    /// Its `state` and `detail`.
+    pub fn outcome(&self) -> (u32, u32) {
+        (self.state, self.detail)
+    }
+
     /// What it was, if not the horizon or a failure. Don't read a collision's `detail` as the pair's place in
     /// `(1–2, 1–3, 2–3)`: it is the body that is not in the pair.
     pub fn what(&self) -> Option<Ended> {
@@ -99,54 +104,28 @@ impl Run {
         }
     }
 
-    /// The run of the IC `ic` marched at f64 under the sim key `sim`'s horizon (the Precision ring's march).
+    /// Makes room for `samples` more.
+    pub(crate) fn reserve(&mut self, samples: usize) {
+        self.t.reserve(samples);
+        self.r.reserve(samples);
+        self.v.reserve(samples);
+    }
+
+    /// Adds the state at `t`, after every sample there is.
+    pub fn push(&mut self, t: f64, state: &kernel::occupant::State<f64>) {
+        self.t.push(t);
+        self.r.push(state.r);
+        self.v
+            .push(core::array::from_fn(|i| state.p[i].map(|p| p / state.m[i])));
+    }
+
+    /// The run of the IC `ic` marched at f64 under the sim key `sim`: the march the trace is drawn from
+    /// ([`SteppedRun`]), every step sampled.
     pub fn of_ic(ic: &Ic<f64>, sim: &SimConfig) -> Result<Self, ComputeError> {
-        let key = march_key(sim)?;
-        let (_, times, path) = super::march::<Rk4>(ic, None, &key);
-        Ok(Self::of_states(&times, &path))
-    }
-
-    /// The run of the IC under the figure point `at`, `(s, t)` in the sim key's window: decoded at f64 from the chart
-    /// the field is computed with, then marched as [`Run::of_ic`].
-    pub fn at(sim: &SimConfig, at: [f64; 2]) -> Result<Self, ComputeError> {
-        Self::ended_at(sim, at).map(|r| r.0)
-    }
-
-    /// [`Run::at`], and how and when it ended.
-    pub fn ended_at(sim: &SimConfig, at: [f64; 2]) -> Result<(Self, Ending), ComputeError> {
-        // The third-body plane's and the Šuvakov plane's run is not checked against its chart: refuse it rather than march an unverified start.
-        if matches!(
-            sim.chart.id,
-            crate::contract::sim_config::ChartId::ThirdBody { .. }
-                | crate::contract::sim_config::ChartId::SuvakovPlane { .. }
-        ) {
-            return Err(ComputeError(
-                "the run is decoded from the latent chart only".into(),
-            ));
-        }
-        let uv = sim.chart.window.at(at[0], at[1]);
-        let to_err = |e: crate::field::FieldError| ComputeError(e.to_string());
-        let out = Held::of(sim)
-            .and_then(|chart| chart.decode(uv, sim))
-            .map_err(to_err)?;
-        let key = march_key(sim)?;
-        let (state, times, path) = super::march::<Rk4>(&out.ic, out.degenerate, &key);
-        // With the stop option off a march goes on past an escape, and its last time says only where it was cut off:
-        // the escape itself is where a march that stops on one stops.
-        let left = sd_state(state.packed_a) == STATE_ESCAPE && !key.stop_on_escape;
-        let stopped = left.then(|| {
-            let stopping = MarchKey64 {
-                stop_on_escape: true,
-                ..key
-            };
-            super::march::<Rk4>(&out.ic, out.degenerate, &stopping).1
-        });
-        let ending = Ending {
-            state: sd_state(state.packed_a),
-            detail: sd_detail(state.packed_a),
-            t: *stopped.as_ref().unwrap_or(&times).last().unwrap_or(&0.0),
-        };
-        Ok((Self::of_states(&times, &path), ending))
+        let mut march = SteppedRun::new(&Start::new(ic, None), sim, None, 0.0)
+            .map_err(|e| ComputeError(e.to_string()))?;
+        while !march.advance(u32::MAX) {}
+        Ok(march.finish().run)
     }
 
     /// The centre of mass position and velocity at sample `i`.
@@ -223,6 +202,17 @@ impl Run {
             lerp(&self.v[i], &self.v[i + 1]),
         )
     }
+}
+
+/// The start under the figure point `at`, `(s, t)` in the sim key's window: the field's decode there, at f64.
+pub fn start_at(sim: &SimConfig, at: [f64; 2]) -> Result<Start, ComputeError> {
+    let refused = |e: crate::field::FieldError| ComputeError(e.to_string());
+    let chart = Held::of(sim).map_err(refused)?;
+    chart.check_hold(sim.chart.lz_star).map_err(refused)?;
+    // Past a repeating axis's first period the field decodes the point it repeats, as here.
+    let uv = Repeats::of_sim(sim).reduce(sim.chart.window.at(at[0], at[1]));
+    let out = chart.decode(uv, sim).map_err(refused)?;
+    Ok(Start::new(&out.ic, out.degenerate))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -429,55 +419,85 @@ pub fn series(run: &Run, t0: f64, t1: f64, n: usize, signal: Signal) -> Vec<Sig>
 // The spectrum (§2)
 // ---------------------------------------------------------------------------------------------------------------
 
-/// The in-place radix-2 FFT, `X[k] = Σ x_n e^{−2πi kn/N}`, `N` a power of two.
-pub fn fft(re: &mut [f64], im: &mut [f64]) {
-    let n = re.len();
-    assert!(n.is_power_of_two() && im.len() == n);
-    let mut j = 0;
-    for i in 1..n {
-        let mut bit = n >> 1;
-        while j & bit != 0 {
-            j ^= bit;
-            bit >>= 1;
+/// The radix-2 FFT of one size, `X[k] = Σ x_n e^{−2πi kn/N}`, its twiddles worked out once: a run is hundreds of
+/// frames of the same size.
+pub struct Fft {
+    n: usize,
+    /// Each pass's `(sin, cos)`, the passes of 2, 4, …, `n` points one after the other.
+    twiddles: Vec<(f64, f64)>,
+}
+
+impl Fft {
+    /// The transform of `n` points, a power of two.
+    pub fn new(n: usize) -> Self {
+        assert!(n.is_power_of_two());
+        let mut twiddles = Vec::with_capacity(n);
+        let mut len = 2;
+        while len <= n {
+            let ang = -2.0 * core::f64::consts::PI / len as f64;
+            twiddles.extend(
+                (0..len / 2).map(|k| (libm::sin(ang * k as f64), libm::cos(ang * k as f64))),
+            );
+            len <<= 1;
         }
-        j |= bit;
-        if i < j {
-            re.swap(i, j);
-            im.swap(i, j);
-        }
+        Self { n, twiddles }
     }
-    let mut len = 2;
-    while len <= n {
-        let ang = -2.0 * core::f64::consts::PI / len as f64;
-        for start in (0..n).step_by(len) {
-            for k in 0..len / 2 {
-                let (s, c) = (libm::sin(ang * k as f64), libm::cos(ang * k as f64));
-                let (a, b) = (start + k, start + k + len / 2);
-                let tr = re[b] * c - im[b] * s;
-                let ti = re[b] * s + im[b] * c;
-                re[b] = re[a] - tr;
-                im[b] = im[a] - ti;
-                re[a] += tr;
-                im[a] += ti;
+
+    /// Transforms `re + i im` in place.
+    pub fn run(&self, re: &mut [f64], im: &mut [f64]) {
+        let n = self.n;
+        assert!(re.len() == n && im.len() == n);
+        let mut j = 0;
+        for i in 1..n {
+            let mut bit = n >> 1;
+            while j & bit != 0 {
+                j ^= bit;
+                bit >>= 1;
+            }
+            j |= bit;
+            if i < j {
+                re.swap(i, j);
+                im.swap(i, j);
             }
         }
-        len <<= 1;
+        let mut half = 1;
+        while half < n {
+            // The passes before this one have 1 + 2 + … + half/2 = half − 1 twiddles.
+            let pass = &self.twiddles[half - 1..2 * half - 1];
+            for start in (0..n).step_by(2 * half) {
+                for (k, &(s, c)) in pass.iter().enumerate() {
+                    let (a, b) = (start + k, start + k + half);
+                    let tr = re[b] * c - im[b] * s;
+                    let ti = re[b] * s + im[b] * c;
+                    re[b] = re[a] - tr;
+                    im[b] = im[a] - ti;
+                    re[a] += tr;
+                    im[a] += ti;
+                }
+            }
+            half *= 2;
+        }
     }
 }
 
-/// The complex series `x` less its mean, Hann-windowed, zero-padded to `nf` and transformed.
-fn transform(x: &[[f64; 2]], nf: usize) -> (Vec<f64>, Vec<f64>) {
+/// [`Fft`] of the length of `re`, once.
+pub fn fft(re: &mut [f64], im: &mut [f64]) {
+    Fft::new(re.len()).run(re, im);
+}
+
+/// The complex series `x` less its mean, Hann-windowed, zero-padded to the size of `fft` and transformed.
+fn transform(x: &[[f64; 2]], fft: &Fft) -> (Vec<f64>, Vec<f64>) {
     let n = x.len();
     let mean = x.iter().fold([0.0; 2], |a, v| [a[0] + v[0], a[1] + v[1]]);
     let mean = [mean[0] / n as f64, mean[1] / n as f64];
-    let mut re = vec![0.0; nf];
-    let mut im = vec![0.0; nf];
+    let mut re = vec![0.0; fft.n];
+    let mut im = vec![0.0; fft.n];
     for (i, v) in x.iter().enumerate() {
         let hann = 0.5 - 0.5 * libm::cos(2.0 * core::f64::consts::PI * i as f64 / (n - 1) as f64);
         re[i] = (v[0] - mean[0]) * hann;
         im[i] = (v[1] - mean[1]) * hann;
     }
-    fft(&mut re, &mut im);
+    fft.run(&mut re, &mut im);
     (re, im)
 }
 
@@ -510,6 +530,19 @@ impl Spectrum {
         nf: usize,
         signal: Signal,
     ) -> Option<(Self, Rms)> {
+        Self::with(run, t0, t1, n, &Fft::new(nf), signal)
+    }
+
+    /// [`Spectrum::of`] by a transform the caller keeps.
+    fn with(
+        run: &Run,
+        t0: f64,
+        t1: f64,
+        n: usize,
+        fft: &Fft,
+        signal: Signal,
+    ) -> Option<(Self, Rms)> {
+        let nf = fft.n;
         let d = t1 - t0;
         if !(d > 0.0) {
             return None;
@@ -518,7 +551,7 @@ impl Spectrum {
         let rms = Rms::of(&s, signal);
         let len = nf / 2;
         let a: Vec<[f64; 2]> = s.iter().map(|v| v.a).collect();
-        let (re, im) = transform(&a, nf);
+        let (re, im) = transform(&a, fft);
         let mut pos: Vec<f64> = (0..len).map(|k| libm::hypot(re[k], im[k])).collect();
         let mut neg: Vec<f64> = (0..len)
             .map(|k| {
@@ -529,7 +562,7 @@ impl Spectrum {
         neg[0] = pos[0];
         if signal == Signal::AnglesRotation {
             let rot: Vec<[f64; 2]> = s.iter().map(|v| v.rot).collect();
-            let (rr, ri) = transform(&rot, nf);
+            let (rr, ri) = transform(&rot, fft);
             for k in 0..len {
                 let j = (nf - k) % nf;
                 pos[k] = libm::hypot(pos[k], libm::hypot(rr[k], ri[k]));
@@ -538,7 +571,7 @@ impl Spectrum {
             neg[0] = pos[0];
         }
         let bs: Vec<[f64; 2]> = s.iter().map(|v| [v.b, 0.0]).collect();
-        let (br, bi) = transform(&bs, nf);
+        let (br, bi) = transform(&bs, fft);
         let b: Vec<f64> = (0..len).map(|k| libm::hypot(br[k], bi[k])).collect();
         let fold: Vec<f64> = (0..len).map(|k| libm::hypot(pos[k], neg[k])).collect();
         let mono: Vec<f64> = (0..len).map(|k| libm::hypot(fold[k], b[k])).collect();
@@ -819,50 +852,33 @@ pub struct Line {
     pub pan: f64,
 }
 
-/// A spectrum on a logarithmic frequency grid, for drawing: point `i` is at `f_lo · 2^(i / per_octave)` cycles per unit
-/// time, its value the largest magnitude of the bins it covers, so a narrow line survives the thinning.
+/// A spectrum's magnitudes, for drawing: bin `k` is the frequency `k·df`, cycles per unit time.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct Curve {
-    pub f_lo: f64,
-    pub per_octave: usize,
+pub struct Magnitudes {
+    pub df: f64,
     pub left: Vec<f32>,
     pub right: Vec<f32>,
     pub mono: Vec<f32>,
 }
 
-impl Curve {
-    /// The frequency of point `i`, cycles per unit time.
-    pub fn f(&self, i: usize) -> f64 {
-        self.f_lo * libm::exp2(i as f64 / self.per_octave as f64)
+impl Magnitudes {
+    fn of(spec: &Spectrum, left: &[f64], right: &[f64]) -> Self {
+        let narrow = |v: &[f64]| v.iter().map(|x| *x as f32).collect();
+        Magnitudes {
+            df: spec.df,
+            left: narrow(left),
+            right: narrow(right),
+            mono: narrow(&spec.mono),
+        }
     }
 
-    /// `spec` thinned onto the grid, the channels `left` and `right`.
-    fn of(spec: &Spectrum, left: &[f64], right: &[f64], per_octave: usize) -> Self {
-        let len = spec.mono.len();
-        // From the first bin a line can be: below it is the mean's and the window's own leakage ([`Spectrum::k0`]).
-        let f_lo = spec.k0() as f64 * spec.df;
-        let f_hi = (len - 1) as f64 * spec.df;
-        if len < 4 || !(f_hi > f_lo) {
-            return Curve::default();
-        }
-        let steps = (libm::log2(f_hi / f_lo) * per_octave as f64) as usize + 1;
-        let half = libm::exp2(0.5 / per_octave as f64);
-        let thin = |v: &[f64]| -> Vec<f32> {
-            (0..steps)
-                .map(|i| {
-                    let f = f_lo * libm::exp2(i as f64 / per_octave as f64);
-                    let lo = (libm::floor(f / half / spec.df) as usize).min(len - 1);
-                    let hi = (libm::ceil(f * half / spec.df) as usize).clamp(lo + 1, len);
-                    v[lo..hi].iter().copied().fold(0.0, f64::max) as f32
-                })
-                .collect()
-        };
-        Curve {
-            f_lo,
-            per_octave,
-            left: thin(left),
-            right: thin(right),
-            mono: thin(&spec.mono),
+    /// Drops the bins past the frequency `top`, one bin past it kept: a run's frames hold hundreds of spectra, most of
+    /// each above hearing.
+    fn cut(&mut self, top: f64) {
+        let keep = libm::ceil(top / self.df).clamp(0.0, self.mono.len() as f64) as usize + 2;
+        for v in [&mut self.left, &mut self.right, &mut self.mono] {
+            v.truncate(keep);
+            v.shrink_to_fit();
         }
     }
 }
@@ -885,13 +901,13 @@ pub struct Analysis {
     pub right: Vec<Peak>,
     /// The mean rates, when no mono peak cleared the cut.
     pub rates: Vec<Rate>,
-    /// The spectrum, thinned for drawing; empty where there is none.
-    pub curve: Curve,
+    /// The spectrum, for drawing, up to the top of hearing; empty where there is none.
+    pub magnitudes: Magnitudes,
 }
 
 impl Analysis {
-    /// `[t0, t1]` analysed at `n` samples zero-padded to `nf`; a window with no length is a rate-only analysis.
-    fn of(run: &Run, t0: f64, t1: f64, n: usize, nf: usize, s: &Settings) -> Self {
+    /// `[t0, t1]` analysed at `n` samples zero-padded to the size of `fft`; a window with no length is a rate-only analysis.
+    fn of(run: &Run, [t0, t1]: [f64; 2], n: usize, fft: &Fft, s: &Settings) -> Self {
         let span = [t0, t1];
         let end = run.t_end();
         let short = end <= 1e-6 || run.t.len() < 3;
@@ -922,10 +938,11 @@ impl Analysis {
                 left: Vec::new(),
                 right: Vec::new(),
                 rates,
-                curve: Curve::default(),
+                magnitudes: Magnitudes::default(),
             };
         }
-        let (spec, rms) = Spectrum::of(run, t0, t1, n, nf, s.signal).expect("a window with length");
+        let (spec, rms) =
+            Spectrum::with(run, t0, t1, n, fft, s.signal).expect("a window with length");
         let mono_peaks = spec.peaks(&spec.mono, s.voices, None);
         let pan_at = |bin: usize| {
             let (l, r) = (spec.pos[bin], spec.neg[bin]);
@@ -947,7 +964,7 @@ impl Analysis {
                 spec.peaks(rm, s.voices, Some(shared)),
             )
         };
-        let curve = Curve::of(&spec, lm, rm, 24);
+        let magnitudes = Magnitudes::of(&spec, lm, rm);
         let periods = mono.first().map_or(0.0, |(p, _)| p.f * spec.d);
         let rates = if mono.is_empty() {
             let sig = series(run, t0, t1, n, s.signal);
@@ -964,7 +981,7 @@ impl Analysis {
             left,
             right,
             rates,
-            curve,
+            magnitudes,
         }
     }
 
@@ -1003,6 +1020,11 @@ impl Pitch {
     pub fn hz(&self, f: f64) -> f64 {
         hz(f, self.t_c, self.f_ref, self.shift)
     }
+
+    /// The frequency heard at `hz`, cycles per unit time: [`Pitch::hz`] undone.
+    pub fn frequency(&self, hz: f64) -> f64 {
+        hz / self.hz(1.0)
+    }
 }
 
 /// Everything Listen derives from one run at its settings: the whole-run analysis, the pitch, the frames.
@@ -1038,6 +1060,70 @@ impl Sound {
     }
 }
 
+/// [`Listening::of`] a frame at a time, for a caller that has only part of a frame of its own to give it.
+pub struct Analyser {
+    listening: Listening,
+    hop: f64,
+    fft: Fft,
+}
+
+impl Analyser {
+    /// The whole run analysed and the pitch chosen, no follow frame yet.
+    pub fn new(run: &Run, s: &Settings) -> Self {
+        let t_end = run.t_end();
+        let (t_c, branch) = crossing_time(run);
+        let mut whole = Analysis::of(run, [0.0, t_end], s.n, &Fft::new(s.nf), s);
+        let shift = if s.fit {
+            whole
+                .strongest()
+                .map_or(0, |f| fit_shift(hz(f, t_c, s.f_ref, 0)))
+        } else {
+            0
+        };
+        let pitch = Pitch {
+            t_c,
+            branch,
+            shift,
+            f_ref: s.f_ref,
+        };
+        whole.magnitudes.cut(pitch.frequency(audible().1));
+        let w = f64::min(s.fixed * t_c, t_end);
+        Self {
+            hop: f64::min(t_end / 8.0, f64::max(w / 16.0, t_end / 900.0)),
+            fft: Fft::new(s.nf_frame),
+            listening: Listening {
+                settings: *s,
+                pitch,
+                max_rms: whole.rms,
+                whole,
+                frames: Vec::new(),
+                t_end,
+            },
+        }
+    }
+
+    /// Analyses the next follow frame of `run`, the run it was begun on; whether there was one.
+    pub fn frame(&mut self, run: &Run) -> bool {
+        let l = &mut self.listening;
+        let t = l.frames.len() as f64 * self.hop;
+        if !(self.hop > 0.0 && t <= l.t_end) {
+            return false;
+        }
+        let s = &l.settings;
+        let window = Listening::window(l.t_end, l.pitch.t_c, t, s);
+        let mut a = Analysis::of(run, window, s.n_frame, &self.fft, s);
+        a.magnitudes.cut(l.pitch.frequency(audible().1));
+        l.max_rms = l.max_rms.max(a.rms);
+        l.frames.push((t, a));
+        true
+    }
+
+    /// The analysis, with the frames there are.
+    pub fn finish(self) -> Listening {
+        self.listening
+    }
+}
+
 impl Listening {
     /// The window of the head at `t` (§4).
     pub fn window(run_end: f64, t_c: f64, t: f64, s: &Settings) -> [f64; 2] {
@@ -1058,45 +1144,9 @@ impl Listening {
 
     /// Reads `run` under `s`: the whole-run analysis, the pitch and every follow frame.
     pub fn of(run: &Run, s: &Settings) -> Self {
-        let t_end = run.t_end();
-        let (t_c, branch) = crossing_time(run);
-        let whole = Analysis::of(run, 0.0, t_end, s.n, s.nf, s);
-        let shift = if s.fit {
-            whole
-                .strongest()
-                .map_or(0, |f| fit_shift(hz(f, t_c, s.f_ref, 0)))
-        } else {
-            0
-        };
-        let pitch = Pitch {
-            t_c,
-            branch,
-            shift,
-            f_ref: s.f_ref,
-        };
-        let w = f64::min(s.fixed * t_c, t_end);
-        let hop = f64::min(t_end / 8.0, f64::max(w / 16.0, t_end / 900.0));
-        let mut frames = Vec::new();
-        let mut max_rms = whole.rms;
-        if t_end > 0.0 && hop > 0.0 {
-            let mut k = 0usize;
-            while k as f64 * hop <= t_end {
-                let t = k as f64 * hop;
-                let [t0, t1] = Self::window(t_end, t_c, t, s);
-                let a = Analysis::of(run, t0, t1, s.n_frame, s.nf_frame, s);
-                max_rms = max_rms.max(a.rms);
-                frames.push((t, a));
-                k += 1;
-            }
-        }
-        Listening {
-            settings: *s,
-            pitch,
-            whole,
-            frames,
-            t_end,
-            max_rms,
-        }
+        let mut analyser = Analyser::new(run, s);
+        while analyser.frame(run) {}
+        analyser.finish()
     }
 
     fn audible(&self, hz: f64) -> bool {
@@ -1242,7 +1292,7 @@ impl Run {
 /// What the effects read, along a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EffectTrack {
-    t_c: f64,
+    pub t_c: f64,
     energy: f64,
     /// The sample times, and `R` and `L_z` at each.
     t: Vec<f64>,
@@ -1253,16 +1303,32 @@ pub struct EffectTrack {
 
 impl EffectTrack {
     pub fn of(run: &Run, t_c: f64) -> Self {
-        let n = run.t.len();
-        let at: Vec<(f64, f64)> = (0..n).map(|i| run.radius_and_lz(i)).collect();
-        let sum = |of: fn(&(f64, f64)) -> f64| at.iter().map(of).sum::<f64>() / n as f64;
+        let mut track = Self::new(run, t_c);
+        while !track.more(run, usize::MAX) {}
+        track
+    }
+
+    /// The track with none of its samples read yet: [`EffectTrack::more`] reads them.
+    pub fn new(run: &Run, t_c: f64) -> Self {
         EffectTrack {
-            mean: (sum(|x| x.0), sum(|x| x.1)),
             t_c,
             energy: run.energy_and_inertia().0,
-            t: run.t.clone(),
-            at,
+            t: Vec::with_capacity(run.t.len()),
+            at: Vec::with_capacity(run.t.len()),
+            mean: (0.0, 0.0),
         }
+    }
+
+    /// Reads `samples` more of `run`; whether they are all read.
+    pub fn more(&mut self, run: &Run, samples: usize) -> bool {
+        let (from, n) = (self.t.len(), run.t.len());
+        for i in from..n.min(from.saturating_add(samples)) {
+            let (r, lz) = run.radius_and_lz(i);
+            self.t.push(run.t[i]);
+            self.at.push((r, lz));
+            self.mean = (self.mean.0 + r / n as f64, self.mean.1 + lz / n as f64);
+        }
+        self.t.len() == n
     }
 
     /// The effect inputs at the head `t` (the sample at or before it), or, for a chord, `None` for the mean over the

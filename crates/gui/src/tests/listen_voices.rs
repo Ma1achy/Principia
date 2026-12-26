@@ -19,6 +19,8 @@
 
 use std::sync::{Arc, OnceLock};
 
+use engine::contract::sim_config::{Integrator, Regularisation, SimConfig, Stepper};
+use engine::hover::stepped::SteppedRun;
 use engine::inspector::sonify::{self, EffectInputs, Ending, Listening, Run, Settings};
 
 use super::support::rejects_with;
@@ -27,7 +29,7 @@ use crate::listen::graph::recipes::{Instrument, Recipe, Wave, INSTRUMENTS, PLAIN
 use crate::listen::graph::scene::{Effects, Lines, Play, Scene, Shared, Voicer};
 use crate::listen::graph::shots::Shot;
 use crate::listen::graph::Graph;
-use crate::listen::voicing::{Conductor, Cue, Effect, Moments, Strikes, Voicing};
+use crate::listen::voicing::{Change, Conductor, Cue, Effect, Moments, Strikes, Voicing};
 
 const RATE: f32 = 48_000.0;
 const DT: f32 = BLOCK as f32 / RATE;
@@ -61,6 +63,20 @@ fn largest_step(x: &[f32]) -> f32 {
         .fold(0.0, f32::max)
 }
 
+/// The run and its ending as Listen makes them, every step a sample.
+fn marched(sim: &SimConfig, at: [f64; 2]) -> (Run, Ending) {
+    let start = sonify::start_at(sim, at).unwrap();
+    let mut march = SteppedRun::new(&start, sim, None, 0.0).unwrap();
+    while !march.advance(u32::MAX) {}
+    let marched = march.finish();
+    (marched.run, marched.ending.unwrap())
+}
+
+fn moments_of(run: &Run, t_c: f64, ending: &Ending) -> Moments {
+    let effects = sonify::EffectTrack::of(run, t_c);
+    Moments::of(&sonify::events(run), Some(ending), effects)
+}
+
 /// The run of the real engine the events and the strikes are read on, which ends as bodies 1 and 3 meet, how it ended,
 /// what it is heard as and what happens along it.
 fn real() -> &'static (Run, Ending, Listening, Moments) {
@@ -68,9 +84,14 @@ fn real() -> &'static (Run, Ending, Listening, Moments) {
     RUN.get_or_init(|| {
         let mut sim = crate::real::capture_view().0;
         sim.horizon.t = 60.0;
-        let (run, ending) = Run::ended_at(&sim, [0.5 / 6.0, 4.5 / 6.0]).unwrap();
+        // The start was picked by how this pair ends it; another pair's run ends otherwise.
+        sim.integrator = Integrator {
+            regularisation: Regularisation::None,
+            stepper: Stepper::Rk4,
+        };
+        let (run, ending) = marched(&sim, [0.5 / 6.0, 4.5 / 6.0]);
         let listening = Listening::of(&run, &Settings::default());
-        let moments = Moments::of(&run, listening.pitch.t_c, &ending);
+        let moments = moments_of(&run, listening.pitch.t_c, &ending);
         (run, ending, listening, moments)
     })
 }
@@ -157,10 +178,10 @@ fn check_fades() {
         instrument: instrument("organ"),
         ..sine
     };
-    let mut fade = |reading, same_run, head, voicing: &Voicing| {
+    let mut fade = |reading, change, head, voicing: &Voicing| {
         conductor.conduct(&Cue {
             reading,
-            same_run,
+            change,
             listening,
             moments,
             head,
@@ -169,12 +190,33 @@ fn check_fades() {
         });
         shared.told().scene.fade
     };
-    assert_eq!(fade(1, false, None, &sine), 0.2, "from silence");
-    assert_eq!(fade(2, false, None, &sine), 0.14, "to another run");
-    assert_eq!(fade(3, true, None, &sine), 0.16, "to another setting");
-    assert_eq!(fade(3, true, None, &organ), 0.16, "to another instrument");
-    assert_eq!(fade(3, true, Some(4.0), &organ), 0.12, "to the head");
-    assert_eq!(fade(3, true, None, &organ), 0.12, "from the head");
+    assert_eq!(fade(1, Change::Run, None, &sine), 0.2, "from silence");
+    assert_eq!(fade(2, Change::Run, None, &sine), 0.14, "to another run");
+    assert_eq!(
+        fade(3, Change::Setting, None, &sine),
+        0.16,
+        "to another setting"
+    );
+    assert_eq!(
+        fade(3, Change::Setting, None, &organ),
+        0.16,
+        "to another instrument"
+    );
+    assert_eq!(
+        fade(3, Change::Setting, Some(4.0), &organ),
+        0.12,
+        "to the head"
+    );
+    assert_eq!(
+        fade(3, Change::Setting, None, &organ),
+        0.12,
+        "from the head"
+    );
+    assert_eq!(
+        fade(4, Change::Longer, None, &organ),
+        0.26,
+        "to the run gone on"
+    );
 }
 
 #[test]
@@ -357,7 +399,7 @@ fn told(voicing: &Voicing, head: Option<f64>) -> Scene {
     let shared = Arc::new(Shared::default());
     Conductor::new(shared.clone()).conduct(&Cue {
         reading: 1,
-        same_run: false,
+        change: Change::Run,
         listening,
         moments,
         head,
@@ -444,7 +486,7 @@ fn ticks(run: &Run) -> Vec<f64> {
 /// Plays the run's head under `voicing`: at each time, whether a beat fell and the events told.
 fn played(voicing: &Voicing, at: &[Option<f64>], ending: &Ending) -> Vec<(bool, Vec<(Shot, f32)>)> {
     let (run, _, listening, _) = real();
-    let moments = Moments::of(run, listening.pitch.t_c, ending);
+    let moments = moments_of(run, listening.pitch.t_c, ending);
     let shared = Arc::new(Shared::default());
     let mut conductor = Conductor::new(shared.clone());
     let mut was = shared.told();
@@ -452,7 +494,7 @@ fn played(voicing: &Voicing, at: &[Option<f64>], ending: &Ending) -> Vec<(bool, 
         .map(|head| {
             conductor.conduct(&Cue {
                 reading: 1,
-                same_run: false,
+                change: Change::Run,
                 listening,
                 moments: &moments,
                 head: *head,

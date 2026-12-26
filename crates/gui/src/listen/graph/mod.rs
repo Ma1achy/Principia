@@ -23,14 +23,14 @@ use dsp::{along, Mono, Param, Random, Waves, BLOCK};
 use press::Press;
 use recipes::Instrument;
 use room::Room;
-use scene::{Lines, Play, Scene, LINES};
+use scene::{Lines, Play, Scene, Voices, LINES};
 use shots::{Shot, Shots};
 use voice::{Shared, Voice};
 
 /// The follow track's voices.
 pub const TRACKED: usize = 32;
 /// The chords that sound at once: one, and those it is crossing over from.
-const BANKS: usize = 8;
+pub const BANKS: usize = 8;
 
 /// A line glides at this time constant, in seconds, and a new one comes in at twice it.
 const GLIDE: f32 = 0.035;
@@ -290,6 +290,21 @@ impl Graph {
                 v.strike(level, dt);
             } else {
                 v.set_level(level, 2.0 * GLIDE, dt);
+            }
+        }
+    }
+
+    /// Writes every voice heard now into `out`: both follow tracks' and every chord's, those fading out too, at the
+    /// levels they enter the mix with: before the crush, the width, the reverb and the compressor.
+    pub fn voices(&self, out: &mut Voices) {
+        out.clear(self.blocks);
+        let banks = self.banks.iter().map(|b| (&b.gain, &b.voices, b.left));
+        let tracks = self.tracks.iter().map(|t| (&t.gain, &t.voices, t.left));
+        for (gain, voices, _) in tracks.chain(banks).filter(|b| b.2 != Some(0)) {
+            let bus = gain.value * self.volume.value;
+            for v in voices {
+                let (hz, ears) = v.heard(self.cents.value);
+                out.push(hz, ears.map(|x| x * bus));
             }
         }
     }

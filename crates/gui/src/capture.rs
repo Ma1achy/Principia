@@ -37,6 +37,14 @@ pub enum Step {
     Listen,
     /// Put the Listen window's controls above its readouts.
     ListenControls,
+    /// Put the known orbits, the sweep and the readouts above the plots.
+    ListenReadout,
+    /// The same, wheeled down to the voices' rows.
+    ListenVoices,
+    /// Hold the cursor on a run that is bounded at the map's horizon and goes on to Listen's.
+    ListenHold,
+    /// Pin a known orbit from the Listen window.
+    ListenKnown(crate::listen::known::Known),
     /// Make the mock raise a warning.
     RaiseWarning,
     /// Make the mock raise an error.
@@ -420,7 +428,7 @@ pub const LOCK_AT: (f32, f32) = (0.35, 0.6);
 
 /// The steps by name: the closed list (RQ-253), with the keyboard's keys (TASK-M6-25), the Manifold view's
 /// (TASK-M6-26), the hover, Alt+1 and Space (TASK-M6-27), and R-451 B8's compass cases (TASK-M6-33).
-pub const STEPS: [(&str, Step); 73] = [
+pub const STEPS: [(&str, Step); 78] = [
     ("state_map", Step::StateMap),
     ("quad_overlay_off", Step::QuadOverlayOff),
     ("f3", Step::F3),
@@ -482,6 +490,17 @@ pub const STEPS: [(&str, Step); 73] = [
     ("run_low_addons", Step::Run(RunCase::LowAddons)),
     ("listen", Step::Listen),
     ("listen_controls", Step::ListenControls),
+    ("listen_readout", Step::ListenReadout),
+    ("listen_voices", Step::ListenVoices),
+    ("listen_hold", Step::ListenHold),
+    (
+        "listen_eight",
+        Step::ListenKnown(crate::listen::known::Known::Eight),
+    ),
+    (
+        "listen_burrau",
+        Step::ListenKnown(crate::listen::known::Known::Burrau),
+    ),
     ("inspector_pane1", Step::Inspector(InspectorCase::Pane1)),
     (
         "inspector_fit_large",
@@ -902,8 +921,25 @@ fn play<S: crate::side::EngineSide>(
 ) -> Result<(), String> {
     match step {
         Step::F3 => frames.extend(key(Key::F3, Modifiers::NONE)),
-        Step::Listen => app.trajectory.listen = true,
+        // A capture makes no sound on the machine it runs on.
+        Step::Listen => (app.trajectory.listen, app.listen.quiet) = (true, true),
         Step::ListenControls => app.listen.controls_first = true,
+        Step::ListenReadout => app.listen.readout_first = true,
+        Step::ListenVoices => {
+            app.listen.readout_first = true;
+            let panel = layout.trajectory;
+            let at = panel.center_bottom() - egui::vec2(0.0, 0.2 * panel.height());
+            frames.push(vec![Event::PointerMoved(at)]);
+            frames.push(vec![Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -230.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+            }]);
+            // The scroll eases in over a few frames.
+            frames.extend(std::iter::repeat_n(Vec::new(), 20));
+        }
+        Step::ListenKnown(known) => app.listen.known = Some(*known),
         Step::Tab => frames.extend(key(Key::Tab, Modifiers::NONE)),
         Step::ShiftTab => frames.extend(key(Key::Tab, Modifiers::SHIFT)),
         Step::Enter => frames.extend(key(Key::Enter, Modifiers::NONE)),
@@ -919,6 +955,7 @@ fn play<S: crate::side::EngineSide>(
             frames.push(vec![Event::PointerMoved(lock_point(layout.field))]);
             frames.extend(key(Key::K, Modifiers::NONE));
         }
+        Step::ListenHold => return Err("capture: `listen_hold` is the real engine's".into()),
         Step::RaiseWarning | Step::RaiseError => {
             return Err(format!("capture: `{step:?}` raises on the mock only"));
         }
@@ -1146,6 +1183,28 @@ pub fn shoot_real(
                     let _ = headless.frame(&mut app, Vec::new());
                     waited += 1;
                     assert!(waited < 3000, "the hover trace never completed");
+                }
+            }
+            Step::ListenHold => {
+                (app.trajectory.listen, app.listen.quiet) = (true, true);
+                let begun = crate::clock::time::Instant::now();
+                // Along the figure's middle, where the bounded runs lie among the rest.
+                let went_on = (0..60).any(|k| {
+                    let x = layout.figure.width() * (0.3 + 0.005 * k as f32);
+                    let at =
+                        layout.figure.left_center() + egui::vec2(x, -0.06 * layout.figure.height());
+                    app.listen.heard = None;
+                    // Past the cursor's rest, the listen dwell and the run itself.
+                    for _ in 0..60 {
+                        let _ = headless.frame(&mut app, vec![Event::PointerMoved(at)]);
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    let heard = app.listen.heard.as_ref();
+                    heard.is_some_and(|h| h.onward() && h.bounded())
+                        || begun.elapsed().as_secs() > 120
+                });
+                if !went_on || begun.elapsed().as_secs() > 120 {
+                    return Err("capture: no run under the cursor went on".into());
                 }
             }
             other => {

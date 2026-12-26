@@ -231,6 +231,14 @@ impl Voice {
         self.gain.to(0.0, tau, dt);
     }
 
+    /// What is heard of it with the Doppler shift `cents`: its pitch in Hz, as its line glides and in its instrument's
+    /// octave, and its gain in each ear. The instrument's own vibrato and tremolo, which sway about these, are left out.
+    pub fn heard(&self, cents: f32) -> (f32, [f32; 2]) {
+        let gain = self.gain.value;
+        let ears = panned(self.pan.value).map(|p| p * gain);
+        (self.pitch.value * bend(cents), ears)
+    }
+
     pub fn set_pan(&mut self, pan: f32, tau: f32, dt: f32) {
         self.pan.to(pan, tau, dt);
     }

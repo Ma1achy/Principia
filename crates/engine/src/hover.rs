@@ -48,6 +48,7 @@ use path::{Collect, Line, Placer, Vertex};
 pub mod blend;
 pub mod path;
 pub mod sample;
+pub mod stepped;
 
 /// What a trace is of: the quad's sim key and size, the texel marched, and how far to march.
 #[derive(Clone, Debug, PartialEq)]
@@ -165,8 +166,7 @@ impl Trace {
     /// This run's line on the plane `sim` shows, at `gap` in `view` (as [`HoverKey`]'s): no march is made, so a kept
     /// orbit follows every move of the plane.
     pub fn line_on(&self, sim: &SimConfig, gap: f64, view: [f64; 4]) -> Result<Line, HoverError> {
-        let chart = Held::of(sim)?;
-        placeable(&chart)?;
+        let chart = placer(sim)?;
         Ok(path::line(&chart, &self.vertices, None, gap, view))
     }
 }
@@ -199,6 +199,13 @@ fn placeable(chart: &Held) -> Result<(), HoverError> {
     )))
 }
 
+/// The chart `sim` shows, to place states on its plane by; refused where no trace is placed on it.
+pub fn placer(sim: &SimConfig) -> Result<Held, HoverError> {
+    let chart = Held::of(sim)?;
+    placeable(&chart)?;
+    Ok(chart)
+}
+
 /// A run of the f64 march.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {
@@ -221,18 +228,7 @@ pub fn run(
 ) -> Result<Run, HoverError> {
     let march = march_key(sim).map_err(|e| HoverError::Compute(e.0))?;
     let bound = bind(sim.integrator).map_err(|e| HoverError::Field(e.into()))?;
-    let mut collect = Collect {
-        vertices: vec![Vertex {
-            t: Some(0.0),
-            state: state_of(start),
-        }],
-        budget,
-        boundaries: 0,
-        steps: 0,
-        closest: f64::INFINITY,
-        cut: Cell::new(false),
-        stop,
-    };
+    let mut collect = Collect::new(state_of(start), budget, stop);
     if t0(start, degenerate, &march.radius).state != STATE_DECODE_FAILED {
         (bound.march64)(start, &march, &mut collect);
     }

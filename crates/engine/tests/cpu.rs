@@ -131,6 +131,7 @@ mod stain_always_renderable;
 mod stain_layout;
 mod standing;
 mod statistic_measure;
+mod stepped_run;
 mod stop_option;
 mod structural;
 mod supersample;

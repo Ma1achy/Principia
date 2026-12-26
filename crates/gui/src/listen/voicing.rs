@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use engine::inspector::sonify::{
-    self, events, EffectInputs, EffectTrack, Ended, Ending, Happening, Listening, Run,
+    self, EffectInputs, EffectTrack, Ended, Ending, Event, Happening, Listening,
 };
 
 use super::graph::recipes::Instrument;
@@ -120,9 +120,10 @@ pub struct Moments {
 }
 
 impl Moments {
-    pub fn of(run: &Run, t_c: f64, ending: &Ending) -> Self {
-        let mut shots: Vec<(f64, Shot)> = events(run)
-            .into_iter()
+    /// Of the run whose syzygies and close approaches are `events`; no `ending` where its march was cut.
+    pub fn of(events: &[Event], ending: Option<&Ending>, effects: EffectTrack) -> Self {
+        let mut shots: Vec<(f64, Shot)> = events
+            .iter()
             .map(|e| {
                 let shot = match e.what {
                     Happening::Syzygy(body) => Shot::Syzygy(body),
@@ -133,18 +134,22 @@ impl Moments {
                 (e.t, shot)
             })
             .collect();
-        shots.extend(ending.what().map(|what| {
-            let shot = match what {
-                Ended::Collision(pair) => Shot::Collision(pair),
-                Ended::Escape(body) => Shot::Escape(body),
-            };
-            (ending.t, shot)
-        }));
+        shots.extend(
+            ending
+                .and_then(|e| Some((e.t, e.what()?)))
+                .map(|(t, what)| {
+                    let shot = match what {
+                        Ended::Collision(pair) => Shot::Collision(pair),
+                        Ended::Escape(body) => Shot::Escape(body),
+                    };
+                    (t, shot)
+                }),
+        );
         shots.sort_by(|a, b| a.0.total_cmp(&b.0));
         Moments {
-            t_c,
+            t_c: effects.t_c,
             shots,
-            effects: EffectTrack::of(run, t_c),
+            effects,
         }
     }
 
@@ -170,8 +175,10 @@ impl Moments {
     }
 }
 
-/// The cross-fades (§5), in seconds: to another run,
+/// The cross-fades (§5, §10), in seconds: to another run,
 const NEW_RUN: f32 = 0.140;
+/// to the same run gone on,
+const LONGER_RUN: f32 = 0.260;
 /// to another setting,
 const SETTING: f32 = 0.160;
 /// between the head's sound and the chord,
@@ -179,13 +186,23 @@ const FOLLOW: f32 = 0.120;
 /// and from silence as the sound comes on.
 const TURNED_ON: f32 = 0.200;
 
+/// What a reading is to the one before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Of another run.
+    Run,
+    /// Of the same run, gone on.
+    Longer,
+    /// Of the same run, by other settings.
+    Setting,
+}
+
 /// What the conductor reads each frame.
 #[derive(Clone, Copy)]
 pub struct Cue<'a> {
     /// Another number is another run, or the run read by other settings.
     pub reading: u64,
-    /// Whether that reading is of the run before, by other settings.
-    pub same_run: bool,
+    pub change: Change,
     pub listening: &'a Listening,
     pub moments: &'a Moments,
     /// The head's time while the trace plays.
@@ -292,8 +309,12 @@ impl Conductor {
                 scene.fade = match self.heard {
                     Heard::Nothing => TURNED_ON,
                     Heard::Head(..) => FOLLOW,
-                    Heard::Chord(was, _) if was != cue.reading && !cue.same_run => NEW_RUN,
-                    Heard::Chord(..) => SETTING,
+                    Heard::Chord(was, _) if was == cue.reading => SETTING,
+                    Heard::Chord(..) => match cue.change {
+                        Change::Run => NEW_RUN,
+                        Change::Longer => LONGER_RUN,
+                        Change::Setting => SETTING,
+                    },
                 };
             }
             self.heard = heard;
@@ -304,7 +325,11 @@ impl Conductor {
             return self.tell(scene, false, Vec::new());
         };
         let from = match self.heard {
-            Heard::Head(reading, from) if reading == cue.reading && from <= t => from,
+            Heard::Head(reading, from)
+                if (reading == cue.reading || cue.change != Change::Run) && from <= t =>
+            {
+                from
+            }
             // Another run, or a head gone back: nothing was passed.
             _ => t,
         };
